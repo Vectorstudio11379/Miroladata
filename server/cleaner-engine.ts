@@ -11,6 +11,7 @@ import {
   resolveStateAbbreviation,
   isTownInState,
   lookupTownStates,
+  getStateFromAreaCode,
   STATE_ABBREVIATIONS,
 } from "./us-geo-data";
 import type { BusinessTypeKeyword } from "@shared/schema";
@@ -27,6 +28,7 @@ export function checkWrongState(
 ): CleaningReason | null {
   const rowState = (data.state || "").trim();
   const rowTown = (data.town || "").trim();
+  const rowPhone = (data.phone || "").trim();
   const targetAbbr = resolveStateAbbreviation(targetState);
 
   if (rowState && statesMatch(rowState, targetState)) {
@@ -51,7 +53,31 @@ export function checkWrongState(
     }
   }
 
+  if (rowPhone && targetAbbr) {
+    const phoneStates = getStateFromAreaCode(rowPhone);
+    if (phoneStates.includes(targetAbbr)) {
+      return null;
+    }
+  }
+
+  if (rowTown && rowPhone && targetAbbr) {
+    const townStates = lookupTownStates(rowTown);
+    const phoneStates = getStateFromAreaCode(rowPhone);
+    if (townStates.length === 0 && phoneStates.includes(targetAbbr)) {
+      return null;
+    }
+    if (townStates.length > 0 && townStates.includes(targetAbbr)) {
+      return null;
+    }
+  }
+
   if (!rowState && !rowTown) {
+    if (rowPhone) {
+      const phoneStates = getStateFromAreaCode(rowPhone);
+      if (phoneStates.includes(targetAbbr || "")) {
+        return null;
+      }
+    }
     return {
       type: "wrong_state",
       message: `Missing state and town (expected: ${targetState})`,
@@ -62,6 +88,12 @@ export function checkWrongState(
   if (!rowState && rowTown) {
     const townStates = lookupTownStates(rowTown);
     if (townStates.length === 0) {
+      if (rowPhone) {
+        const phoneStates = getStateFromAreaCode(rowPhone);
+        if (phoneStates.includes(targetAbbr || "")) {
+          return null;
+        }
+      }
       return {
         type: "wrong_state",
         message: `Missing state, unable to verify town "${rowTown}" (expected: ${targetState})`,

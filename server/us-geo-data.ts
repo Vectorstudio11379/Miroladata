@@ -749,23 +749,72 @@ export function normalizeStateName(input: string): string {
   return input.trim().toLowerCase();
 }
 
-export function lookupTownStates(town: string): string[] {
-  const index = getTownIndex();
-  const key = town.trim().toLowerCase();
-  const direct = index.get(key);
-  if (direct && direct.length > 0) return direct;
+function expandAbbreviations(name: string): string[] {
+  const abbrevMap: Record<string, string> = {
+    "mt": "mount", "mt.": "mount",
+    "st": "saint", "st.": "saint",
+    "ft": "fort", "ft.": "fort",
+    "pt": "point", "pt.": "point",
+    "n": "north", "n.": "north",
+    "s": "south", "s.": "south",
+    "e": "east", "e.": "east",
+    "w": "west", "w.": "west",
+  };
+  const reverseMap: Record<string, string[]> = {
+    "mount": ["mt", "mt."], "saint": ["st", "st."], "fort": ["ft", "ft."],
+    "point": ["pt", "pt."], "north": ["n", "n."], "south": ["s", "s."],
+    "east": ["e", "e."], "west": ["w", "w."],
+  };
 
-  const suffixes = [" township", " twp", " borough", " boro", " village", " city", " town", " county"];
-  for (const suffix of suffixes) {
-    if (key.endsWith(suffix)) {
-      const stripped = key.slice(0, -suffix.length).trim();
-      const result = index.get(stripped);
-      if (result && result.length > 0) return result;
+  const variants: string[] = [name];
+  const words = name.split(/\s+/);
+
+  if (words.length >= 2) {
+    const first = words[0];
+    const rest = words.slice(1).join(" ");
+    if (abbrevMap[first]) {
+      variants.push(`${abbrevMap[first]} ${rest}`);
+    }
+    if (reverseMap[first]) {
+      for (const abbr of reverseMap[first]) {
+        variants.push(`${abbr} ${rest}`);
+      }
     }
   }
 
-  const withTownship = index.get(key + " township");
-  if (withTownship && withTownship.length > 0) return withTownship;
+  return variants;
+}
+
+export function lookupTownStates(town: string): string[] {
+  const index = getTownIndex();
+  const key = town.trim().toLowerCase();
+
+  const suffixes = ["", " township", " twp", " borough", " boro", " village", " city", " town", " county"];
+
+  let baseName = key;
+  for (const suffix of suffixes) {
+    if (suffix && key.endsWith(suffix)) {
+      baseName = key.slice(0, -suffix.length).trim();
+      break;
+    }
+  }
+
+  const namesToTry = expandAbbreviations(baseName);
+  const allKeys: string[] = [];
+  for (const n of namesToTry) {
+    allKeys.push(n);
+    for (const suffix of suffixes) {
+      if (suffix) allKeys.push(n + suffix);
+    }
+  }
+  if (baseName !== key) {
+    allKeys.push(key);
+  }
+
+  for (const k of allKeys) {
+    const result = index.get(k);
+    if (result && result.length > 0) return result;
+  }
 
   return [];
 }
@@ -773,6 +822,61 @@ export function lookupTownStates(town: string): string[] {
 export function isTownInState(town: string, stateAbbr: string): boolean {
   const states = lookupTownStates(town);
   return states.includes(stateAbbr.toUpperCase());
+}
+
+const AREA_CODE_TO_STATE: Record<string, string[]> = {
+  "201": ["NJ"], "551": ["NJ"], "609": ["NJ"], "640": ["NJ"], "732": ["NJ"],
+  "848": ["NJ"], "856": ["NJ"], "862": ["NJ"], "908": ["NJ"], "973": ["NJ"],
+  "212": ["NY"], "315": ["NY"], "332": ["NY"], "347": ["NY"], "516": ["NY"],
+  "518": ["NY"], "585": ["NY"], "607": ["NY"], "631": ["NY"], "646": ["NY"],
+  "680": ["NY"], "716": ["NY"], "718": ["NY"], "838": ["NY"], "845": ["NY"],
+  "914": ["NY"], "917": ["NY"], "929": ["NY"], "934": ["NY"],
+  "215": ["PA"], "223": ["PA"], "267": ["PA"], "272": ["PA"], "412": ["PA"],
+  "445": ["PA"], "484": ["PA"], "570": ["PA"], "582": ["PA"], "610": ["PA"],
+  "717": ["PA"], "724": ["PA"], "814": ["PA"], "835": ["PA"], "878": ["PA"],
+  "203": ["CT"], "475": ["CT"], "860": ["CT"], "959": ["CT"],
+  "339": ["MA"], "351": ["MA"], "413": ["MA"], "508": ["MA"], "617": ["MA"],
+  "774": ["MA"], "781": ["MA"], "857": ["MA"], "978": ["MA"],
+  "239": ["FL"], "305": ["FL"], "321": ["FL"], "352": ["FL"], "386": ["FL"],
+  "407": ["FL"], "561": ["FL"], "689": ["FL"], "727": ["FL"], "754": ["FL"],
+  "772": ["FL"], "786": ["FL"], "813": ["FL"], "850": ["FL"], "863": ["FL"],
+  "904": ["FL"], "941": ["FL"], "954": ["FL"],
+  "210": ["TX"], "214": ["TX"], "254": ["TX"], "281": ["TX"], "325": ["TX"],
+  "346": ["TX"], "361": ["TX"], "409": ["TX"], "430": ["TX"], "432": ["TX"],
+  "469": ["TX"], "512": ["TX"], "682": ["TX"], "713": ["TX"], "726": ["TX"],
+  "737": ["TX"], "806": ["TX"], "817": ["TX"], "830": ["TX"], "832": ["TX"],
+  "903": ["TX"], "915": ["TX"], "936": ["TX"], "940": ["TX"], "956": ["TX"],
+  "972": ["TX"], "979": ["TX"],
+  "209": ["CA"], "213": ["CA"], "310": ["CA"], "323": ["CA"], "341": ["CA"],
+  "408": ["CA"], "415": ["CA"], "424": ["CA"], "442": ["CA"], "510": ["CA"],
+  "530": ["CA"], "559": ["CA"], "562": ["CA"], "619": ["CA"], "626": ["CA"],
+  "628": ["CA"], "650": ["CA"], "657": ["CA"], "661": ["CA"], "669": ["CA"],
+  "707": ["CA"], "714": ["CA"], "747": ["CA"], "760": ["CA"], "805": ["CA"],
+  "818": ["CA"], "831": ["CA"], "858": ["CA"], "909": ["CA"], "916": ["CA"],
+  "925": ["CA"], "949": ["CA"], "951": ["CA"],
+  "217": ["IL"], "224": ["IL"], "309": ["IL"], "312": ["IL"], "331": ["IL"],
+  "618": ["IL"], "630": ["IL"], "708": ["IL"], "773": ["IL"], "779": ["IL"],
+  "815": ["IL"], "847": ["IL"], "872": ["IL"],
+  "216": ["OH"], "220": ["OH"], "234": ["OH"], "326": ["OH"], "330": ["OH"],
+  "380": ["OH"], "419": ["OH"], "440": ["OH"], "513": ["OH"], "567": ["OH"],
+  "614": ["OH"], "740": ["OH"], "937": ["OH"],
+  "229": ["GA"], "404": ["GA"], "470": ["GA"], "478": ["GA"], "678": ["GA"],
+  "706": ["GA"], "762": ["GA"], "770": ["GA"], "912": ["GA"], "943": ["GA"],
+  "252": ["NC"], "336": ["NC"], "704": ["NC"], "743": ["NC"], "828": ["NC"],
+  "910": ["NC"], "919": ["NC"], "980": ["NC"], "984": ["NC"],
+  "276": ["VA"], "434": ["VA"], "540": ["VA"], "571": ["VA"], "703": ["VA"],
+  "757": ["VA"], "804": ["VA"],
+};
+
+export function getStateFromAreaCode(phone: string): string[] {
+  const digits = phone.replace(/\D/g, "");
+  let areaCode = "";
+  if (digits.length === 10) areaCode = digits.substring(0, 3);
+  else if (digits.length === 11 && digits.startsWith("1")) areaCode = digits.substring(1, 4);
+  if (areaCode && AREA_CODE_TO_STATE[areaCode]) {
+    return AREA_CODE_TO_STATE[areaCode];
+  }
+  return [];
 }
 
 export function statesMatch(a: string, b: string): boolean {
