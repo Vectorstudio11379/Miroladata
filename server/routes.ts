@@ -789,22 +789,27 @@ export async function registerRoutes(
 
       const mapping = req.body.mapping ? JSON.parse(req.body.mapping) : null;
 
-      const jobRows = csvRows.map(csvRow => {
-        const data: Record<string, string> = {};
-        if (mapping) {
-          for (const [csvCol, dbCol] of Object.entries(mapping)) {
-            if (dbCol && dbCol !== "__skip__") {
-              data[dbCol as string] = csvRow[csvCol] || "";
+      const jobRows = csvRows
+        .filter(csvRow => {
+          const values = Object.values(csvRow);
+          return values.some(v => v && String(v).trim() !== "");
+        })
+        .map(csvRow => {
+          const data: Record<string, string> = {};
+          if (mapping) {
+            for (const [csvCol, dbCol] of Object.entries(mapping)) {
+              if (dbCol && dbCol !== "__skip__") {
+                data[dbCol as string] = csvRow[csvCol] || "";
+              }
+            }
+          } else {
+            for (const col of csvHeaders) {
+              const normalizedCol = col.toLowerCase().replace(/\s+/g, "_");
+              data[normalizedCol] = csvRow[col] || "";
             }
           }
-        } else {
-          for (const col of csvHeaders) {
-            const normalizedCol = col.toLowerCase().replace(/\s+/g, "_");
-            data[normalizedCol] = csvRow[col] || "";
-          }
-        }
-        return { jobId: job.id, data, resultStatus: "clean" as const, reasons: [] };
-      });
+          return { jobId: job.id, data, resultStatus: "clean" as const, reasons: [] };
+        });
 
       await storage.deleteCleaningJobRows(job.id);
       await storage.createCleaningJobRowsBatch(jobRows);
@@ -816,8 +821,8 @@ export async function registerRoutes(
       await storage.updateCleaningJob(job.id, {
         originalFilename: file.originalname || "upload.csv",
         columns: mappedColumns,
-        totalRows: csvRows.length,
-        cleanRows: csvRows.length,
+        totalRows: jobRows.length,
+        cleanRows: jobRows.length,
         flaggedRows: 0,
         status: "uploaded",
       } as any);

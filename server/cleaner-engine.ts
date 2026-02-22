@@ -6,6 +6,13 @@ import {
   normalizeZip,
   normalizeWebsite,
 } from "./rules-engine";
+import {
+  statesMatch,
+  resolveStateAbbreviation,
+  isTownInState,
+  lookupTownStates,
+  STATE_ABBREVIATIONS,
+} from "./us-geo-data";
 import type { BusinessTypeKeyword } from "@shared/schema";
 
 export type CleaningReason = {
@@ -19,21 +26,60 @@ export function checkWrongState(
   targetState: string
 ): CleaningReason | null {
   const rowState = (data.state || "").trim();
-  if (!rowState) {
+  const rowTown = (data.town || "").trim();
+  const targetAbbr = resolveStateAbbreviation(targetState);
+
+  if (rowState && statesMatch(rowState, targetState)) {
+    return null;
+  }
+
+  if (rowTown && targetAbbr) {
+    if (isTownInState(rowTown, targetAbbr)) {
+      return null;
+    }
+  }
+
+  if (rowTown && !targetAbbr) {
+    const townStates = lookupTownStates(rowTown);
+    if (townStates.length > 0) {
+      for (const ts of townStates) {
+        const fullName = STATE_ABBREVIATIONS[ts];
+        if (fullName && fullName.toLowerCase() === targetState.toLowerCase()) {
+          return null;
+        }
+      }
+    }
+  }
+
+  if (!rowState && !rowTown) {
     return {
       type: "wrong_state",
-      message: `Missing state (expected: ${targetState})`,
+      message: `Missing state and town (expected: ${targetState})`,
       metadata: { expected: targetState, actual: "" },
     };
   }
-  if (rowState.toLowerCase() !== targetState.toLowerCase()) {
+
+  if (!rowState && rowTown) {
+    const townStates = lookupTownStates(rowTown);
+    if (townStates.length === 0) {
+      return {
+        type: "wrong_state",
+        message: `Missing state, unable to verify town "${rowTown}" (expected: ${targetState})`,
+        metadata: { expected: targetState, actual: "", town: rowTown },
+      };
+    }
     return {
       type: "wrong_state",
-      message: `Wrong state: "${rowState}" (expected: ${targetState})`,
-      metadata: { expected: targetState, actual: rowState },
+      message: `Town "${rowTown}" is not in ${targetState}`,
+      metadata: { expected: targetState, actual: "", town: rowTown, townBelongsTo: townStates.map(a => STATE_ABBREVIATIONS[a]).join(", ") },
     };
   }
-  return null;
+
+  return {
+    type: "wrong_state",
+    message: `Wrong state: "${rowState}" (expected: ${targetState})`,
+    metadata: { expected: targetState, actual: rowState },
+  };
 }
 
 export type CleanerDuplicateResult = {
