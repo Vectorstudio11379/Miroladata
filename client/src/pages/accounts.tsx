@@ -266,8 +266,9 @@ export default function AccountsPage() {
 function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id: number) => void }) {
   const { data: accounts, isLoading } = useQuery<CleaningAccount[]>({ queryKey: ["/api/cleaning-accounts"] });
 
-  const totalRevenue = (accounts || []).reduce((sum, a) => sum + parseMoney(a.grossRevenue), 0);
-  const totalLabor = (accounts || []).reduce((sum, a) => sum + parseMoney(a.laborCost), 0);
+  const activeAccounts = (accounts || []).filter(a => a.status === "active");
+  const totalRevenue = activeAccounts.reduce((sum, a) => sum + parseMoney(a.grossRevenue), 0);
+  const totalLabor = activeAccounts.reduce((sum, a) => sum + parseMoney(a.laborCost), 0);
   const totalProfit = totalRevenue - totalLabor;
   const activeCount = (accounts || []).filter(a => a.status === "active").length;
 
