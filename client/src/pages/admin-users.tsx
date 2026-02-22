@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useToast } from "@/hooks/use-toast";
-import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight } from "lucide-react";
+import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw } from "lucide-react";
 import type { User, Section, Permission } from "@shared/schema";
 import { SUBSECTIONS } from "@shared/schema";
 
@@ -211,6 +211,44 @@ export default function AdminUsers() {
     },
   });
 
+  type FiredUser = { id: number; username: string; name: string; role: string; createdAt: string; firedAt: string };
+
+  const { data: firedUsers, isLoading: loadingFired } = useQuery<FiredUser[]>({
+    queryKey: ["/api/admin/fired-users"],
+  });
+
+  const [fireConfirmId, setFireConfirmId] = useState<number | null>(null);
+  const fireConfirmUser = users?.find(u => u.id === fireConfirmId);
+
+  const fireMutation = useMutation({
+    mutationFn: async (userId: number) => {
+      await apiRequest("POST", `/api/admin/users/${userId}/fire`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/fired-users"] });
+      toast({ title: "Team member has been fired", description: "All access has been removed." });
+      setFireConfirmId(null);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const reinstateMutation = useMutation({
+    mutationFn: async (userId: number) => {
+      await apiRequest("POST", `/api/admin/users/${userId}/reinstate`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/fired-users"] });
+      toast({ title: "Team member reinstated", description: "Their previous access has been restored." });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
   const [permUserId, setPermUserId] = useState<number | null>(null);
   const [permMap, setPermMap] = useState<Record<string, string>>({});
 
@@ -312,6 +350,15 @@ export default function AdminUsers() {
           <TabsTrigger value="team" className="gap-2" data-testid="tab-team">
             <Users className="w-4 h-4" />
             Team Members
+          </TabsTrigger>
+          <TabsTrigger value="fired" className="gap-2" data-testid="tab-fired">
+            <Flame className="w-4 h-4" />
+            Fired Members
+            {(firedUsers?.length ?? 0) > 0 && (
+              <Badge variant="secondary" className="ml-1 h-5 min-w-5 p-0 flex items-center justify-center text-xs">
+                {firedUsers?.length}
+              </Badge>
+            )}
           </TabsTrigger>
         </TabsList>
 
@@ -429,15 +476,26 @@ export default function AdminUsers() {
                         )}
                       </Badge>
                       {u.role !== "admin" && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => openPermissions(u.id)}
-                          data-testid={`button-permissions-${u.id}`}
-                        >
-                          <Key className="w-3.5 h-3.5 mr-1" />
-                          Permissions
-                        </Button>
+                        <>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => openPermissions(u.id)}
+                            data-testid={`button-permissions-${u.id}`}
+                          >
+                            <Key className="w-3.5 h-3.5 mr-1" />
+                            Permissions
+                          </Button>
+                          <Button
+                            size="sm"
+                            className="bg-red-600 hover:bg-red-700 text-white font-bold"
+                            onClick={() => setFireConfirmId(u.id)}
+                            data-testid={`button-fire-${u.id}`}
+                          >
+                            <Flame className="w-3.5 h-3.5 mr-1" />
+                            YOU'RE FIRED
+                          </Button>
+                        </>
                       )}
                     </div>
                   </CardContent>
@@ -453,7 +511,87 @@ export default function AdminUsers() {
             </Card>
           )}
         </TabsContent>
+
+        <TabsContent value="fired" className="space-y-4 mt-4">
+          {loadingFired ? (
+            <div className="space-y-3">
+              {[1, 2, 3].map((i) => <Skeleton key={i} className="h-16" />)}
+            </div>
+          ) : firedUsers && firedUsers.length > 0 ? (
+            <div className="space-y-2">
+              {firedUsers.map((u) => (
+                <Card key={u.id} className="border-red-500/20" data-testid={`card-fired-${u.id}`}>
+                  <CardContent className="p-4 flex items-center justify-between gap-4 flex-wrap">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-full bg-red-500/10 flex items-center justify-center text-sm font-medium text-red-500 shrink-0">
+                        <Flame className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-medium truncate">{u.name}</p>
+                        <p className="text-sm text-muted-foreground truncate">@{u.username}</p>
+                        <p className="text-xs text-red-400">
+                          Fired on {new Date(u.firedAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => reinstateMutation.mutate(u.id)}
+                      disabled={reinstateMutation.isPending}
+                      data-testid={`button-reinstate-${u.id}`}
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                      Reinstate
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <Card>
+              <CardContent className="p-8 text-center">
+                <Flame className="w-10 h-10 mx-auto text-muted-foreground/40 mb-3" />
+                <p className="text-muted-foreground">No fired team members</p>
+              </CardContent>
+            </Card>
+          )}
+        </TabsContent>
       </Tabs>
+
+      <Dialog
+        open={!!fireConfirmId}
+        onOpenChange={(v) => { if (!v) setFireConfirmId(null); }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-red-500">
+              <Flame className="w-5 h-5" />
+              Confirm Termination
+            </DialogTitle>
+            <DialogDescription>
+              This will remove all access for this team member. Their data (bookings, stats, etc.) will be preserved. You can reinstate them later if needed.
+            </DialogDescription>
+          </DialogHeader>
+          {fireConfirmUser && (
+            <div className="space-y-4">
+              <div className="bg-red-500/5 border border-red-500/20 rounded-lg p-4 space-y-1">
+                <p className="text-sm"><span className="font-medium">Name:</span> {fireConfirmUser.name}</p>
+                <p className="text-sm"><span className="font-medium">Username:</span> {fireConfirmUser.username}</p>
+              </div>
+              <Button
+                className="w-full bg-red-600 hover:bg-red-700 text-white font-bold text-base py-5"
+                onClick={() => fireMutation.mutate(fireConfirmUser.id)}
+                disabled={fireMutation.isPending}
+                data-testid="button-confirm-fire"
+              >
+                <Flame className="w-4 h-4 mr-2" />
+                {fireMutation.isPending ? "Processing..." : "YOU'RE FIRED"}
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={!!permUserId}

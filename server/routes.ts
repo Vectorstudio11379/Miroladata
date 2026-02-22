@@ -20,9 +20,14 @@ declare module "express-session" {
   }
 }
 
-function requireAuth(req: Request, res: Response, next: NextFunction) {
+async function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (!req.session.userId) {
     return res.status(401).json({ message: "Unauthorized" });
+  }
+  const user = await storage.getUser(req.session.userId);
+  if (user?.firedAt) {
+    req.session.destroy(() => {});
+    return res.status(403).json({ message: "Your account has been terminated." });
   }
   next();
 }
@@ -133,6 +138,9 @@ export async function registerRoutes(
       const valid = await bcrypt.compare(password, user.password);
       if (!valid) {
         return res.status(401).json({ message: "Invalid credentials" });
+      }
+      if (user.firedAt) {
+        return res.status(403).json({ message: "Your account has been terminated. Contact an administrator." });
       }
       req.session.userId = user.id;
       res.json({ id: user.id, username: user.username, name: user.name, role: user.role });
@@ -975,6 +983,43 @@ export async function registerRoutes(
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
+  });
+
+  app.post("/api/admin/users/:userId/fire", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const userId = Number(req.params.userId);
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(404).json({ message: "User not found" });
+      if (user.role === "admin") return res.status(400).json({ message: "Cannot fire an admin" });
+      if (user.firedAt) return res.status(400).json({ message: "User is already fired" });
+      const perms = await storage.getPermissionsByUser(userId);
+      const snapshot = perms.map(p => ({ sectionId: p.sectionId, tableId: p.tableId, accessLevel: p.accessLevel, subsection: p.subsection }));
+      const fired = await storage.fireUser(userId, snapshot);
+      res.json({ id: fired!.id, username: fired!.username, name: fired!.name, firedAt: fired!.firedAt });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/admin/users/:userId/reinstate", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const userId = Number(req.params.userId);
+      const result = await storage.reinstateUser(userId);
+      if (!result) return res.status(404).json({ message: "User not found or not fired" });
+      if (result.permissions && Array.isArray(result.permissions)) {
+        for (const p of result.permissions) {
+          await storage.setPermission({ userId, sectionId: p.sectionId, tableId: p.tableId, accessLevel: p.accessLevel, subsection: p.subsection });
+        }
+      }
+      res.json({ id: result.user.id, username: result.user.username, name: result.user.name, role: result.user.role });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/admin/fired-users", requireAdmin, async (_req: Request, res: Response) => {
+    const fired = await storage.getFiredUsers();
+    res.json(fired.map(u => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt, firedAt: u.firedAt })));
   });
 
   // =================== SHEET CLEANER ROUTES ===================

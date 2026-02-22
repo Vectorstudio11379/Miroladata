@@ -21,6 +21,8 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   role: roleEnum("role").notNull().default("team_member"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  firedAt: timestamp("fired_at"),
+  firedPermissionsSnapshot: jsonb("fired_permissions_snapshot"),
 });
 
 export const accountRequests = pgTable("account_requests", {

@@ -40,7 +40,10 @@ export interface IStorage {
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
   getAllUsers(): Promise<User[]>;
+  getFiredUsers(): Promise<User[]>;
   updateUserRole(id: number, role: string): Promise<User | undefined>;
+  fireUser(id: number, permissionsSnapshot: any): Promise<User | undefined>;
+  reinstateUser(id: number): Promise<{ user: User; permissions: any } | undefined>;
 
   createAccountRequest(req: InsertAccountRequest): Promise<AccountRequest>;
   getAccountRequests(status?: string): Promise<AccountRequest[]>;
@@ -207,12 +210,38 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getAllUsers(): Promise<User[]> {
-    return db.select().from(users).orderBy(users.createdAt);
+    return db.select().from(users).where(sql`${users.firedAt} IS NULL`).orderBy(users.createdAt);
+  }
+
+  async getFiredUsers(): Promise<User[]> {
+    return db.select().from(users).where(sql`${users.firedAt} IS NOT NULL`).orderBy(desc(users.firedAt));
   }
 
   async updateUserRole(id: number, role: string): Promise<User | undefined> {
     const [updated] = await db.update(users).set({ role: role as any }).where(eq(users.id, id)).returning();
     return updated;
+  }
+
+  async fireUser(id: number, permissionsSnapshot: any): Promise<User | undefined> {
+    const [updated] = await db.update(users).set({
+      firedAt: new Date(),
+      firedPermissionsSnapshot: permissionsSnapshot,
+    }).where(eq(users.id, id)).returning();
+    if (updated) {
+      await db.delete(permissions).where(eq(permissions.userId, id));
+    }
+    return updated;
+  }
+
+  async reinstateUser(id: number): Promise<{ user: User; permissions: any } | undefined> {
+    const user = await this.getUser(id);
+    if (!user || !user.firedAt) return undefined;
+    const snapshot = user.firedPermissionsSnapshot;
+    const [updated] = await db.update(users).set({
+      firedAt: null,
+      firedPermissionsSnapshot: null,
+    }).where(eq(users.id, id)).returning();
+    return updated ? { user: updated, permissions: snapshot } : undefined;
   }
 
   async createAccountRequest(req: InsertAccountRequest): Promise<AccountRequest> {
