@@ -116,22 +116,9 @@ export default function LoginPage() {
         <div className="max-w-lg">
           <img src={logoImage} alt="Mirola Enterprises" className="w-48 mb-8" />
           <h1 className="text-3xl font-bold tracking-tight text-white mb-2">MIRODATA</h1>
-          <p className="text-lg text-gray-400 leading-relaxed mb-6">
-            Your internal lead management platform. Upload, screen, and manage lead lists with automatic data quality checks.
+          <p className="text-lg text-gray-400 leading-relaxed">
+            The hub for all MIROLA ENTERPRISES related data
           </p>
-          <div className="space-y-4">
-            {[
-              "Spreadsheet-like editing with inline cell editing",
-              "Automatic CSV screening with custom rules",
-              "Smart duplicate detection across locations",
-              "Clean vs Flagged row separation",
-            ].map((feature, i) => (
-              <div key={i} className="flex items-center gap-3">
-                <div className="w-2 h-2 rounded-full bg-red-600 shrink-0" />
-                <span className="text-sm text-gray-400">{feature}</span>
-              </div>
-            ))}
-          </div>
         </div>
       </div>
 

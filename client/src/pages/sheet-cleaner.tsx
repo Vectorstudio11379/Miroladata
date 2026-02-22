@@ -718,11 +718,14 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
                         </div>
                       )) || null}
                     </td>
-                    {columns.slice(0, 8).map(col => (
-                      <td key={col} className="p-3 max-w-[200px] truncate">
-                        {(row.data as Record<string, string>)?.[col] || ""}
-                      </td>
-                    ))}
+                    {columns.slice(0, 8).map(col => {
+                      const cellValue = (row.data as Record<string, string>)?.[col] || "";
+                      return (
+                        <td key={col} className="p-3 max-w-[200px]" title={cellValue}>
+                          <span className="block truncate">{cellValue}</span>
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))
               )}
