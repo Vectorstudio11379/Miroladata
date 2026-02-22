@@ -3,6 +3,7 @@ import { eq, and, sql, desc, count, or } from "drizzle-orm";
 import {
   users, sections, tables, rows, screeningRules, columnMappings, permissions, accountRequests,
   collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords, cleaningAccounts,
+  partners, complaints,
   type User, type InsertUser,
   type Section, type InsertSection,
   type Table, type InsertTable,
@@ -17,6 +18,8 @@ import {
   type CleaningJobRow, type InsertCleaningJobRow,
   type BusinessTypeKeyword, type InsertBusinessTypeKeyword,
   type CleaningAccount, type InsertCleaningAccount,
+  type Partner, type InsertPartner,
+  type Complaint, type InsertComplaint,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -112,6 +115,18 @@ export interface IStorage {
   createCleaningAccount(data: InsertCleaningAccount): Promise<CleaningAccount>;
   updateCleaningAccount(id: number, data: Partial<CleaningAccount>): Promise<CleaningAccount | undefined>;
   deleteCleaningAccount(id: number): Promise<void>;
+
+  getPartners(): Promise<Partner[]>;
+  getPartner(id: number): Promise<Partner | undefined>;
+  createPartner(data: InsertPartner): Promise<Partner>;
+  updatePartner(id: number, data: Partial<Partner>): Promise<Partner | undefined>;
+  deletePartner(id: number): Promise<void>;
+
+  getComplaints(): Promise<Complaint[]>;
+  getComplaint(id: number): Promise<Complaint | undefined>;
+  createComplaint(data: InsertComplaint): Promise<Complaint>;
+  updateComplaint(id: number, data: Partial<Complaint>): Promise<Complaint | undefined>;
+  deleteComplaint(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -592,6 +607,58 @@ export class DatabaseStorage implements IStorage {
 
   async deleteCleaningAccount(id: number): Promise<void> {
     await db.delete(cleaningAccounts).where(eq(cleaningAccounts.id, id));
+  }
+
+  async getPartners(): Promise<Partner[]> {
+    return db.select().from(partners).orderBy(desc(partners.createdAt));
+  }
+
+  async getPartner(id: number): Promise<Partner | undefined> {
+    const [partner] = await db.select().from(partners).where(eq(partners.id, id));
+    return partner;
+  }
+
+  async createPartner(data: InsertPartner): Promise<Partner> {
+    const [created] = await db.insert(partners).values(data as any).returning();
+    return created;
+  }
+
+  async updatePartner(id: number, data: Partial<Partner>): Promise<Partner | undefined> {
+    const [updated] = await db.update(partners)
+      .set({ ...data, updatedAt: new Date() } as any)
+      .where(eq(partners.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deletePartner(id: number): Promise<void> {
+    await db.delete(partners).where(eq(partners.id, id));
+  }
+
+  async getComplaints(): Promise<Complaint[]> {
+    return db.select().from(complaints).orderBy(desc(complaints.createdAt));
+  }
+
+  async getComplaint(id: number): Promise<Complaint | undefined> {
+    const [complaint] = await db.select().from(complaints).where(eq(complaints.id, id));
+    return complaint;
+  }
+
+  async createComplaint(data: InsertComplaint): Promise<Complaint> {
+    const [created] = await db.insert(complaints).values(data as any).returning();
+    return created;
+  }
+
+  async updateComplaint(id: number, data: Partial<Complaint>): Promise<Complaint | undefined> {
+    const [updated] = await db.update(complaints)
+      .set({ ...data, updatedAt: new Date() } as any)
+      .where(eq(complaints.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteComplaint(id: number): Promise<void> {
+    await db.delete(complaints).where(eq(complaints.id, id));
   }
 }
 

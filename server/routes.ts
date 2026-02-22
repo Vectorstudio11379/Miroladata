@@ -7,7 +7,7 @@ import multer from "multer";
 import Papa from "papaparse";
 import { screenRow, checkDuplicates } from "./rules-engine";
 import { checkWrongState, checkCleanerDuplicate, checkWrongBusinessType } from "./cleaner-engine";
-import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema } from "@shared/schema";
+import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema } from "@shared/schema";
 import { randomUUID } from "crypto";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
@@ -1223,6 +1223,87 @@ export async function registerRoutes(
     const user = await storage.getUser(req.session.userId!);
     if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     await storage.deleteCleaningAccount(Number(req.params.id));
+    res.json({ success: true });
+  });
+
+  app.get("/api/partners", requireAuth, async (req: Request, res: Response) => {
+    const partnersList = await storage.getPartners();
+    res.json(partnersList);
+  });
+
+  app.get("/api/partners/:id", requireAuth, async (req: Request, res: Response) => {
+    const partner = await storage.getPartner(Number(req.params.id));
+    if (!partner) return res.status(404).json({ message: "Partner not found" });
+    res.json(partner);
+  });
+
+  app.post("/api/partners", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
+    const parsed = insertPartnerSchema.safeParse({ ...req.body, createdById: req.session.userId });
+    if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
+    const partner = await storage.createPartner(parsed.data);
+    res.status(201).json(partner);
+  });
+
+  app.patch("/api/partners/:id", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
+    const allowedFields = ["name", "phone", "email", "region", "status", "startDate", "payRate", "notes"];
+    const updates: Record<string, any> = {};
+    for (const key of allowedFields) {
+      if (key in req.body) updates[key] = req.body[key];
+    }
+    const partner = await storage.updatePartner(Number(req.params.id), updates);
+    if (!partner) return res.status(404).json({ message: "Partner not found" });
+    res.json(partner);
+  });
+
+  app.delete("/api/partners/:id", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
+    await storage.deletePartner(Number(req.params.id));
+    res.json({ success: true });
+  });
+
+  app.get("/api/complaints", requireAuth, async (req: Request, res: Response) => {
+    const complaintsList = await storage.getComplaints();
+    res.json(complaintsList);
+  });
+
+  app.get("/api/complaints/:id", requireAuth, async (req: Request, res: Response) => {
+    const complaint = await storage.getComplaint(Number(req.params.id));
+    if (!complaint) return res.status(404).json({ message: "Complaint not found" });
+    res.json(complaint);
+  });
+
+  app.post("/api/complaints", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
+    const parsed = insertComplaintSchema.safeParse({ ...req.body, createdById: req.session.userId });
+    if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
+    const complaint = await storage.createComplaint(parsed.data);
+    res.status(201).json(complaint);
+  });
+
+  app.patch("/api/complaints/:id", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
+    const allowedFields = ["dateOfComplaint", "accountId", "accountName", "partnerId", "partnerName",
+      "complaintType", "severity", "description", "status", "resolutionNotes"];
+    const updates: Record<string, any> = {};
+    for (const key of allowedFields) {
+      if (key in req.body) updates[key] = req.body[key];
+    }
+    const complaint = await storage.updateComplaint(Number(req.params.id), updates);
+    if (!complaint) return res.status(404).json({ message: "Complaint not found" });
+    res.json(complaint);
+  });
+
+  app.delete("/api/complaints/:id", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
+    await storage.deleteComplaint(Number(req.params.id));
     res.json({ success: true });
   });
 

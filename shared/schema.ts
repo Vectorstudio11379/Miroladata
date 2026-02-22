@@ -188,6 +188,46 @@ export const insertCleaningAccountSchema = createInsertSchema(cleaningAccounts).
 export type CleaningAccount = typeof cleaningAccounts.$inferSelect;
 export type InsertCleaningAccount = z.infer<typeof insertCleaningAccountSchema>;
 
+export const partners = pgTable("partners", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  name: text("name").notNull(),
+  phone: text("phone"),
+  email: text("email"),
+  region: text("region"),
+  status: text("partner_status").notNull().default("active"),
+  startDate: text("start_date"),
+  payRate: text("pay_rate"),
+  notes: text("notes"),
+  createdById: integer("created_by_id").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertPartnerSchema = createInsertSchema(partners).omit({ id: true, createdAt: true, updatedAt: true });
+export type Partner = typeof partners.$inferSelect;
+export type InsertPartner = z.infer<typeof insertPartnerSchema>;
+
+export const complaints = pgTable("complaints", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  dateOfComplaint: text("date_of_complaint").notNull(),
+  accountId: integer("account_id").references(() => cleaningAccounts.id),
+  accountName: text("account_name").notNull(),
+  partnerId: integer("partner_id").references(() => partners.id),
+  partnerName: text("partner_name").notNull(),
+  complaintType: text("complaint_type").notNull(),
+  severity: text("severity").notNull().default("medium"),
+  description: text("description").notNull(),
+  status: text("complaint_status").notNull().default("open"),
+  resolutionNotes: text("resolution_notes"),
+  createdById: integer("created_by_id").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertComplaintSchema = createInsertSchema(complaints).omit({ id: true, createdAt: true, updatedAt: true });
+export type Complaint = typeof complaints.$inferSelect;
+export type InsertComplaint = z.infer<typeof insertComplaintSchema>;
+
 export const DEFAULT_LEAD_COLUMNS = [
   "business_name",
   "phone",
@@ -230,6 +270,8 @@ export const insertCollectionSheetSchema = createInsertSchema(collectionSheets).
 export const insertCleaningJobSchema = createInsertSchema(cleaningJobs).omit({ id: true, createdAt: true, completedAt: true });
 export const insertCleaningJobRowSchema = createInsertSchema(cleaningJobRows).omit({ id: true, createdAt: true });
 export const insertBusinessTypeKeywordSchema = createInsertSchema(businessTypeKeywords).omit({ id: true, createdAt: true });
+export const insertPartnerSchemaValidation = createInsertSchema(partners).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertComplaintSchemaValidation = createInsertSchema(complaints).omit({ id: true, createdAt: true, updatedAt: true });
 
 export const loginSchema = z.object({
   username: z.string().min(1),
