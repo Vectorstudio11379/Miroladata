@@ -28,7 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard, Wrench,
-  ChevronRight, Plus, Upload, Table2, Sparkles
+  ChevronRight, Plus, Upload, Table2, Sparkles, Building2
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -260,6 +260,14 @@ export function AppSidebar() {
           </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/accounts" || location.startsWith("/accounts")}>
+                  <Link href="/accounts" data-testid="link-accounts">
+                    <Building2 className="w-4 h-4" />
+                    <span>Accounts / Buildings</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
               {cleaningSections.map((section) => (
                 <SidebarMenuItem key={section.id}>
                   <SidebarMenuButton asChild data-active={location === `/sections/${section.id}`}>
@@ -270,9 +278,6 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               ))}
-              {cleaningSections.length === 0 && (
-                <p className="text-xs text-muted-foreground px-3 py-2">No cleaning ops</p>
-              )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

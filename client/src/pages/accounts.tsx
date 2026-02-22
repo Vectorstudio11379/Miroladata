@@ -1,0 +1,692 @@
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useLocation } from "wouter";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useToast } from "@/hooks/use-toast";
+import {
+  Building2, Plus, DollarSign, TrendingUp, Users, ArrowLeft,
+  Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText
+} from "lucide-react";
+import type { CleaningAccount } from "@shared/schema";
+
+function formatMoney(val: string | number | null | undefined): string {
+  const num = parseFloat(String(val || "0"));
+  return isNaN(num) ? "$0.00" : `$${num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function parseMoney(val: string | number | null | undefined): number {
+  const num = parseFloat(String(val || "0"));
+  return isNaN(num) ? 0 : num;
+}
+
+export default function AccountsPage() {
+  const [view, setView] = useState<"list" | "detail" | "add">("list");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+
+  if (view === "add") {
+    return <AddAccountView onBack={() => setView("list")} onCreated={(id) => { setSelectedId(id); setView("detail"); }} />;
+  }
+
+  if (view === "detail" && selectedId) {
+    return <AccountDetailView id={selectedId} onBack={() => { setSelectedId(null); setView("list"); }} />;
+  }
+
+  return <AccountListView
+    onAdd={() => setView("add")}
+    onSelect={(id) => { setSelectedId(id); setView("detail"); }}
+  />;
+}
+
+function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id: number) => void }) {
+  const { data: accounts, isLoading } = useQuery<CleaningAccount[]>({ queryKey: ["/api/cleaning-accounts"] });
+
+  const totalRevenue = (accounts || []).reduce((sum, a) => sum + parseMoney(a.grossRevenue), 0);
+  const totalLabor = (accounts || []).reduce((sum, a) => sum + parseMoney(a.laborCost), 0);
+  const totalProfit = totalRevenue - totalLabor;
+  const activeCount = (accounts || []).filter(a => a.status === "active").length;
+
+  return (
+    <div className="p-6 max-w-6xl mx-auto space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-accounts-title">
+            <Building2 className="w-6 h-6 text-primary" />
+            Accounts / Buildings
+          </h1>
+          <p className="text-muted-foreground mt-1">Manage your cleaning accounts and track financials</p>
+        </div>
+        <Button onClick={onAdd} data-testid="button-add-account">
+          <Plus className="w-4 h-4 mr-2" />
+          Add Account
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <Card data-testid="stat-total-accounts">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-1">
+              <Building2 className="w-4 h-4 text-muted-foreground" />
+              <span className="text-xs text-muted-foreground font-medium">Active Accounts</span>
+            </div>
+            <p className="text-2xl font-bold">{activeCount}</p>
+          </CardContent>
+        </Card>
+        <Card data-testid="stat-total-revenue">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-1">
+              <DollarSign className="w-4 h-4 text-green-500" />
+              <span className="text-xs text-muted-foreground font-medium">Total Revenue</span>
+            </div>
+            <p className="text-2xl font-bold text-green-500">{formatMoney(totalRevenue)}</p>
+          </CardContent>
+        </Card>
+        <Card data-testid="stat-total-labor">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-1">
+              <Users className="w-4 h-4 text-orange-500" />
+              <span className="text-xs text-muted-foreground font-medium">Total Labor Cost</span>
+            </div>
+            <p className="text-2xl font-bold text-orange-500">{formatMoney(totalLabor)}</p>
+          </CardContent>
+        </Card>
+        <Card data-testid="stat-total-profit">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-1">
+              <TrendingUp className="w-4 h-4 text-primary" />
+              <span className="text-xs text-muted-foreground font-medium">Total Profit</span>
+            </div>
+            <p className={`text-2xl font-bold ${totalProfit >= 0 ? "text-primary" : "text-red-500"}`}>{formatMoney(totalProfit)}</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {isLoading ? (
+        <div className="space-y-3">
+          {[1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full" />)}
+        </div>
+      ) : !accounts?.length ? (
+        <Card>
+          <CardContent className="p-12 text-center">
+            <Building2 className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
+            <h3 className="text-lg font-semibold mb-1">No accounts yet</h3>
+            <p className="text-muted-foreground mb-4">Add your first cleaning account to start tracking revenue and costs</p>
+            <Button onClick={onAdd} data-testid="button-add-first-account">
+              <Plus className="w-4 h-4 mr-2" />
+              Add Account
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-2">
+          {accounts.map(account => {
+            const revenue = parseMoney(account.grossRevenue);
+            const labor = parseMoney(account.laborCost);
+            const profit = revenue - labor;
+            return (
+              <Card
+                key={account.id}
+                className="cursor-pointer hover:border-primary/50 transition-colors"
+                onClick={() => onSelect(account.id)}
+                data-testid={`card-account-${account.id}`}
+              >
+                <CardContent className="p-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+                        <Building2 className="w-5 h-5 text-primary" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-semibold truncate" data-testid={`text-account-name-${account.id}`}>{account.name}</h3>
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
+                          {account.city && account.state && (
+                            <span className="flex items-center gap-1">
+                              <MapPin className="w-3 h-3" />
+                              {account.city}, {account.state}
+                            </span>
+                          )}
+                          {account.startDate && (
+                            <span className="flex items-center gap-1">
+                              <Calendar className="w-3 h-3" />
+                              {account.startDate}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-4 shrink-0">
+                      <div className="text-right">
+                        <p className="text-sm text-muted-foreground">Revenue</p>
+                        <p className="font-semibold text-green-500">{formatMoney(revenue)}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm text-muted-foreground">Labor</p>
+                        <p className="font-semibold text-orange-500">{formatMoney(labor)}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm text-muted-foreground">Profit</p>
+                        <p className={`font-semibold ${profit >= 0 ? "text-primary" : "text-red-500"}`}>{formatMoney(profit)}</p>
+                      </div>
+                      <Badge variant={account.status === "active" ? "default" : "secondary"}>
+                        {account.status === "active" ? "Active" : account.status}
+                      </Badge>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: (id: number) => void }) {
+  const { toast } = useToast();
+  const [form, setForm] = useState({
+    name: "", address: "", city: "", state: "", zip: "",
+    startDate: "", grossRevenue: "", laborCost: "",
+    frequency: "", scopeNotes: "",
+    contactName: "", contactEmail: "", contactPhone: "",
+    pointOfContact: "", notes: "", status: "active",
+  });
+
+  const revenue = parseMoney(form.grossRevenue);
+  const labor = parseMoney(form.laborCost);
+  const profit = revenue - labor;
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/cleaning-accounts", form);
+      return res.json();
+    },
+    onSuccess: (data: CleaningAccount) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts"] });
+      toast({ title: "Account added!" });
+      onCreated(data.id);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const update = (field: string, value: string) => setForm(f => ({ ...f, [field]: value }));
+
+  return (
+    <div className="p-6 max-w-3xl mx-auto space-y-6">
+      <div className="flex items-center gap-3">
+        <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-add">
+          <ArrowLeft className="w-4 h-4" />
+        </Button>
+        <div>
+          <h1 className="text-xl font-bold">Add New Account</h1>
+          <p className="text-sm text-muted-foreground">Enter the details for your new cleaning account</p>
+        </div>
+      </div>
+
+      <form onSubmit={(e) => { e.preventDefault(); mutation.mutate(); }} className="space-y-6">
+        <Card>
+          <CardHeader><CardTitle className="text-base">Account Information</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label>Account Name *</Label>
+              <Input data-testid="input-account-name" value={form.name} onChange={e => update("name", e.target.value)} placeholder="e.g., Summit Office Building" required />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Start Date</Label>
+                <Input data-testid="input-start-date" type="date" value={form.startDate} onChange={e => update("startDate", e.target.value)} />
+              </div>
+              <div className="space-y-2">
+                <Label>Frequency</Label>
+                <Select value={form.frequency} onValueChange={v => update("frequency", v)}>
+                  <SelectTrigger data-testid="select-frequency"><SelectValue placeholder="Select frequency" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="daily">Daily</SelectItem>
+                    <SelectItem value="weekly">Weekly</SelectItem>
+                    <SelectItem value="biweekly">Bi-weekly</SelectItem>
+                    <SelectItem value="monthly">Monthly</SelectItem>
+                    <SelectItem value="as_needed">As Needed</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Address</Label>
+              <Input data-testid="input-address" value={form.address} onChange={e => update("address", e.target.value)} placeholder="Street address" />
+            </div>
+            <div className="grid grid-cols-3 gap-4">
+              <div className="space-y-2">
+                <Label>City</Label>
+                <Input data-testid="input-city" value={form.city} onChange={e => update("city", e.target.value)} />
+              </div>
+              <div className="space-y-2">
+                <Label>State</Label>
+                <Input data-testid="input-state" value={form.state} onChange={e => update("state", e.target.value)} />
+              </div>
+              <div className="space-y-2">
+                <Label>Zip</Label>
+                <Input data-testid="input-zip" value={form.zip} onChange={e => update("zip", e.target.value)} />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Status</Label>
+              <Select value={form.status} onValueChange={v => update("status", v)}>
+                <SelectTrigger data-testid="select-status"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="inactive">Inactive</SelectItem>
+                  <SelectItem value="pending">Pending</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-base">Financials</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Gross Revenue ($)</Label>
+                <Input data-testid="input-gross-revenue" type="number" step="0.01" value={form.grossRevenue} onChange={e => update("grossRevenue", e.target.value)} placeholder="0.00" />
+              </div>
+              <div className="space-y-2">
+                <Label>Labor Cost ($)</Label>
+                <Input data-testid="input-labor-cost" type="number" step="0.01" value={form.laborCost} onChange={e => update("laborCost", e.target.value)} placeholder="0.00" />
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-muted/50 border">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium">Calculated Profit</span>
+                <span className={`text-lg font-bold ${profit >= 0 ? "text-green-500" : "text-red-500"}`} data-testid="text-calculated-profit">
+                  {formatMoney(profit)}
+                </span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-base">Contact Information</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Contact Name</Label>
+                <Input data-testid="input-contact-name" value={form.contactName} onChange={e => update("contactName", e.target.value)} placeholder="Full name" />
+              </div>
+              <div className="space-y-2">
+                <Label>Point of Contact</Label>
+                <Input data-testid="input-point-of-contact" value={form.pointOfContact} onChange={e => update("pointOfContact", e.target.value)} placeholder="e.g., Building Manager" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Email</Label>
+                <Input data-testid="input-contact-email" type="email" value={form.contactEmail} onChange={e => update("contactEmail", e.target.value)} placeholder="email@example.com" />
+              </div>
+              <div className="space-y-2">
+                <Label>Phone</Label>
+                <Input data-testid="input-contact-phone" value={form.contactPhone} onChange={e => update("contactPhone", e.target.value)} placeholder="(555) 123-4567" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-base">Additional Details</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label>Scope / Notes</Label>
+              <Textarea data-testid="input-scope-notes" value={form.scopeNotes} onChange={e => update("scopeNotes", e.target.value)} placeholder="Cleaning scope, special instructions, etc." rows={3} />
+            </div>
+            <div className="space-y-2">
+              <Label>General Notes</Label>
+              <Textarea data-testid="input-notes" value={form.notes} onChange={e => update("notes", e.target.value)} placeholder="Any additional notes..." rows={3} />
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="flex gap-3">
+          <Button type="submit" disabled={mutation.isPending || !form.name.trim()} data-testid="button-submit-account">
+            {mutation.isPending ? "Adding..." : "Add Account"}
+          </Button>
+          <Button type="button" variant="outline" onClick={onBack}>Cancel</Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
+  const { toast } = useToast();
+  const { data: account, isLoading } = useQuery<CleaningAccount>({
+    queryKey: ["/api/cleaning-accounts", id],
+    queryFn: async () => {
+      const res = await fetch(`/api/cleaning-accounts/${id}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch account");
+      return res.json();
+    },
+  });
+  const [editing, setEditing] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
+  const [editForm, setEditForm] = useState<Record<string, string>>({});
+
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("DELETE", `/api/cleaning-accounts/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts"] });
+      toast({ title: "Account deleted" });
+      onBack();
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("PATCH", `/api/cleaning-accounts/${id}`, editForm);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts"] });
+      toast({ title: "Account updated" });
+      setEditing(false);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  if (isLoading) return <div className="p-6 max-w-4xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
+  if (!account) return null;
+
+  const revenue = parseMoney(account.grossRevenue);
+  const labor = parseMoney(account.laborCost);
+  const profit = revenue - labor;
+  const margin = revenue > 0 ? ((profit / revenue) * 100).toFixed(1) : "0.0";
+
+  const startEdit = () => {
+    setEditForm({
+      name: account.name || "",
+      address: account.address || "",
+      city: account.city || "",
+      state: account.state || "",
+      zip: account.zip || "",
+      startDate: account.startDate || "",
+      grossRevenue: account.grossRevenue || "0",
+      laborCost: account.laborCost || "0",
+      frequency: account.frequency || "",
+      scopeNotes: account.scopeNotes || "",
+      contactName: account.contactName || "",
+      contactEmail: account.contactEmail || "",
+      contactPhone: account.contactPhone || "",
+      pointOfContact: account.pointOfContact || "",
+      status: account.status || "active",
+      notes: account.notes || "",
+    });
+    setEditing(true);
+  };
+
+  const editUpdate = (field: string, value: string) => setEditForm(f => ({ ...f, [field]: value }));
+
+  const editRevenue = parseMoney(editForm.grossRevenue);
+  const editLabor = parseMoney(editForm.laborCost);
+  const editProfit = editRevenue - editLabor;
+
+  return (
+    <div className="p-6 max-w-4xl mx-auto space-y-6">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-detail">
+            <ArrowLeft className="w-4 h-4" />
+          </Button>
+          <div>
+            <h1 className="text-xl font-bold" data-testid="text-detail-name">{account.name}</h1>
+            <div className="flex items-center gap-2 mt-0.5">
+              <Badge variant={account.status === "active" ? "default" : "secondary"}>{account.status}</Badge>
+              {account.frequency && <Badge variant="outline">{account.frequency}</Badge>}
+            </div>
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={startEdit} data-testid="button-edit-account">
+            <Pencil className="w-4 h-4 mr-2" />
+            Edit
+          </Button>
+          <Button variant="destructive" size="icon" onClick={() => setShowDelete(true)} data-testid="button-delete-account">
+            <Trash2 className="w-4 h-4" />
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground mb-1">Revenue</p>
+            <p className="text-xl font-bold text-green-500" data-testid="text-detail-revenue">{formatMoney(revenue)}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground mb-1">Labor Cost</p>
+            <p className="text-xl font-bold text-orange-500" data-testid="text-detail-labor">{formatMoney(labor)}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground mb-1">Profit</p>
+            <p className={`text-xl font-bold ${profit >= 0 ? "text-primary" : "text-red-500"}`} data-testid="text-detail-profit">{formatMoney(profit)}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground mb-1">Margin</p>
+            <p className={`text-xl font-bold ${parseFloat(margin) >= 0 ? "text-primary" : "text-red-500"}`} data-testid="text-detail-margin">{margin}%</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <Card>
+          <CardHeader><CardTitle className="text-base flex items-center gap-2"><MapPin className="w-4 h-4" /> Location</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            {account.address && <p>{account.address}</p>}
+            {(account.city || account.state || account.zip) && (
+              <p>{[account.city, account.state].filter(Boolean).join(", ")} {account.zip}</p>
+            )}
+            {account.startDate && (
+              <p className="flex items-center gap-2 text-muted-foreground">
+                <Calendar className="w-3.5 h-3.5" />
+                Started: {account.startDate}
+              </p>
+            )}
+            {!account.address && !account.city && !account.startDate && (
+              <p className="text-muted-foreground">No location details added</p>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-base flex items-center gap-2"><User className="w-4 h-4" /> Contact</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            {account.contactName && <p className="font-medium">{account.contactName}</p>}
+            {account.pointOfContact && <p className="text-muted-foreground">{account.pointOfContact}</p>}
+            {account.contactEmail && (
+              <p className="flex items-center gap-2"><Mail className="w-3.5 h-3.5 text-muted-foreground" /> {account.contactEmail}</p>
+            )}
+            {account.contactPhone && (
+              <p className="flex items-center gap-2"><Phone className="w-3.5 h-3.5 text-muted-foreground" /> {account.contactPhone}</p>
+            )}
+            {!account.contactName && !account.contactEmail && !account.contactPhone && (
+              <p className="text-muted-foreground">No contact details added</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {(account.scopeNotes || account.notes) && (
+        <Card>
+          <CardHeader><CardTitle className="text-base flex items-center gap-2"><FileText className="w-4 h-4" /> Notes</CardTitle></CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            {account.scopeNotes && (
+              <div>
+                <p className="font-medium text-muted-foreground mb-1">Scope</p>
+                <p className="whitespace-pre-wrap">{account.scopeNotes}</p>
+              </div>
+            )}
+            {account.notes && (
+              <div>
+                <p className="font-medium text-muted-foreground mb-1">Notes</p>
+                <p className="whitespace-pre-wrap">{account.notes}</p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {showDelete && (
+        <Dialog open={showDelete} onOpenChange={setShowDelete}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Delete Account</DialogTitle>
+            </DialogHeader>
+            <p className="text-sm text-muted-foreground">Are you sure you want to delete "{account.name}"? This cannot be undone.</p>
+            <div className="flex gap-2 justify-end mt-4">
+              <Button variant="outline" onClick={() => setShowDelete(false)}>Cancel</Button>
+              <Button variant="destructive" onClick={() => deleteMutation.mutate()} disabled={deleteMutation.isPending} data-testid="button-confirm-delete">
+                {deleteMutation.isPending ? "Deleting..." : "Delete"}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {editing && (
+        <Dialog open={editing} onOpenChange={setEditing}>
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Edit Account</DialogTitle>
+            </DialogHeader>
+            <form onSubmit={(e) => { e.preventDefault(); updateMutation.mutate(); }} className="space-y-4">
+              <div className="space-y-2">
+                <Label>Account Name *</Label>
+                <Input data-testid="edit-account-name" value={editForm.name} onChange={e => editUpdate("name", e.target.value)} required />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Start Date</Label>
+                  <Input data-testid="edit-start-date" type="date" value={editForm.startDate} onChange={e => editUpdate("startDate", e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Frequency</Label>
+                  <Select value={editForm.frequency} onValueChange={v => editUpdate("frequency", v)}>
+                    <SelectTrigger data-testid="edit-frequency"><SelectValue placeholder="Select" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="daily">Daily</SelectItem>
+                      <SelectItem value="weekly">Weekly</SelectItem>
+                      <SelectItem value="biweekly">Bi-weekly</SelectItem>
+                      <SelectItem value="monthly">Monthly</SelectItem>
+                      <SelectItem value="as_needed">As Needed</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label>Address</Label>
+                <Input data-testid="edit-address" value={editForm.address} onChange={e => editUpdate("address", e.target.value)} />
+              </div>
+              <div className="grid grid-cols-3 gap-4">
+                <div className="space-y-2">
+                  <Label>City</Label>
+                  <Input data-testid="edit-city" value={editForm.city} onChange={e => editUpdate("city", e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label>State</Label>
+                  <Input data-testid="edit-state" value={editForm.state} onChange={e => editUpdate("state", e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Zip</Label>
+                  <Input data-testid="edit-zip" value={editForm.zip} onChange={e => editUpdate("zip", e.target.value)} />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Gross Revenue ($)</Label>
+                  <Input data-testid="edit-gross-revenue" type="number" step="0.01" value={editForm.grossRevenue} onChange={e => editUpdate("grossRevenue", e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Labor Cost ($)</Label>
+                  <Input data-testid="edit-labor-cost" type="number" step="0.01" value={editForm.laborCost} onChange={e => editUpdate("laborCost", e.target.value)} />
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-muted/50 border">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">Calculated Profit</span>
+                  <span className={`text-lg font-bold ${editProfit >= 0 ? "text-green-500" : "text-red-500"}`}>
+                    {formatMoney(editProfit)}
+                  </span>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Contact Name</Label>
+                  <Input data-testid="edit-contact-name" value={editForm.contactName} onChange={e => editUpdate("contactName", e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Point of Contact</Label>
+                  <Input data-testid="edit-point-of-contact" value={editForm.pointOfContact} onChange={e => editUpdate("pointOfContact", e.target.value)} />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Email</Label>
+                  <Input data-testid="edit-contact-email" type="email" value={editForm.contactEmail} onChange={e => editUpdate("contactEmail", e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Phone</Label>
+                  <Input data-testid="edit-contact-phone" value={editForm.contactPhone} onChange={e => editUpdate("contactPhone", e.target.value)} />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label>Status</Label>
+                <Select value={editForm.status} onValueChange={v => editUpdate("status", v)}>
+                  <SelectTrigger data-testid="edit-status"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="active">Active</SelectItem>
+                    <SelectItem value="inactive">Inactive</SelectItem>
+                    <SelectItem value="pending">Pending</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Scope / Notes</Label>
+                <Textarea data-testid="edit-scope-notes" value={editForm.scopeNotes} onChange={e => editUpdate("scopeNotes", e.target.value)} rows={3} />
+              </div>
+              <div className="space-y-2">
+                <Label>General Notes</Label>
+                <Textarea data-testid="edit-notes" value={editForm.notes} onChange={e => editUpdate("notes", e.target.value)} rows={3} />
+              </div>
+              <div className="flex gap-2 justify-end">
+                <Button type="button" variant="outline" onClick={() => setEditing(false)}>Cancel</Button>
+                <Button type="submit" disabled={updateMutation.isPending} data-testid="button-save-edit">
+                  {updateMutation.isPending ? "Saving..." : "Save Changes"}
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
+    </div>
+  );
+}

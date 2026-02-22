@@ -161,6 +161,33 @@ export const businessTypeKeywords = pgTable("business_type_keywords", {
   unique("business_type_keywords_type_unique").on(table.businessType),
 ]);
 
+export const cleaningAccounts = pgTable("cleaning_accounts", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  name: text("name").notNull(),
+  address: text("address"),
+  city: text("city"),
+  state: text("state"),
+  zip: text("zip"),
+  startDate: text("start_date"),
+  grossRevenue: text("gross_revenue").notNull().default("0"),
+  laborCost: text("labor_cost").notNull().default("0"),
+  frequency: text("frequency"),
+  scopeNotes: text("scope_notes"),
+  contactName: text("contact_name"),
+  contactEmail: text("contact_email"),
+  contactPhone: text("contact_phone"),
+  pointOfContact: text("point_of_contact"),
+  status: text("account_status").notNull().default("active"),
+  notes: text("notes"),
+  createdById: integer("created_by_id").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertCleaningAccountSchema = createInsertSchema(cleaningAccounts).omit({ id: true, createdAt: true, updatedAt: true });
+export type CleaningAccount = typeof cleaningAccounts.$inferSelect;
+export type InsertCleaningAccount = z.infer<typeof insertCleaningAccountSchema>;
+
 export const DEFAULT_LEAD_COLUMNS = [
   "business_name",
   "phone",

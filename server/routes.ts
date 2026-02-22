@@ -7,7 +7,7 @@ import multer from "multer";
 import Papa from "papaparse";
 import { screenRow, checkDuplicates } from "./rules-engine";
 import { checkWrongState, checkCleanerDuplicate, checkWrongBusinessType } from "./cleaner-engine";
-import { DEFAULT_LEAD_COLUMNS } from "@shared/schema";
+import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema } from "@shared/schema";
 import { randomUUID } from "crypto";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
@@ -1182,6 +1182,48 @@ export async function registerRoutes(
   app.get("/api/tables/:tableId/collections", requireAuth, async (req: Request, res: Response) => {
     const cols = await storage.getCollectionsForSheet(Number(req.params.tableId));
     res.json(cols);
+  });
+
+  app.get("/api/cleaning-accounts", requireAuth, async (req: Request, res: Response) => {
+    const accounts = await storage.getCleaningAccounts();
+    res.json(accounts);
+  });
+
+  app.get("/api/cleaning-accounts/:id", requireAuth, async (req: Request, res: Response) => {
+    const account = await storage.getCleaningAccount(Number(req.params.id));
+    if (!account) return res.status(404).json({ message: "Account not found" });
+    res.json(account);
+  });
+
+  app.post("/api/cleaning-accounts", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
+    const parsed = insertCleaningAccountSchema.safeParse({ ...req.body, createdById: req.session.userId });
+    if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
+    const account = await storage.createCleaningAccount(parsed.data);
+    res.status(201).json(account);
+  });
+
+  app.patch("/api/cleaning-accounts/:id", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
+    const allowedFields = ["name", "address", "city", "state", "zip", "startDate", "grossRevenue",
+      "laborCost", "frequency", "scopeNotes", "contactName", "contactEmail", "contactPhone",
+      "pointOfContact", "status", "notes"];
+    const updates: Record<string, any> = {};
+    for (const key of allowedFields) {
+      if (key in req.body) updates[key] = req.body[key];
+    }
+    const account = await storage.updateCleaningAccount(Number(req.params.id), updates);
+    if (!account) return res.status(404).json({ message: "Account not found" });
+    res.json(account);
+  });
+
+  app.delete("/api/cleaning-accounts/:id", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
+    await storage.deleteCleaningAccount(Number(req.params.id));
+    res.json({ success: true });
   });
 
   return httpServer;

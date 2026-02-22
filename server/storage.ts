@@ -2,7 +2,7 @@ import { db } from "./db";
 import { eq, and, sql, desc, count, or } from "drizzle-orm";
 import {
   users, sections, tables, rows, screeningRules, columnMappings, permissions, accountRequests,
-  collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords,
+  collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords, cleaningAccounts,
   type User, type InsertUser,
   type Section, type InsertSection,
   type Table, type InsertTable,
@@ -16,6 +16,7 @@ import {
   type CleaningJob, type InsertCleaningJob,
   type CleaningJobRow, type InsertCleaningJobRow,
   type BusinessTypeKeyword, type InsertBusinessTypeKeyword,
+  type CleaningAccount, type InsertCleaningAccount,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -105,6 +106,12 @@ export interface IStorage {
   getBusinessTypeKeyword(businessType: string): Promise<BusinessTypeKeyword | undefined>;
   upsertBusinessTypeKeyword(data: InsertBusinessTypeKeyword): Promise<BusinessTypeKeyword>;
   deleteBusinessTypeKeyword(id: number): Promise<void>;
+
+  getCleaningAccounts(): Promise<CleaningAccount[]>;
+  getCleaningAccount(id: number): Promise<CleaningAccount | undefined>;
+  createCleaningAccount(data: InsertCleaningAccount): Promise<CleaningAccount>;
+  updateCleaningAccount(id: number, data: Partial<CleaningAccount>): Promise<CleaningAccount | undefined>;
+  deleteCleaningAccount(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -559,6 +566,32 @@ export class DatabaseStorage implements IStorage {
 
   async deleteBusinessTypeKeyword(id: number): Promise<void> {
     await db.delete(businessTypeKeywords).where(eq(businessTypeKeywords.id, id));
+  }
+
+  async getCleaningAccounts(): Promise<CleaningAccount[]> {
+    return db.select().from(cleaningAccounts).orderBy(desc(cleaningAccounts.createdAt));
+  }
+
+  async getCleaningAccount(id: number): Promise<CleaningAccount | undefined> {
+    const [account] = await db.select().from(cleaningAccounts).where(eq(cleaningAccounts.id, id));
+    return account;
+  }
+
+  async createCleaningAccount(data: InsertCleaningAccount): Promise<CleaningAccount> {
+    const [created] = await db.insert(cleaningAccounts).values(data as any).returning();
+    return created;
+  }
+
+  async updateCleaningAccount(id: number, data: Partial<CleaningAccount>): Promise<CleaningAccount | undefined> {
+    const [updated] = await db.update(cleaningAccounts)
+      .set({ ...data, updatedAt: new Date() } as any)
+      .where(eq(cleaningAccounts.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteCleaningAccount(id: number): Promise<void> {
+    await db.delete(cleaningAccounts).where(eq(cleaningAccounts.id, id));
   }
 }
 
