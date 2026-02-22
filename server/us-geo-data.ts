@@ -125,6 +125,7 @@ export const TOWNS_BY_STATE: Record<string, string[]> = {
     "wildwood crest", "williamstown", "willingboro",
     "wood-ridge", "woodbridge", "woodbury", "woodbury heights", "woodcliff lake",
     "woodland park", "woodstown", "wyckoff",
+    "berkeley", "berkeley township",
     "absecon highlands", "avenel", "browns mills", "burlington township",
     "cape may courthouse", "cliffwood", "collingswood borough",
     "deptford", "deptford township", "east windsor township",
@@ -799,6 +800,9 @@ export function lookupTownStates(town: string): string[] {
     }
   }
 
+  const exactResult = index.get(key);
+  if (exactResult && exactResult.length > 0) return exactResult;
+
   const namesToTry = expandAbbreviations(baseName);
   const allKeys: string[] = [];
   for (const n of namesToTry) {
@@ -807,11 +811,9 @@ export function lookupTownStates(town: string): string[] {
       if (suffix) allKeys.push(n + suffix);
     }
   }
-  if (baseName !== key) {
-    allKeys.push(key);
-  }
 
   for (const k of allKeys) {
+    if (k === key) continue;
     const result = index.get(k);
     if (result && result.length > 0) return result;
   }
@@ -875,6 +877,33 @@ export function getStateFromAreaCode(phone: string): string[] {
   else if (digits.length === 11 && digits.startsWith("1")) areaCode = digits.substring(1, 4);
   if (areaCode && AREA_CODE_TO_STATE[areaCode]) {
     return AREA_CODE_TO_STATE[areaCode];
+  }
+  return [];
+}
+
+const ZIP_PREFIX_TO_STATE: Record<string, string> = {
+  "07": "NJ", "08": "NJ",
+  "10": "NY", "11": "NY", "12": "NY", "13": "NY", "14": "NY",
+  "15": "PA", "16": "PA", "17": "PA", "18": "PA", "19": "PA",
+  "06": "CT",
+  "01": "MA", "02": "MA",
+  "32": "FL", "33": "FL", "34": "FL",
+  "75": "TX", "76": "TX", "77": "TX", "78": "TX", "79": "TX",
+  "90": "CA", "91": "CA", "92": "CA", "93": "CA", "94": "CA", "95": "CA", "96": "CA",
+  "60": "IL", "61": "IL", "62": "IL",
+  "43": "OH", "44": "OH", "45": "OH",
+  "30": "GA", "31": "GA", "39": "GA",
+  "27": "NC", "28": "NC",
+  "20": "VA", "22": "VA", "23": "VA", "24": "VA",
+};
+
+export function getStateFromZipCode(zip: string): string[] {
+  const digits = zip.replace(/\D/g, "");
+  if (digits.length >= 2) {
+    const prefix = digits.substring(0, 2);
+    if (ZIP_PREFIX_TO_STATE[prefix]) {
+      return [ZIP_PREFIX_TO_STATE[prefix]];
+    }
   }
   return [];
 }

@@ -12,6 +12,7 @@ import {
   isTownInState,
   lookupTownStates,
   getStateFromAreaCode,
+  getStateFromZipCode,
   STATE_ABBREVIATIONS,
 } from "./us-geo-data";
 import type { BusinessTypeKeyword } from "@shared/schema";
@@ -51,7 +52,12 @@ export function checkWrongState(
   const rowTown = flexField(data, "town", "city", "municipality");
   const rowPhone = flexField(data, "phone", "phone_number", "phonenumber", "telephone");
   const rowZip = flexField(data, "zip_code", "zip", "zipcode", "zip_code_tracking", "postal_code");
+  const bizName = flexField(data, "business_name", "businessname", "company", "name");
   const targetAbbr = resolveStateAbbreviation(targetState.trim());
+
+  if (!rowState && !rowTown && !rowPhone && !bizName) {
+    return null;
+  }
 
   if (rowState && statesMatch(rowState, targetState)) {
     return null;
@@ -89,6 +95,13 @@ export function checkWrongState(
       return null;
     }
     if (townStates.length > 0 && townStates.includes(targetAbbr)) {
+      return null;
+    }
+  }
+
+  if (rowZip && targetAbbr) {
+    const zipStates = getStateFromZipCode(rowZip);
+    if (zipStates.includes(targetAbbr)) {
       return null;
     }
   }
@@ -278,6 +291,9 @@ const DEFAULT_BUSINESS_KEYWORDS: Record<string, string[]> = {
     "bright moment", "princeton adult", "caring",
     "sweet home", "happy days", "new life adult", "xanadu",
     "buckingham", "passaic county elks", "camden adult",
+    "alia care", "aliacare", "alia",
+    "2nd home", "second home",
+    "ylc adult", "ylc",
   ],
   RESTAURANT: [
     "restaurant", "cafe", "diner", "bistro", "grill", "pizza", "sushi",
@@ -387,27 +403,47 @@ export function checkWrongBusinessType(
   }
 
   const targetKey = targetBusinessType.toUpperCase().trim();
+
+  const RELATED_TYPES: Record<string, string[]> = {
+    "DAYCARE": ["ADULT DAYCARE"],
+    "ADULT DAYCARE": ["DAYCARE"],
+  };
+
   let targetKeywords = keywordMap[targetKey] || [];
+  const relatedTypes = RELATED_TYPES[targetKey] || [];
+  const allRelatedKeys = new Set<string>([targetKey, ...relatedTypes]);
+
+  for (const relType of relatedTypes) {
+    const relKeywords = keywordMap[relType] || [];
+    targetKeywords = [...targetKeywords, ...relKeywords];
+  }
 
   if (targetKeywords.length === 0) {
     const targetNorm = targetKey.replace(/[\s_-]+/g, "");
     for (const [type, keywords] of Object.entries(keywordMap)) {
       const typeNorm = type.replace(/[\s_-]+/g, "");
       if (typeNorm === targetNorm || targetNorm.includes(typeNorm) || typeNorm.includes(targetNorm)) {
-        targetKeywords = keywords;
-        break;
+        targetKeywords = [...targetKeywords, ...keywords];
+        allRelatedKeys.add(type.toUpperCase());
       }
     }
   }
 
   if (targetKeywords.length === 0) {
-    const targetWords = targetKey.toLowerCase().split(/[\s_-]+/);
+    const targetWords2 = targetKey.toLowerCase().split(/[\s_-]+/);
     for (const [type, keywords] of Object.entries(keywordMap)) {
       const typeWords = type.toLowerCase().split(/[\s_-]+/);
-      if (targetWords.some(tw => typeWords.includes(tw))) {
+      if (targetWords2.some(tw => typeWords.includes(tw))) {
         targetKeywords = [...targetKeywords, ...keywords];
+        allRelatedKeys.add(type.toUpperCase());
       }
     }
+  }
+
+  const isDaycareTarget = allRelatedKeys.has("DAYCARE") || allRelatedKeys.has("ADULT DAYCARE")
+    || targetKey.includes("DAYCARE") || targetKey.includes("DAY CARE");
+  if (isDaycareTarget && combined.includes("adult")) {
+    return null;
   }
 
   const matchesTarget = targetKeywords.some(kw => combined.includes(kw.toLowerCase()));
@@ -424,7 +460,7 @@ export function checkWrongBusinessType(
 
   let bestMatch: { type: string; score: number } | null = null;
   for (const [type, keywords] of Object.entries(keywordMap)) {
-    if (type.toUpperCase() === targetKey) continue;
+    if (allRelatedKeys.has(type.toUpperCase())) continue;
     const matchCount = keywords.filter(kw => combined.includes(kw.toLowerCase())).length;
     if (matchCount > 0 && (!bestMatch || matchCount > bestMatch.score)) {
       bestMatch = { type, score: matchCount };
