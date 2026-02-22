@@ -7,7 +7,7 @@ import multer from "multer";
 import Papa from "papaparse";
 import { screenRow, checkDuplicates } from "./rules-engine";
 import { checkWrongState, checkCleanerDuplicate, checkWrongBusinessType } from "./cleaner-engine";
-import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema } from "@shared/schema";
+import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema, insertWalkthroughSchema, insertSalespersonProfileSchema, insertSowAreaSchema, insertSowTaskSchema } from "@shared/schema";
 import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
@@ -1487,6 +1487,314 @@ export async function registerRoutes(
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
+  });
+
+  // =================== SALESPERSON PROFILES ===================
+
+  app.get("/api/sales/profiles", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW"))) return res.status(403).json({ message: "No access" });
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role === "admin") {
+      const profiles = await storage.getSalespersonProfiles();
+      return res.json(profiles);
+    }
+    const profile = await storage.getSalespersonProfile(req.session.userId!);
+    res.json(profile ? [profile] : []);
+  });
+
+  app.get("/api/sales/profiles/me", requireAuth, async (req: Request, res: Response) => {
+    const profile = await storage.getSalespersonProfile(req.session.userId!);
+    res.json(profile || null);
+  });
+
+  app.post("/api/sales/profiles", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const parsed = insertSalespersonProfileSchema.safeParse({ ...req.body, userId: req.body.userId || req.session.userId });
+      if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && parsed.data.userId !== req.session.userId) {
+        return res.status(403).json({ message: "Can only create your own profile" });
+      }
+      const profile = await storage.upsertSalespersonProfile(parsed.data);
+      res.json(profile);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/sales/profiles/:id", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      const existing = await storage.getSalespersonProfiles();
+      const target = existing.find(p => p.id === Number(req.params.id));
+      if (!target) return res.status(404).json({ message: "Profile not found" });
+      if (user?.role !== "admin" && target.userId !== req.session.userId) {
+        return res.status(403).json({ message: "Can only edit your own profile" });
+      }
+      const allowedFields = ["fullName", "phone", "email", "signatureBlock", "homeAddress", "homeLat", "homeLng"];
+      if (user?.role === "admin") allowedFields.push("payRatePerMile");
+      const updates: Record<string, any> = {};
+      for (const key of allowedFields) {
+        if (key in req.body) updates[key] = req.body[key];
+      }
+      updates.updatedAt = new Date();
+      const profile = await storage.updateSalespersonProfile(Number(req.params.id), updates);
+      res.json(profile);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // =================== PHYSICAL SALES WALKTHROUGHS ===================
+
+  app.get("/api/sales/walkthroughs", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW"))) return res.status(403).json({ message: "No access" });
+    const user = await storage.getUser(req.session.userId!);
+    const filters: { status?: string; search?: string; salespersonUserId?: number } = {};
+    if (req.query.status) filters.status = req.query.status as string;
+    if (req.query.search) filters.search = req.query.search as string;
+    if (user?.role !== "admin") {
+      filters.salespersonUserId = req.session.userId!;
+    } else if (req.query.salespersonUserId) {
+      filters.salespersonUserId = Number(req.query.salespersonUserId);
+    }
+    const walkthroughs = await storage.getWalkthroughs(filters);
+    res.json(walkthroughs);
+  });
+
+  app.get("/api/sales/walkthroughs/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW"))) return res.status(403).json({ message: "No access" });
+    const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+    if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin" && walkthrough.salespersonUserId !== req.session.userId) {
+      return res.status(403).json({ message: "Access denied" });
+    }
+    const areas = await storage.getSowAreasByWalkthrough(walkthrough.id);
+    const areasWithTasks = await Promise.all(areas.map(async (area) => {
+      const tasks = await storage.getSowTasksByArea(area.id);
+      return { ...area, tasks };
+    }));
+    res.json({ ...walkthrough, areas: areasWithTasks });
+  });
+
+  app.post("/api/sales/walkthroughs", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const { areas, ...walkthroughData } = req.body;
+      const data = { ...walkthroughData, salespersonUserId: walkthroughData.salespersonUserId || req.session.userId };
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && data.salespersonUserId !== req.session.userId) {
+        return res.status(403).json({ message: "Can only create your own walkthroughs" });
+      }
+      const parsed = insertWalkthroughSchema.safeParse(data);
+      if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
+      const walkthrough = await storage.createWalkthrough(parsed.data);
+
+      if (areas && Array.isArray(areas)) {
+        for (let i = 0; i < areas.length; i++) {
+          const area = await storage.createSowArea({
+            walkthroughId: walkthrough.id,
+            areaName: areas[i].areaName,
+            sortOrder: i,
+          });
+          if (areas[i].tasks && Array.isArray(areas[i].tasks)) {
+            for (let j = 0; j < areas[i].tasks.length; j++) {
+              await storage.createSowTask({
+                areaId: area.id,
+                taskText: areas[i].tasks[j].taskText || areas[i].tasks[j],
+                sortOrder: j,
+              });
+            }
+          }
+        }
+      }
+
+      const full = await storage.getWalkthrough(walkthrough.id);
+      const fullAreas = await storage.getSowAreasByWalkthrough(walkthrough.id);
+      const areasWithTasks = await Promise.all(fullAreas.map(async (a) => {
+        const tasks = await storage.getSowTasksByArea(a.id);
+        return { ...a, tasks };
+      }));
+      res.status(201).json({ ...full, areas: areasWithTasks });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/sales/walkthroughs/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+      if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && walkthrough.salespersonUserId !== req.session.userId) {
+        return res.status(403).json({ message: "Can only edit your own walkthroughs" });
+      }
+      const { areas, ...updateData } = req.body;
+      const allowedFields = ["facilityName", "facilityAddress", "facilityCity", "facilityState", "facilityZip",
+        "pocName", "pocTitle", "pocPhone", "pocEmail", "facilitySchedule", "cleaningSchedule",
+        "desiredStart", "pcaSummary", "priceQuote", "status", "meetingDate", "meetingTime",
+        "internalNotes", "distanceMiles", "mileagePay", "emailSubject", "emailBody"];
+      const updates: Record<string, any> = {};
+      for (const key of allowedFields) {
+        if (key in updateData) updates[key] = updateData[key];
+      }
+      updates.updatedAt = new Date();
+      const updated = await storage.updateWalkthrough(Number(req.params.id), updates);
+
+      if (areas && Array.isArray(areas)) {
+        const existingAreas = await storage.getSowAreasByWalkthrough(walkthrough.id);
+        for (const ea of existingAreas) {
+          await storage.deleteSowArea(ea.id);
+        }
+        for (let i = 0; i < areas.length; i++) {
+          const area = await storage.createSowArea({
+            walkthroughId: walkthrough.id,
+            areaName: areas[i].areaName,
+            sortOrder: i,
+          });
+          if (areas[i].tasks && Array.isArray(areas[i].tasks)) {
+            for (let j = 0; j < areas[i].tasks.length; j++) {
+              await storage.createSowTask({
+                areaId: area.id,
+                taskText: areas[i].tasks[j].taskText || areas[i].tasks[j],
+                sortOrder: j,
+              });
+            }
+          }
+        }
+      }
+
+      const fullAreas = await storage.getSowAreasByWalkthrough(walkthrough.id);
+      const areasWithTasks = await Promise.all(fullAreas.map(async (a) => {
+        const tasks = await storage.getSowTasksByArea(a.id);
+        return { ...a, tasks };
+      }));
+      res.json({ ...updated, areas: areasWithTasks });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/sales/walkthroughs/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+    if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin" && walkthrough.salespersonUserId !== req.session.userId) {
+      return res.status(403).json({ message: "Can only delete your own walkthroughs" });
+    }
+    if (walkthrough.proposalPdfUrl) {
+      const pdfPath = path.join(process.cwd(), "uploads", "proposals", walkthrough.proposalPdfUrl);
+      if (fs.existsSync(pdfPath)) fs.unlinkSync(pdfPath);
+    }
+    await storage.deleteWalkthrough(Number(req.params.id));
+    res.json({ success: true });
+  });
+
+  // =================== EMAIL DRAFT ===================
+
+  app.post("/api/sales/walkthroughs/:id/email-draft", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+      if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && walkthrough.salespersonUserId !== req.session.userId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      const profile = await storage.getSalespersonProfile(walkthrough.salespersonUserId);
+      const salespersonName = profile?.fullName || user?.name || "Sales Team";
+      const signature = profile?.signatureBlock || `${salespersonName}\nMirola Cleaning Services`;
+
+      const areas = await storage.getSowAreasByWalkthrough(walkthrough.id);
+      const focusAreas = areas.map(a => a.areaName).join(", ");
+
+      const subject = `Cleaning Proposal – ${walkthrough.facilityName}`;
+      const body = `Dear ${walkthrough.pocName || "Hiring Manager"},
+
+It was a pleasure meeting with you to discuss the cleaning needs for ${walkthrough.facilityName}. Thank you for taking the time to walk us through the facility.
+
+${walkthrough.desiredStart ? `As discussed, we are targeting a start date of ${walkthrough.desiredStart}` : ""}${walkthrough.cleaningSchedule ? ` with a ${walkthrough.cleaningSchedule.toLowerCase()} cleaning schedule` : ""}.${focusAreas ? ` Our focus areas will include: ${focusAreas}.` : ""}
+
+Please find the attached proposal outlining our scope of work and pricing for your review.
+
+We look forward to the opportunity to serve ${walkthrough.facilityName}. Please do not hesitate to reach out with any questions.
+
+Best regards,
+${signature}`;
+
+      await storage.updateWalkthrough(Number(req.params.id), {
+        emailSubject: subject,
+        emailBody: body,
+        updatedAt: new Date(),
+      });
+
+      res.json({ emailSubject: subject, emailBody: body });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // =================== PROPOSAL PDF ===================
+
+  const proposalUploadDir = path.join(process.cwd(), "uploads", "proposals");
+  if (!fs.existsSync(proposalUploadDir)) {
+    fs.mkdirSync(proposalUploadDir, { recursive: true });
+  }
+
+  app.post("/api/sales/walkthroughs/:id/generate-proposal", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+      if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && walkthrough.salespersonUserId !== req.session.userId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      const areas = await storage.getSowAreasByWalkthrough(walkthrough.id);
+      const areasWithTasks = await Promise.all(areas.map(async (area) => {
+        const tasks = await storage.getSowTasksByArea(area.id);
+        return { ...area, tasks };
+      }));
+
+      const profile = await storage.getSalespersonProfile(walkthrough.salespersonUserId);
+
+      const { generateProposalPdf } = await import("./proposal-generator");
+      const pdfBuffer = await generateProposalPdf(walkthrough, areasWithTasks, profile);
+
+      if (walkthrough.proposalPdfUrl) {
+        const oldPath = path.join(proposalUploadDir, walkthrough.proposalPdfUrl);
+        if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+      }
+
+      const filename = `proposal_${walkthrough.id}_${Date.now()}.pdf`;
+      fs.writeFileSync(path.join(proposalUploadDir, filename), pdfBuffer);
+
+      await storage.updateWalkthrough(Number(req.params.id), {
+        proposalPdfUrl: filename,
+        proposalGeneratedAt: new Date(),
+        status: walkthrough.status === "draft" ? "proposal_generated" : walkthrough.status,
+        updatedAt: new Date(),
+      });
+
+      res.json({ filename, generatedAt: new Date() });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/sales/walkthroughs/:id/proposal-pdf", requireAuth, async (req: Request, res: Response) => {
+    const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+    if (!walkthrough || !walkthrough.proposalPdfUrl) return res.status(404).json({ message: "No proposal PDF" });
+    const filePath = path.join(proposalUploadDir, walkthrough.proposalPdfUrl);
+    if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `inline; filename="Proposal_${walkthrough.facilityName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf"`);
+    fs.createReadStream(filePath).pipe(res);
   });
 
   return httpServer;

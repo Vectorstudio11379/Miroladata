@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, timestamp, boolean, jsonb, pgEnum, unique } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, timestamp, boolean, jsonb, pgEnum, unique, real } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -274,6 +274,84 @@ export const insertSalesAppointmentDailyStatsSchema = createInsertSchema(salesAp
 export type SalesAppointmentDailyStats = typeof salesAppointmentDailyStats.$inferSelect;
 export type InsertSalesAppointmentDailyStats = z.infer<typeof insertSalesAppointmentDailyStatsSchema>;
 
+export const walkthroughStatusEnum = pgEnum("walkthrough_status", ["draft", "proposal_generated", "sent", "won", "lost"]);
+
+export const salespersonProfiles = pgTable("salesperson_profiles", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id).notNull().unique(),
+  fullName: text("full_name").notNull(),
+  phone: text("phone"),
+  email: text("email"),
+  signatureBlock: text("signature_block"),
+  homeAddress: text("home_address"),
+  homeLat: real("home_lat"),
+  homeLng: real("home_lng"),
+  payRatePerMile: real("pay_rate_per_mile").notNull().default(1.5),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertSalespersonProfileSchema = createInsertSchema(salespersonProfiles).omit({ id: true, createdAt: true, updatedAt: true });
+export type SalespersonProfile = typeof salespersonProfiles.$inferSelect;
+export type InsertSalespersonProfile = z.infer<typeof insertSalespersonProfileSchema>;
+
+export const physicalSalesWalkthroughs = pgTable("physical_sales_walkthroughs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  salespersonUserId: integer("salesperson_user_id").references(() => users.id).notNull(),
+  facilityName: text("facility_name").notNull(),
+  facilityAddress: text("facility_address"),
+  facilityCity: text("facility_city"),
+  facilityState: text("facility_state"),
+  facilityZip: text("facility_zip"),
+  pocName: text("poc_name"),
+  pocTitle: text("poc_title"),
+  pocPhone: text("poc_phone"),
+  pocEmail: text("poc_email"),
+  facilitySchedule: text("facility_schedule"),
+  cleaningSchedule: text("cleaning_schedule"),
+  desiredStart: text("desired_start"),
+  pcaSummary: text("pca_summary"),
+  priceQuote: real("price_quote"),
+  status: walkthroughStatusEnum("status").notNull().default("draft"),
+  meetingDate: text("meeting_date"),
+  meetingTime: text("meeting_time"),
+  internalNotes: text("internal_notes"),
+  distanceMiles: real("distance_miles"),
+  mileagePay: real("mileage_pay"),
+  emailSubject: text("email_subject"),
+  emailBody: text("email_body"),
+  proposalPdfUrl: text("proposal_pdf_url"),
+  proposalGeneratedAt: timestamp("proposal_generated_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertWalkthroughSchema = createInsertSchema(physicalSalesWalkthroughs).omit({ id: true, createdAt: true, updatedAt: true, proposalGeneratedAt: true });
+export type Walkthrough = typeof physicalSalesWalkthroughs.$inferSelect;
+export type InsertWalkthrough = z.infer<typeof insertWalkthroughSchema>;
+
+export const physicalSalesSowAreas = pgTable("physical_sales_sow_areas", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  walkthroughId: integer("walkthrough_id").references(() => physicalSalesWalkthroughs.id, { onDelete: "cascade" }).notNull(),
+  areaName: text("area_name").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+export const insertSowAreaSchema = createInsertSchema(physicalSalesSowAreas).omit({ id: true });
+export type SowArea = typeof physicalSalesSowAreas.$inferSelect;
+export type InsertSowArea = z.infer<typeof insertSowAreaSchema>;
+
+export const physicalSalesSowTasks = pgTable("physical_sales_sow_tasks", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  areaId: integer("area_id").references(() => physicalSalesSowAreas.id, { onDelete: "cascade" }).notNull(),
+  taskText: text("task_text").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+export const insertSowTaskSchema = createInsertSchema(physicalSalesSowTasks).omit({ id: true });
+export type SowTask = typeof physicalSalesSowTasks.$inferSelect;
+export type InsertSowTask = z.infer<typeof insertSowTaskSchema>;
+
 export const DEFAULT_LEAD_COLUMNS = [
   "business_name",
   "phone",
@@ -357,3 +435,6 @@ export type CleaningJobRow = typeof cleaningJobRows.$inferSelect;
 export type InsertCleaningJobRow = z.infer<typeof insertCleaningJobRowSchema>;
 export type BusinessTypeKeyword = typeof businessTypeKeywords.$inferSelect;
 export type InsertBusinessTypeKeyword = z.infer<typeof insertBusinessTypeKeywordSchema>;
+
+export const insertSalespersonProfileSchemaValidation = createInsertSchema(salespersonProfiles).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertWalkthroughSchemaValidation = createInsertSchema(physicalSalesWalkthroughs).omit({ id: true, createdAt: true, updatedAt: true, proposalGeneratedAt: true });

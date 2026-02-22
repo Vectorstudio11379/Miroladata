@@ -4,6 +4,7 @@ import {
   users, sections, tables, rows, screeningRules, columnMappings, permissions, accountRequests,
   collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords, cleaningAccounts,
   partners, complaints, salesAppointmentMembers, salesAppointmentDailyStats,
+  salespersonProfiles, physicalSalesWalkthroughs, physicalSalesSowAreas, physicalSalesSowTasks,
   type User, type InsertUser,
   type Section, type InsertSection,
   type Table, type InsertTable,
@@ -22,6 +23,10 @@ import {
   type Complaint, type InsertComplaint,
   type SalesAppointmentMember, type InsertSalesAppointmentMember,
   type SalesAppointmentDailyStats, type InsertSalesAppointmentDailyStats,
+  type SalespersonProfile, type InsertSalespersonProfile,
+  type Walkthrough, type InsertWalkthrough,
+  type SowArea, type InsertSowArea,
+  type SowTask, type InsertSowTask,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -141,6 +146,27 @@ export interface IStorage {
   upsertSalesAppointmentDailyStats(data: InsertSalesAppointmentDailyStats): Promise<SalesAppointmentDailyStats>;
   upsertSalesAppointmentDailyStatsBatch(data: InsertSalesAppointmentDailyStats[]): Promise<SalesAppointmentDailyStats[]>;
   deleteSalesAppointmentDailyStats(id: number): Promise<void>;
+
+  getSalespersonProfile(userId: number): Promise<SalespersonProfile | undefined>;
+  getSalespersonProfiles(): Promise<SalespersonProfile[]>;
+  upsertSalespersonProfile(data: InsertSalespersonProfile): Promise<SalespersonProfile>;
+  updateSalespersonProfile(id: number, data: Partial<SalespersonProfile>): Promise<SalespersonProfile | undefined>;
+
+  getWalkthroughs(filters?: { status?: string; search?: string; salespersonUserId?: number }): Promise<Walkthrough[]>;
+  getWalkthrough(id: number): Promise<Walkthrough | undefined>;
+  createWalkthrough(data: InsertWalkthrough): Promise<Walkthrough>;
+  updateWalkthrough(id: number, data: Partial<Walkthrough>): Promise<Walkthrough | undefined>;
+  deleteWalkthrough(id: number): Promise<void>;
+
+  getSowAreasByWalkthrough(walkthroughId: number): Promise<SowArea[]>;
+  createSowArea(data: InsertSowArea): Promise<SowArea>;
+  updateSowArea(id: number, data: Partial<SowArea>): Promise<SowArea | undefined>;
+  deleteSowArea(id: number): Promise<void>;
+
+  getSowTasksByArea(areaId: number): Promise<SowTask[]>;
+  createSowTask(data: InsertSowTask): Promise<SowTask>;
+  updateSowTask(id: number, data: Partial<SowTask>): Promise<SowTask | undefined>;
+  deleteSowTask(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -739,6 +765,126 @@ export class DatabaseStorage implements IStorage {
 
   async deleteSalesAppointmentDailyStats(id: number): Promise<void> {
     await db.delete(salesAppointmentDailyStats).where(eq(salesAppointmentDailyStats.id, id));
+  }
+
+  async getSalespersonProfile(userId: number): Promise<SalespersonProfile | undefined> {
+    const [profile] = await db.select().from(salespersonProfiles).where(eq(salespersonProfiles.userId, userId));
+    return profile;
+  }
+
+  async getSalespersonProfiles(): Promise<SalespersonProfile[]> {
+    return db.select().from(salespersonProfiles).orderBy(salespersonProfiles.fullName);
+  }
+
+  async upsertSalespersonProfile(data: InsertSalespersonProfile): Promise<SalespersonProfile> {
+    const existing = await this.getSalespersonProfile(data.userId);
+    if (existing) {
+      const [updated] = await db.update(salespersonProfiles)
+        .set({ ...data, updatedAt: new Date() } as any)
+        .where(eq(salespersonProfiles.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(salespersonProfiles).values(data as any).returning();
+    return created;
+  }
+
+  async updateSalespersonProfile(id: number, data: Partial<SalespersonProfile>): Promise<SalespersonProfile | undefined> {
+    const [updated] = await db.update(salespersonProfiles)
+      .set({ ...data, updatedAt: new Date() } as any)
+      .where(eq(salespersonProfiles.id, id))
+      .returning();
+    return updated;
+  }
+
+  async getWalkthroughs(filters?: { status?: string; search?: string; salespersonUserId?: number }): Promise<Walkthrough[]> {
+    const conditions: any[] = [];
+    if (filters?.status) {
+      conditions.push(eq(physicalSalesWalkthroughs.status, filters.status as any));
+    }
+    if (filters?.salespersonUserId) {
+      conditions.push(eq(physicalSalesWalkthroughs.salespersonUserId, filters.salespersonUserId));
+    }
+    if (filters?.search) {
+      conditions.push(
+        or(
+          sql`${physicalSalesWalkthroughs.facilityName} ILIKE ${'%' + filters.search + '%'}`,
+          sql`${physicalSalesWalkthroughs.facilityCity} ILIKE ${'%' + filters.search + '%'}`
+        )
+      );
+    }
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+    return db.select().from(physicalSalesWalkthroughs)
+      .where(where)
+      .orderBy(desc(physicalSalesWalkthroughs.createdAt));
+  }
+
+  async getWalkthrough(id: number): Promise<Walkthrough | undefined> {
+    const [wt] = await db.select().from(physicalSalesWalkthroughs).where(eq(physicalSalesWalkthroughs.id, id));
+    return wt;
+  }
+
+  async createWalkthrough(data: InsertWalkthrough): Promise<Walkthrough> {
+    const [created] = await db.insert(physicalSalesWalkthroughs).values(data as any).returning();
+    return created;
+  }
+
+  async updateWalkthrough(id: number, data: Partial<Walkthrough>): Promise<Walkthrough | undefined> {
+    const [updated] = await db.update(physicalSalesWalkthroughs)
+      .set({ ...data, updatedAt: new Date() } as any)
+      .where(eq(physicalSalesWalkthroughs.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteWalkthrough(id: number): Promise<void> {
+    await db.delete(physicalSalesWalkthroughs).where(eq(physicalSalesWalkthroughs.id, id));
+  }
+
+  async getSowAreasByWalkthrough(walkthroughId: number): Promise<SowArea[]> {
+    return db.select().from(physicalSalesSowAreas)
+      .where(eq(physicalSalesSowAreas.walkthroughId, walkthroughId))
+      .orderBy(physicalSalesSowAreas.sortOrder);
+  }
+
+  async createSowArea(data: InsertSowArea): Promise<SowArea> {
+    const [created] = await db.insert(physicalSalesSowAreas).values(data as any).returning();
+    return created;
+  }
+
+  async updateSowArea(id: number, data: Partial<SowArea>): Promise<SowArea | undefined> {
+    const [updated] = await db.update(physicalSalesSowAreas)
+      .set(data as any)
+      .where(eq(physicalSalesSowAreas.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteSowArea(id: number): Promise<void> {
+    await db.delete(physicalSalesSowAreas).where(eq(physicalSalesSowAreas.id, id));
+  }
+
+  async getSowTasksByArea(areaId: number): Promise<SowTask[]> {
+    return db.select().from(physicalSalesSowTasks)
+      .where(eq(physicalSalesSowTasks.areaId, areaId))
+      .orderBy(physicalSalesSowTasks.sortOrder);
+  }
+
+  async createSowTask(data: InsertSowTask): Promise<SowTask> {
+    const [created] = await db.insert(physicalSalesSowTasks).values(data as any).returning();
+    return created;
+  }
+
+  async updateSowTask(id: number, data: Partial<SowTask>): Promise<SowTask | undefined> {
+    const [updated] = await db.update(physicalSalesSowTasks)
+      .set(data as any)
+      .where(eq(physicalSalesSowTasks.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteSowTask(id: number): Promise<void> {
+    await db.delete(physicalSalesSowTasks).where(eq(physicalSalesSowTasks.id, id));
   }
 }
 

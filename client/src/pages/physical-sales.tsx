@@ -1,23 +1,747 @@
+import { useState, useMemo } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useAuth } from "@/lib/auth";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ShoppingBag } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useToast } from "@/hooks/use-toast";
+import {
+  ShoppingBag, Plus, ArrowLeft, Pencil, Trash2, Phone, Mail, MapPin,
+  Calendar, User, FileText, Download, Copy, Search, Building2, ClipboardList,
+  Send, CheckCircle, XCircle, Clock
+} from "lucide-react";
+import type { Walkthrough, SalespersonProfile, SowArea, SowTask } from "@shared/schema";
+
+type WalkthroughWithAreas = Walkthrough & {
+  areas: (SowArea & { tasks: SowTask[] })[];
+};
+
+type AreaInput = { areaName: string; tasks: string[] };
+
+const STATUS_MAP: Record<string, { label: string; color: string }> = {
+  draft: { label: "Draft", color: "bg-gray-500" },
+  proposal_generated: { label: "Proposal Generated", color: "bg-blue-500" },
+  sent: { label: "Sent", color: "bg-yellow-500" },
+  won: { label: "Won", color: "bg-green-500" },
+  lost: { label: "Lost", color: "bg-red-500" },
+};
+
+function StatusBadge({ status }: { status: string }) {
+  const s = STATUS_MAP[status] || STATUS_MAP.draft;
+  return <Badge className={`${s.color} text-white`} data-testid={`badge-status-${status}`}>{s.label}</Badge>;
+}
+
+function formatCurrency(val: number | null | undefined): string {
+  if (val == null) return "$0.00";
+  return `$${val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
 
 export default function PhysicalSalesPage() {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const isAdmin = user?.role === "admin";
+
+  const [view, setView] = useState<"list" | "create" | "detail" | "edit">("list");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [deleteTarget, setDeleteTarget] = useState<Walkthrough | null>(null);
+  const [showEmailDraft, setShowEmailDraft] = useState(false);
+
+  const { data: walkthroughs, isLoading } = useQuery<Walkthrough[]>({
+    queryKey: ["/api/sales/walkthroughs", searchQuery, statusFilter],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (searchQuery) params.set("search", searchQuery);
+      if (statusFilter !== "all") params.set("status", statusFilter);
+      const res = await fetch(`/api/sales/walkthroughs?${params}`);
+      if (!res.ok) throw new Error("Failed to fetch");
+      return res.json();
+    },
+  });
+
+  const { data: detail, isLoading: detailLoading } = useQuery<WalkthroughWithAreas>({
+    queryKey: ["/api/sales/walkthroughs", selectedId],
+    queryFn: async () => {
+      const res = await fetch(`/api/sales/walkthroughs/${selectedId}`);
+      if (!res.ok) throw new Error("Failed to fetch");
+      return res.json();
+    },
+    enabled: !!selectedId && (view === "detail" || view === "edit"),
+  });
+
+  const { data: profiles } = useQuery<SalespersonProfile[]>({
+    queryKey: ["/api/sales/profiles"],
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/sales/walkthroughs/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs"] });
+      toast({ title: "Walkthrough deleted" });
+      setDeleteTarget(null);
+      if (view !== "list") { setView("list"); setSelectedId(null); }
+    },
+  });
+
+  const generateProposalMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiRequest("POST", `/api/sales/walkthroughs/${id}/generate-proposal`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs"] });
+      toast({ title: "Proposal generated successfully" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const generateEmailMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiRequest("POST", `/api/sales/walkthroughs/${id}/email-draft`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs"] });
+      setShowEmailDraft(true);
+      toast({ title: "Email draft generated" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const openDetail = (id: number) => { setSelectedId(id); setView("detail"); };
+  const openEdit = (id: number) => { setSelectedId(id); setView("edit"); };
+  const goBack = () => { setView("list"); setSelectedId(null); setShowEmailDraft(false); };
+
+  if (view === "create") {
+    return <WalkthroughForm onBack={goBack} isAdmin={isAdmin} userId={user?.id} />;
+  }
+
+  if (view === "edit" && selectedId) {
+    return <WalkthroughForm onBack={() => { setView("detail"); }} isAdmin={isAdmin} userId={user?.id} editData={detail} />;
+  }
+
+  if (view === "detail" && selectedId) {
+    return (
+      <WalkthroughDetail
+        data={detail}
+        isLoading={detailLoading}
+        isAdmin={isAdmin}
+        onBack={goBack}
+        onEdit={() => openEdit(selectedId)}
+        onDelete={() => detail && setDeleteTarget(detail)}
+        onGenerateProposal={() => generateProposalMutation.mutate(selectedId)}
+        onGenerateEmail={() => generateEmailMutation.mutate(selectedId)}
+        proposalPending={generateProposalMutation.isPending}
+        emailPending={generateEmailMutation.isPending}
+        showEmailDraft={showEmailDraft}
+        setShowEmailDraft={setShowEmailDraft}
+      />
+    );
+  }
+
   return (
-    <div className="p-6">
-      <div className="flex items-center gap-3 mb-6">
-        <ShoppingBag className="w-6 h-6 text-primary" />
-        <h1 className="text-2xl font-bold" data-testid="text-physical-sales-title">Physical Sales</h1>
+    <div className="p-6 space-y-6">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <ShoppingBag className="w-6 h-6 text-primary" />
+          <h1 className="text-2xl font-bold" data-testid="text-physical-sales-title">Physical Sales</h1>
+        </div>
+        <Button onClick={() => setView("create")} data-testid="button-new-walkthrough">
+          <Plus className="w-4 h-4 mr-2" />
+          New Walkthrough
+        </Button>
       </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Coming Soon</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-muted-foreground" data-testid="text-physical-sales-placeholder">
-            The Physical Sales module is under development. Check back soon for updates.
-          </p>
-        </CardContent>
-      </Card>
+
+      <div className="flex flex-wrap gap-3 items-end">
+        <div className="relative flex-1 min-w-[200px] max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input
+            placeholder="Search by facility name or city..."
+            className="pl-9"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            data-testid="input-search-walkthroughs"
+          />
+        </div>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-48" data-testid="select-status-filter">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Statuses</SelectItem>
+            <SelectItem value="draft">Draft</SelectItem>
+            <SelectItem value="proposal_generated">Proposal Generated</SelectItem>
+            <SelectItem value="sent">Sent</SelectItem>
+            <SelectItem value="won">Won</SelectItem>
+            <SelectItem value="lost">Lost</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      {isLoading ? (
+        <div className="space-y-3">
+          {[1,2,3].map(i => <Skeleton key={i} className="h-20 w-full" />)}
+        </div>
+      ) : !walkthroughs || walkthroughs.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center">
+            <ShoppingBag className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
+            <h3 className="text-lg font-medium mb-2">No Walkthroughs Yet</h3>
+            <p className="text-muted-foreground mb-4">Create your first walkthrough to start tracking sales visits.</p>
+            <Button onClick={() => setView("create")} data-testid="button-empty-new-walkthrough">
+              <Plus className="w-4 h-4 mr-2" /> New Walkthrough
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-2">
+          {walkthroughs.map(w => (
+            <Card key={w.id} className="cursor-pointer transition-colors hover:bg-muted/30" onClick={() => openDetail(w.id)} data-testid={`card-walkthrough-${w.id}`}>
+              <CardContent className="py-4 flex items-center justify-between">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-3 mb-1">
+                    <h3 className="font-semibold truncate" data-testid={`text-facility-${w.id}`}>{w.facilityName}</h3>
+                    <StatusBadge status={w.status} />
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                    {w.facilityCity && <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{w.facilityCity}{w.facilityState ? `, ${w.facilityState}` : ""}</span>}
+                    {w.pocName && <span className="flex items-center gap-1"><User className="w-3 h-3" />{w.pocName}</span>}
+                    {w.meetingDate && <span className="flex items-center gap-1"><Calendar className="w-3 h-3" />{w.meetingDate}</span>}
+                    {w.priceQuote != null && <span className="flex items-center gap-1">{formatCurrency(w.priceQuote)}</span>}
+                    {w.distanceMiles != null && <span>{w.distanceMiles.toFixed(1)} mi</span>}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 ml-4">
+                  <Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); openEdit(w.id); }} data-testid={`button-edit-${w.id}`}>
+                    <Pencil className="w-4 h-4" />
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={e => { e.stopPropagation(); setDeleteTarget(w); }} data-testid={`button-delete-${w.id}`}>
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Walkthrough?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete the walkthrough for "{deleteTarget?.facilityName}" including all SOW data and proposals.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)} data-testid="button-confirm-delete">
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
+  onBack: () => void;
+  isAdmin: boolean;
+  userId?: number;
+  editData?: WalkthroughWithAreas | null;
+}) {
+  const { toast } = useToast();
+  const isEdit = !!editData;
+
+  const [form, setForm] = useState({
+    facilityName: editData?.facilityName || "",
+    facilityAddress: editData?.facilityAddress || "",
+    facilityCity: editData?.facilityCity || "",
+    facilityState: editData?.facilityState || "",
+    facilityZip: editData?.facilityZip || "",
+    pocName: editData?.pocName || "",
+    pocTitle: editData?.pocTitle || "",
+    pocPhone: editData?.pocPhone || "",
+    pocEmail: editData?.pocEmail || "",
+    facilitySchedule: editData?.facilitySchedule || "",
+    cleaningSchedule: editData?.cleaningSchedule || "",
+    desiredStart: editData?.desiredStart || "",
+    pcaSummary: editData?.pcaSummary || "",
+    priceQuote: editData?.priceQuote?.toString() || "",
+    meetingDate: editData?.meetingDate || "",
+    meetingTime: editData?.meetingTime || "",
+    internalNotes: editData?.internalNotes || "",
+    status: editData?.status || "draft",
+  });
+
+  const [areas, setAreas] = useState<AreaInput[]>(
+    editData?.areas?.map(a => ({
+      areaName: a.areaName,
+      tasks: a.tasks.map(t => t.taskText),
+    })) || [{ areaName: "", tasks: [""] }]
+  );
+
+  const updateForm = (key: string, value: string) => setForm(prev => ({ ...prev, [key]: value }));
+
+  const addArea = () => setAreas(prev => [...prev, { areaName: "", tasks: [""] }]);
+  const removeArea = (idx: number) => setAreas(prev => prev.filter((_, i) => i !== idx));
+  const updateAreaName = (idx: number, name: string) => setAreas(prev => prev.map((a, i) => i === idx ? { ...a, areaName: name } : a));
+  const addTask = (areaIdx: number) => setAreas(prev => prev.map((a, i) => i === areaIdx ? { ...a, tasks: [...a.tasks, ""] } : a));
+  const removeTask = (areaIdx: number, taskIdx: number) => setAreas(prev => prev.map((a, i) => i === areaIdx ? { ...a, tasks: a.tasks.filter((_, j) => j !== taskIdx) } : a));
+  const updateTask = (areaIdx: number, taskIdx: number, text: string) => setAreas(prev => prev.map((a, i) => i === areaIdx ? { ...a, tasks: a.tasks.map((t, j) => j === taskIdx ? text : t) } : a));
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const body = {
+        ...form,
+        priceQuote: form.priceQuote ? parseFloat(form.priceQuote) : null,
+        salespersonUserId: userId,
+        areas: areas
+          .filter(a => a.areaName.trim())
+          .map(a => ({
+            areaName: a.areaName.trim(),
+            tasks: a.tasks.filter(t => t.trim()).map(t => ({ taskText: t.trim() })),
+          })),
+      };
+      if (isEdit && editData) {
+        const res = await apiRequest("PATCH", `/api/sales/walkthroughs/${editData.id}`, body);
+        return res.json();
+      }
+      const res = await apiRequest("POST", "/api/sales/walkthroughs", body);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs"] });
+      toast({ title: isEdit ? "Walkthrough updated" : "Walkthrough created" });
+      onBack();
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  return (
+    <div className="p-6 space-y-6">
+      <div className="flex items-center gap-3">
+        <Button variant="ghost" size="sm" onClick={onBack} data-testid="button-back">
+          <ArrowLeft className="w-4 h-4 mr-1" /> Back
+        </Button>
+        <h1 className="text-2xl font-bold">{isEdit ? "Edit Walkthrough" : "New Walkthrough"}</h1>
+      </div>
+
+      <form onSubmit={e => { e.preventDefault(); saveMutation.mutate(); }} className="space-y-6 max-w-4xl">
+        <Card>
+          <CardHeader><CardTitle className="text-lg flex items-center gap-2"><Building2 className="w-5 h-5" /> Facility Information</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2 md:col-span-2">
+                <Label>Facility Name *</Label>
+                <Input value={form.facilityName} onChange={e => updateForm("facilityName", e.target.value)} required data-testid="input-facility-name" />
+              </div>
+              <div className="space-y-2 md:col-span-2">
+                <Label>Address</Label>
+                <Input value={form.facilityAddress} onChange={e => updateForm("facilityAddress", e.target.value)} data-testid="input-facility-address" />
+              </div>
+              <div className="space-y-2">
+                <Label>City</Label>
+                <Input value={form.facilityCity} onChange={e => updateForm("facilityCity", e.target.value)} data-testid="input-facility-city" />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>State</Label>
+                  <Input value={form.facilityState} onChange={e => updateForm("facilityState", e.target.value)} data-testid="input-facility-state" />
+                </div>
+                <div className="space-y-2">
+                  <Label>Zip</Label>
+                  <Input value={form.facilityZip} onChange={e => updateForm("facilityZip", e.target.value)} data-testid="input-facility-zip" />
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-lg flex items-center gap-2"><User className="w-5 h-5" /> Point of Contact</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>POC Name</Label>
+                <Input value={form.pocName} onChange={e => updateForm("pocName", e.target.value)} data-testid="input-poc-name" />
+              </div>
+              <div className="space-y-2">
+                <Label>POC Role/Title</Label>
+                <Input value={form.pocTitle} onChange={e => updateForm("pocTitle", e.target.value)} data-testid="input-poc-title" />
+              </div>
+              <div className="space-y-2">
+                <Label>POC Phone</Label>
+                <Input value={form.pocPhone} onChange={e => updateForm("pocPhone", e.target.value)} data-testid="input-poc-phone" />
+              </div>
+              <div className="space-y-2">
+                <Label>POC Email</Label>
+                <Input value={form.pocEmail} onChange={e => updateForm("pocEmail", e.target.value)} data-testid="input-poc-email" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-lg flex items-center gap-2"><Calendar className="w-5 h-5" /> Schedule & Meeting</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Facility Schedule</Label>
+                <Input value={form.facilitySchedule} onChange={e => updateForm("facilitySchedule", e.target.value)} placeholder="e.g., 24/7" data-testid="input-facility-schedule" />
+              </div>
+              <div className="space-y-2">
+                <Label>Cleaning Schedule Requested</Label>
+                <Input value={form.cleaningSchedule} onChange={e => updateForm("cleaningSchedule", e.target.value)} placeholder="e.g., Bi-Weekly" data-testid="input-cleaning-schedule" />
+              </div>
+              <div className="space-y-2">
+                <Label>Desired Start Date/Month</Label>
+                <Input value={form.desiredStart} onChange={e => updateForm("desiredStart", e.target.value)} placeholder="e.g., March 2026" data-testid="input-desired-start" />
+              </div>
+              <div className="space-y-2">
+                <Label>Meeting Date</Label>
+                <Input type="date" value={form.meetingDate} onChange={e => updateForm("meetingDate", e.target.value)} data-testid="input-meeting-date" />
+              </div>
+              <div className="space-y-2">
+                <Label>Meeting Time</Label>
+                <Input type="time" value={form.meetingTime} onChange={e => updateForm("meetingTime", e.target.value)} data-testid="input-meeting-time" />
+              </div>
+              <div className="space-y-2">
+                <Label>Price Quote ($)</Label>
+                <Input type="number" step="0.01" value={form.priceQuote} onChange={e => updateForm("priceQuote", e.target.value)} data-testid="input-price-quote" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-lg flex items-center gap-2"><FileText className="w-5 h-5" /> PCA / Summary</CardTitle></CardHeader>
+          <CardContent>
+            <Textarea value={form.pcaSummary} onChange={e => updateForm("pcaSummary", e.target.value)} rows={4} placeholder="Property condition assessment and cleaning summary..." data-testid="input-pca-summary" />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-lg flex items-center gap-2"><ClipboardList className="w-5 h-5" /> Statement of Work</CardTitle>
+              <Button type="button" variant="outline" size="sm" onClick={addArea} data-testid="button-add-area">
+                <Plus className="w-4 h-4 mr-1" /> Add Area
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {areas.map((area, areaIdx) => (
+              <div key={areaIdx} className="border rounded-lg p-4 space-y-3" data-testid={`sow-area-${areaIdx}`}>
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={area.areaName}
+                    onChange={e => updateAreaName(areaIdx, e.target.value)}
+                    placeholder="Area name (e.g., Bathrooms, Lobby)"
+                    className="font-medium"
+                    data-testid={`input-area-name-${areaIdx}`}
+                  />
+                  {areas.length > 1 && (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => removeArea(areaIdx)} data-testid={`button-remove-area-${areaIdx}`}>
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  )}
+                </div>
+                <div className="pl-4 space-y-2">
+                  {area.tasks.map((task, taskIdx) => (
+                    <div key={taskIdx} className="flex items-center gap-2">
+                      <span className="text-xs text-muted-foreground w-5">{taskIdx + 1}.</span>
+                      <Input
+                        value={task}
+                        onChange={e => updateTask(areaIdx, taskIdx, e.target.value)}
+                        placeholder="Task description"
+                        className="text-sm"
+                        data-testid={`input-task-${areaIdx}-${taskIdx}`}
+                      />
+                      {area.tasks.length > 1 && (
+                        <Button type="button" variant="ghost" size="sm" onClick={() => removeTask(areaIdx, taskIdx)}>
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                  <Button type="button" variant="ghost" size="sm" className="text-xs" onClick={() => addTask(areaIdx)} data-testid={`button-add-task-${areaIdx}`}>
+                    <Plus className="w-3 h-3 mr-1" /> Add Task
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+
+        {isEdit && (
+          <Card>
+            <CardHeader><CardTitle className="text-lg">Status</CardTitle></CardHeader>
+            <CardContent>
+              <Select value={form.status} onValueChange={v => updateForm("status", v)}>
+                <SelectTrigger className="w-56" data-testid="select-status">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="draft">Draft</SelectItem>
+                  <SelectItem value="proposal_generated">Proposal Generated</SelectItem>
+                  <SelectItem value="sent">Sent</SelectItem>
+                  <SelectItem value="won">Won</SelectItem>
+                  <SelectItem value="lost">Lost</SelectItem>
+                </SelectContent>
+              </Select>
+            </CardContent>
+          </Card>
+        )}
+
+        <Card>
+          <CardHeader><CardTitle className="text-lg">Internal Notes</CardTitle></CardHeader>
+          <CardContent>
+            <Textarea value={form.internalNotes} onChange={e => updateForm("internalNotes", e.target.value)} rows={3} placeholder="Notes visible only to your team..." data-testid="input-internal-notes" />
+          </CardContent>
+        </Card>
+
+        <div className="flex gap-3">
+          <Button type="submit" disabled={saveMutation.isPending || !form.facilityName.trim()} data-testid="button-save-walkthrough">
+            {saveMutation.isPending ? "Saving..." : isEdit ? "Save Changes" : "Create Walkthrough"}
+          </Button>
+          <Button type="button" variant="outline" onClick={onBack} data-testid="button-cancel">
+            Cancel
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function WalkthroughDetail({ data, isLoading, isAdmin, onBack, onEdit, onDelete, onGenerateProposal, onGenerateEmail, proposalPending, emailPending, showEmailDraft, setShowEmailDraft }: {
+  data?: WalkthroughWithAreas | null;
+  isLoading: boolean;
+  isAdmin: boolean;
+  onBack: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onGenerateProposal: () => void;
+  onGenerateEmail: () => void;
+  proposalPending: boolean;
+  emailPending: boolean;
+  showEmailDraft: boolean;
+  setShowEmailDraft: (v: boolean) => void;
+}) {
+  const { toast } = useToast();
+
+  if (isLoading) {
+    return (
+      <div className="p-6 space-y-4">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="p-6">
+        <Button variant="ghost" onClick={onBack}><ArrowLeft className="w-4 h-4 mr-1" /> Back</Button>
+        <p className="text-muted-foreground mt-4">Walkthrough not found.</p>
+      </div>
+    );
+  }
+
+  const fullAddress = [data.facilityAddress, data.facilityCity, data.facilityState, data.facilityZip].filter(Boolean).join(", ");
+
+  const copyEmail = () => {
+    const text = `Subject: ${data.emailSubject}\n\n${data.emailBody}`;
+    navigator.clipboard.writeText(text);
+    toast({ title: "Email draft copied to clipboard" });
+  };
+
+  return (
+    <div className="p-6 space-y-6">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="sm" onClick={onBack} data-testid="button-back">
+            <ArrowLeft className="w-4 h-4 mr-1" /> Back
+          </Button>
+          <h1 className="text-2xl font-bold" data-testid="text-detail-title">{data.facilityName}</h1>
+          <StatusBadge status={data.status} />
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={onEdit} data-testid="button-edit-detail">
+            <Pencil className="w-4 h-4 mr-1" /> Edit
+          </Button>
+          <Button variant="outline" size="sm" onClick={onDelete} data-testid="button-delete-detail">
+            <Trash2 className="w-4 h-4 mr-1" /> Delete
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-6">
+          <Card>
+            <CardHeader><CardTitle className="text-lg flex items-center gap-2"><Building2 className="w-5 h-5" /> Facility Details</CardTitle></CardHeader>
+            <CardContent>
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+                {fullAddress && <DetailRow label="Address" value={fullAddress} icon={<MapPin className="w-3.5 h-3.5" />} />}
+                {data.facilitySchedule && <DetailRow label="Facility Schedule" value={data.facilitySchedule} icon={<Clock className="w-3.5 h-3.5" />} />}
+                {data.cleaningSchedule && <DetailRow label="Cleaning Schedule" value={data.cleaningSchedule} />}
+                {data.desiredStart && <DetailRow label="Desired Start" value={data.desiredStart} />}
+                {data.meetingDate && <DetailRow label="Meeting Date" value={`${data.meetingDate}${data.meetingTime ? ` at ${data.meetingTime}` : ""}`} icon={<Calendar className="w-3.5 h-3.5" />} />}
+                {data.priceQuote != null && <DetailRow label="Price Quote" value={formatCurrency(data.priceQuote)} />}
+              </dl>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle className="text-lg flex items-center gap-2"><User className="w-5 h-5" /> Point of Contact</CardTitle></CardHeader>
+            <CardContent>
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+                {data.pocName && <DetailRow label="Name" value={data.pocName} />}
+                {data.pocTitle && <DetailRow label="Title" value={data.pocTitle} />}
+                {data.pocPhone && <DetailRow label="Phone" value={data.pocPhone} icon={<Phone className="w-3.5 h-3.5" />} />}
+                {data.pocEmail && <DetailRow label="Email" value={data.pocEmail} icon={<Mail className="w-3.5 h-3.5" />} />}
+              </dl>
+            </CardContent>
+          </Card>
+
+          {data.pcaSummary && (
+            <Card>
+              <CardHeader><CardTitle className="text-lg">PCA / Summary</CardTitle></CardHeader>
+              <CardContent>
+                <p className="text-sm whitespace-pre-wrap" data-testid="text-pca-summary">{data.pcaSummary}</p>
+              </CardContent>
+            </Card>
+          )}
+
+          {data.areas && data.areas.length > 0 && (
+            <Card>
+              <CardHeader><CardTitle className="text-lg flex items-center gap-2"><ClipboardList className="w-5 h-5" /> Statement of Work</CardTitle></CardHeader>
+              <CardContent className="space-y-4">
+                {data.areas.map((area, i) => (
+                  <div key={area.id} data-testid={`detail-sow-area-${i}`}>
+                    <h4 className="font-semibold text-sm mb-2">{area.areaName}</h4>
+                    {area.tasks.length > 0 && (
+                      <ul className="list-decimal list-inside text-sm text-muted-foreground space-y-1 ml-2">
+                        {area.tasks.map((task, j) => (
+                          <li key={task.id}>{task.taskText}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          {data.internalNotes && (
+            <Card>
+              <CardHeader><CardTitle className="text-lg">Internal Notes</CardTitle></CardHeader>
+              <CardContent>
+                <p className="text-sm whitespace-pre-wrap text-muted-foreground">{data.internalNotes}</p>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
+        <div className="space-y-4">
+          <Card>
+            <CardHeader><CardTitle className="text-base">Actions</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <Button className="w-full justify-start" onClick={onGenerateProposal} disabled={proposalPending} data-testid="button-generate-proposal">
+                <FileText className="w-4 h-4 mr-2" />
+                {proposalPending ? "Generating..." : "Generate Proposal"}
+              </Button>
+              {data.proposalPdfUrl && (
+                <a href={`/api/sales/walkthroughs/${data.id}/proposal-pdf`} target="_blank" rel="noopener noreferrer" className="block">
+                  <Button variant="outline" className="w-full justify-start" data-testid="button-download-proposal">
+                    <Download className="w-4 h-4 mr-2" /> View/Download Proposal
+                  </Button>
+                </a>
+              )}
+              <Button variant="outline" className="w-full justify-start" onClick={onGenerateEmail} disabled={emailPending} data-testid="button-generate-email">
+                <Send className="w-4 h-4 mr-2" />
+                {emailPending ? "Generating..." : "Generate Email Draft"}
+              </Button>
+              {data.emailBody && (
+                <Button variant="outline" className="w-full justify-start" onClick={() => setShowEmailDraft(true)} data-testid="button-view-email">
+                  <Mail className="w-4 h-4 mr-2" /> View Email Draft
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+
+          {data.distanceMiles != null && (
+            <Card>
+              <CardHeader><CardTitle className="text-base">Mileage</CardTitle></CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                <div className="flex justify-between"><span className="text-muted-foreground">Distance</span><span>{data.distanceMiles.toFixed(1)} miles</span></div>
+                {data.mileagePay != null && <div className="flex justify-between"><span className="text-muted-foreground">Mileage Pay</span><span>{formatCurrency(data.mileagePay)}</span></div>}
+              </CardContent>
+            </Card>
+          )}
+
+          {data.proposalGeneratedAt && (
+            <Card>
+              <CardHeader><CardTitle className="text-base">Proposal History</CardTitle></CardHeader>
+              <CardContent className="text-sm text-muted-foreground">
+                <p>Last generated: {new Date(data.proposalGeneratedAt).toLocaleString()}</p>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      <Dialog open={showEmailDraft} onOpenChange={setShowEmailDraft}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Email Draft</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label className="text-xs text-muted-foreground">Subject</Label>
+              <p className="font-medium text-sm mt-1" data-testid="text-email-subject">{data.emailSubject}</p>
+            </div>
+            <div>
+              <Label className="text-xs text-muted-foreground">Body</Label>
+              <pre className="mt-1 text-sm whitespace-pre-wrap bg-muted/50 p-4 rounded-lg" data-testid="text-email-body">{data.emailBody}</pre>
+            </div>
+            <Button onClick={copyEmail} className="w-full" data-testid="button-copy-email">
+              <Copy className="w-4 h-4 mr-2" /> Copy to Clipboard
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function DetailRow({ label, value, icon }: { label: string; value: string; icon?: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-xs text-muted-foreground mb-0.5">{label}</dt>
+      <dd className="flex items-center gap-1.5">
+        {icon}
+        <span>{value}</span>
+      </dd>
     </div>
   );
 }
