@@ -39,6 +39,7 @@ export interface IStorage {
   getTable(id: number): Promise<Table | undefined>;
   createTable(table: InsertTable): Promise<Table>;
   updateTable(id: number, data: Partial<InsertTable>): Promise<Table | undefined>;
+  deleteTable(id: number): Promise<void>;
   getAllDataSheetTables(): Promise<Table[]>;
 
   getRows(tableId: number, options: {
@@ -178,6 +179,13 @@ export class DatabaseStorage implements IStorage {
   async updateTable(id: number, data: Partial<InsertTable>): Promise<Table | undefined> {
     const [updated] = await db.update(tables).set(data).where(eq(tables.id, id)).returning();
     return updated;
+  }
+
+  async deleteTable(id: number): Promise<void> {
+    await db.delete(rows).where(eq(rows.tableId, id));
+    await db.delete(screeningRules).where(eq(screeningRules.tableId, id));
+    await db.delete(collectionSheets).where(eq(collectionSheets.tableId, id));
+    await db.delete(tables).where(eq(tables.id, id));
   }
 
   async getAllDataSheetTables(): Promise<Table[]> {

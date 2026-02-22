@@ -16,7 +16,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Upload, Download, CheckCircle2, AlertTriangle,
-  Search, ChevronLeft, ChevronRight, RefreshCw, X, Info, Loader2, Shield, Plus
+  Search, ChevronLeft, ChevronRight, RefreshCw, X, Info, Loader2, Shield, Plus, Trash2
 } from "lucide-react";
 import type { Table as TableType, Row, ScreeningRule } from "@shared/schema";
 
@@ -50,6 +50,7 @@ export default function TableView() {
   const [pageSize] = useState(50);
   const [showUpload, setShowUpload] = useState(false);
   const [showRules, setShowRules] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
 
   const { data: table, isLoading: tableLoading } = useQuery<TableType>({
@@ -71,6 +72,22 @@ export default function TableView() {
       return res.json();
     },
     enabled: !!tableId,
+  });
+
+  const deleteTableMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("DELETE", `/api/tables/${tableId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/data-sheets/tables"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sections", sectionId, "tables"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
+      toast({ title: "Sheet deleted" });
+      navigate(`/`);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
   });
 
   const columns = (table?.columns as string[]) || [];
@@ -137,6 +154,16 @@ export default function TableView() {
             <Download className="w-4 h-4 mr-2" />
             Export
           </Button>
+          {user?.role === "admin" && (
+            <Button
+              variant="destructive"
+              onClick={() => setShowDeleteConfirm(true)}
+              data-testid="button-delete-table"
+            >
+              <Trash2 className="w-4 h-4 mr-2" />
+              Delete
+            </Button>
+          )}
         </div>
       </div>
 
@@ -235,6 +262,30 @@ export default function TableView() {
           </Button>
         </div>
       </div>
+
+      <Dialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Sheet</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Are you sure you want to delete <strong>{table.name}</strong>? This will permanently remove all rows, rules, and data in this sheet. This action cannot be undone.
+          </p>
+          <div className="flex justify-end gap-2 mt-4">
+            <Button variant="secondary" onClick={() => setShowDeleteConfirm(false)} data-testid="button-cancel-delete">
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => deleteTableMutation.mutate()}
+              disabled={deleteTableMutation.isPending}
+              data-testid="button-confirm-delete"
+            >
+              {deleteTableMutation.isPending ? "Deleting..." : "Delete Sheet"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <RulesDialog
         open={showRules}

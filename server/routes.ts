@@ -401,6 +401,13 @@ export async function registerRoutes(
     res.json(updated);
   });
 
+  app.delete("/api/tables/:id", requireAdmin, async (req: Request, res: Response) => {
+    const table = await storage.getTable(Number(req.params.id));
+    if (!table) return res.status(404).json({ message: "Table not found" });
+    await storage.deleteTable(Number(req.params.id));
+    res.json({ ok: true });
+  });
+
   app.get("/api/tables/:tableId/rows", requireAuth, async (req: Request, res: Response) => {
     const tableId = Number(req.params.tableId);
 
