@@ -53,7 +53,10 @@ function getMonday(d: Date): Date {
 }
 
 function formatDate(d: Date): string {
-  return d.toISOString().split("T")[0];
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function addDays(d: Date, n: number): Date {
@@ -135,7 +138,8 @@ export default function AppointmentSettingPage() {
   }, [monthDate]);
 
   const weekOfDate = useMemo(() => {
-    const d = new Date(selectedDate);
+    const parts = selectedDate.split("-").map(Number);
+    const d = new Date(parts[0], parts[1] - 1, parts[2]);
     const monday = getMonday(d);
     const sunday = addDays(monday, 6);
     return { from: formatDate(monday), to: formatDate(sunday) };
