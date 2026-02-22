@@ -2080,6 +2080,48 @@ ${signature}`;
     res.json({ success: true });
   });
 
+  // Break-In routes
+  app.get("/api/break-ins", requireAuth, async (req: Request, res: Response) => {
+    const breakIns = await storage.getBreakIns();
+    res.json(breakIns);
+  });
+
+  app.get("/api/break-ins/:id", requireAuth, async (req: Request, res: Response) => {
+    const bi = await storage.getBreakIn(Number(req.params.id));
+    if (!bi) return res.status(404).json({ message: "Break-in not found" });
+    res.json(bi);
+  });
+
+  app.post("/api/break-ins", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const { insertBreakInSchema } = await import("@shared/schema");
+      const parsed = insertBreakInSchema.safeParse({ ...req.body, createdById: req.session.userId });
+      if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
+      const bi = await storage.createBreakIn(parsed.data);
+      res.status(201).json(bi);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/break-ins/:id", requireAuth, async (req: Request, res: Response) => {
+    const bi = await storage.getBreakIn(Number(req.params.id));
+    if (!bi) return res.status(404).json({ message: "Break-in not found" });
+    const { insertBreakInSchema } = await import("@shared/schema");
+    const updateSchema = insertBreakInSchema.partial().omit({ createdById: true } as any);
+    const parsed = updateSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
+    const updated = await storage.updateBreakIn(Number(req.params.id), parsed.data);
+    res.json(updated);
+  });
+
+  app.delete("/api/break-ins/:id", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
+    await storage.deleteBreakIn(Number(req.params.id));
+    res.json({ success: true });
+  });
+
   return httpServer;
 }
 

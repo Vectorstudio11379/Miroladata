@@ -472,3 +472,22 @@ export const salesBookingRecordings = pgTable("sales_booking_recordings", {
 });
 
 export type SalesBookingRecording = typeof salesBookingRecordings.$inferSelect;
+
+export const breakIns = pgTable("break_ins", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  date: text("date").notNull(),
+  time: text("time"),
+  managerName: text("manager_name").notNull(),
+  accountId: integer("account_id").references(() => cleaningAccounts.id),
+  locationName: text("location_name").notNull(),
+  partnerId: integer("partner_id").references(() => partners.id),
+  partnerName: text("partner_name").notNull(),
+  notes: text("notes"),
+  status: text("break_in_status").notNull().default("scheduled"),
+  createdById: integer("created_by_id").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertBreakInSchema = createInsertSchema(breakIns).omit({ id: true, createdAt: true });
+export type BreakIn = typeof breakIns.$inferSelect;
+export type InsertBreakIn = z.infer<typeof insertBreakInSchema>;

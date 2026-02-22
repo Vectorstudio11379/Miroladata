@@ -22,6 +22,7 @@ import AppointmentSettingPage from "@/pages/appointment-setting";
 import PhysicalSalesPage from "@/pages/physical-sales";
 import SalespeoplePage from "@/pages/salespeople";
 import SalesCalendarPage from "@/pages/sales-calendar";
+import CleaningCalendarPage from "@/pages/cleaning-calendar";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function AuthenticatedLayout() {
@@ -67,6 +68,7 @@ function AuthenticatedLayout() {
               <Route path="/accounts" component={AccountsPage} />
               <Route path="/partners" component={PartnersPage} />
               <Route path="/complaints" component={ComplaintsPage} />
+              <Route path="/cleaning-calendar" component={CleaningCalendarPage} />
               <Route path="/sales/appointments" component={AppointmentSettingPage} />
               <Route path="/sales/physical" component={PhysicalSalesPage} />
               <Route path="/sales/team" component={SalespeoplePage} />

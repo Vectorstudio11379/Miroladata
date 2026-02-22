@@ -5,7 +5,7 @@ import {
   collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords, cleaningAccounts,
   partners, complaints, salesAppointmentMembers, salesAppointmentDailyStats,
   salespersonProfiles, physicalSalesWalkthroughs, physicalSalesSowAreas, physicalSalesSowTasks,
-  salesBookings, salesBookingRecordings,
+  salesBookings, salesBookingRecordings, breakIns,
   type User, type InsertUser,
   type Section, type InsertSection,
   type Table, type InsertTable,
@@ -30,6 +30,7 @@ import {
   type SowTask, type InsertSowTask,
   type SalesBooking, type InsertSalesBooking,
   type SalesBookingRecording,
+  type BreakIn, type InsertBreakIn,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -180,6 +181,12 @@ export interface IStorage {
   getSalesBookingRecordings(bookingId: number): Promise<SalesBookingRecording[]>;
   createSalesBookingRecording(bookingId: number, filename: string, originalName: string): Promise<SalesBookingRecording>;
   deleteSalesBookingRecording(id: number): Promise<SalesBookingRecording | undefined>;
+
+  getBreakIns(): Promise<BreakIn[]>;
+  getBreakIn(id: number): Promise<BreakIn | undefined>;
+  createBreakIn(data: InsertBreakIn): Promise<BreakIn>;
+  updateBreakIn(id: number, data: Partial<InsertBreakIn>): Promise<BreakIn | undefined>;
+  deleteBreakIn(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -939,6 +946,29 @@ export class DatabaseStorage implements IStorage {
   async deleteSalesBookingRecording(id: number): Promise<SalesBookingRecording | undefined> {
     const [deleted] = await db.delete(salesBookingRecordings).where(eq(salesBookingRecordings.id, id)).returning();
     return deleted;
+  }
+
+  async getBreakIns(): Promise<BreakIn[]> {
+    return await db.select().from(breakIns).orderBy(desc(breakIns.date));
+  }
+
+  async getBreakIn(id: number): Promise<BreakIn | undefined> {
+    const [bi] = await db.select().from(breakIns).where(eq(breakIns.id, id));
+    return bi;
+  }
+
+  async createBreakIn(data: InsertBreakIn): Promise<BreakIn> {
+    const [created] = await db.insert(breakIns).values(data).returning();
+    return created;
+  }
+
+  async updateBreakIn(id: number, data: Partial<InsertBreakIn>): Promise<BreakIn | undefined> {
+    const [updated] = await db.update(breakIns).set(data).where(eq(breakIns.id, id)).returning();
+    return updated;
+  }
+
+  async deleteBreakIn(id: number): Promise<void> {
+    await db.delete(breakIns).where(eq(breakIns.id, id));
   }
 }
 
