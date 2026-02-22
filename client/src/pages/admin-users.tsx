@@ -332,6 +332,10 @@ export default function AdminUsers() {
     queryKey: ["/api/nigerian-team"],
   });
 
+  const { data: firedNigerianTeam } = useQuery<NigerianTeamMember[]>({
+    queryKey: ["/api/nigerian-team/fired"],
+  });
+
   const { data: exchangeRate } = useQuery<{ rate: number }>({
     queryKey: ["/api/exchange-rate/ngn-usd"],
   });
@@ -389,6 +393,37 @@ export default function AdminUsers() {
     },
   });
 
+  const [fireNigerianConfirmId, setFireNigerianConfirmId] = useState<number | null>(null);
+
+  const fireNigerianMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("POST", `/api/nigerian-team/${id}/fire`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team/fired"] });
+      toast({ title: "Team member has been fired" });
+      setFireNigerianConfirmId(null);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const reinstateNigerianMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("POST", `/api/nigerian-team/${id}/reinstate`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team/fired"] });
+      toast({ title: "Team member has been reinstated" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
   const totalNairaSalary = (nigerianTeam || []).filter(m => m.status === "active").reduce((sum, m) => sum + (m.salary || 0), 0);
   const ngnToUsd = exchangeRate?.rate || 0;
 
@@ -416,21 +451,21 @@ export default function AdminUsers() {
             <Users className="w-4 h-4" />
             US Team Members
           </TabsTrigger>
-          <TabsTrigger value="fired" className="gap-2" data-testid="tab-fired">
-            <Flame className="w-4 h-4" />
-            Fired Members
-            {(firedUsers?.length ?? 0) > 0 && (
-              <Badge variant="secondary" className="ml-1 h-5 min-w-5 p-0 flex items-center justify-center text-xs">
-                {firedUsers?.length}
-              </Badge>
-            )}
-          </TabsTrigger>
           <TabsTrigger value="nigerian" className="gap-2" data-testid="tab-nigerian">
             <Globe className="w-4 h-4" />
             Nigerian Team
             {(nigerianTeam?.length ?? 0) > 0 && (
               <Badge className="ml-1 h-5 min-w-5 p-0 flex items-center justify-center text-xs bg-green-600 text-white">
                 {nigerianTeam?.length}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="fired" className="gap-2" data-testid="tab-fired">
+            <Flame className="w-4 h-4" />
+            Fired Members
+            {((firedUsers?.length ?? 0) + (firedNigerianTeam?.length ?? 0)) > 0 && (
+              <Badge variant="secondary" className="ml-1 h-5 min-w-5 p-0 flex items-center justify-center text-xs">
+                {(firedUsers?.length ?? 0) + (firedNigerianTeam?.length ?? 0)}
               </Badge>
             )}
           </TabsTrigger>
@@ -591,36 +626,79 @@ export default function AdminUsers() {
             <div className="space-y-3">
               {[1, 2, 3].map((i) => <Skeleton key={i} className="h-16" />)}
             </div>
-          ) : firedUsers && firedUsers.length > 0 ? (
-            <div className="space-y-2">
-              {firedUsers.map((u) => (
-                <Card key={u.id} className="border-red-500/20" data-testid={`card-fired-${u.id}`}>
-                  <CardContent className="p-4 flex items-center justify-between gap-4 flex-wrap">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-full bg-red-500/10 flex items-center justify-center text-sm font-medium text-red-500 shrink-0">
-                        <Flame className="w-5 h-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="font-medium truncate">{u.name}</p>
-                        <p className="text-sm text-muted-foreground truncate">@{u.username}</p>
-                        <p className="text-xs text-red-400">
-                          Fired on {new Date(u.firedAt).toLocaleDateString()}
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => reinstateMutation.mutate(u.id)}
-                      disabled={reinstateMutation.isPending}
-                      data-testid={`button-reinstate-${u.id}`}
-                    >
-                      <RotateCcw className="w-3.5 h-3.5 mr-1" />
-                      Reinstate
-                    </Button>
-                  </CardContent>
-                </Card>
-              ))}
+          ) : ((firedUsers?.length ?? 0) + (firedNigerianTeam?.length ?? 0)) > 0 ? (
+            <div className="space-y-4">
+              {firedUsers && firedUsers.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+                    <Users className="w-4 h-4" /> US Team Members
+                  </h3>
+                  {firedUsers.map((u) => (
+                    <Card key={`us-${u.id}`} className="border-red-500/20" data-testid={`card-fired-us-${u.id}`}>
+                      <CardContent className="p-4 flex items-center justify-between gap-4 flex-wrap">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-full bg-red-500/10 flex items-center justify-center text-sm font-medium text-red-500 shrink-0">
+                            <Flame className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-medium truncate" data-testid={`text-fired-us-name-${u.id}`}>{u.name}</p>
+                            <p className="text-sm text-muted-foreground truncate">@{u.username}</p>
+                            <p className="text-xs text-red-400">
+                              Fired on {new Date(u.firedAt).toLocaleDateString()}
+                            </p>
+                          </div>
+                        </div>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => reinstateMutation.mutate(u.id)}
+                          disabled={reinstateMutation.isPending}
+                          data-testid={`button-reinstate-us-${u.id}`}
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                          Reinstate to US Team
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              )}
+
+              {firedNigerianTeam && firedNigerianTeam.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+                    <Globe className="w-4 h-4" /> Nigerian Team Members
+                  </h3>
+                  {firedNigerianTeam.map((m) => (
+                    <Card key={`ng-${m.id}`} className="border-red-500/20" data-testid={`card-fired-ng-${m.id}`}>
+                      <CardContent className="p-4 flex items-center justify-between gap-4 flex-wrap">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-full bg-red-500/10 flex items-center justify-center text-sm font-medium text-red-500 shrink-0">
+                            <Flame className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-medium truncate" data-testid={`text-fired-ng-name-${m.id}`}>{m.name}</p>
+                            {m.position && <p className="text-sm text-muted-foreground truncate">{m.position}</p>}
+                            <p className="text-xs text-red-400">
+                              Fired on {m.firedAt ? new Date(m.firedAt).toLocaleDateString() : "Unknown"}
+                            </p>
+                          </div>
+                        </div>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => reinstateNigerianMutation.mutate(m.id)}
+                          disabled={reinstateNigerianMutation.isPending}
+                          data-testid={`button-reinstate-ng-${m.id}`}
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                          Reinstate to Nigerian Team
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             <Card>
@@ -711,6 +789,16 @@ export default function AdminUsers() {
                           </Button>
                           <Button variant="ghost" size="icon" className="text-red-500" onClick={() => deleteNigerianMutation.mutate(m.id)} data-testid={`button-delete-nigerian-${m.id}`}>
                             <Trash2 className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            className="ml-1"
+                            onClick={() => setFireNigerianConfirmId(m.id)}
+                            data-testid={`button-fire-nigerian-${m.id}`}
+                          >
+                            <Flame className="w-3.5 h-3.5 mr-1" />
+                            <span className="font-black">YOU'RE FIRED</span>
                           </Button>
                         </div>
                       </div>
@@ -834,6 +922,44 @@ export default function AdminUsers() {
               </Button>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!fireNigerianConfirmId}
+        onOpenChange={(v) => { if (!v) setFireNigerianConfirmId(null); }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-red-500">
+              <Flame className="w-5 h-5" />
+              Confirm Termination
+            </DialogTitle>
+            <DialogDescription>
+              This will fire this Nigerian team member. They will appear in the Fired Members tab and can be reinstated later.
+            </DialogDescription>
+          </DialogHeader>
+          {fireNigerianConfirmId && (() => {
+            const member = nigerianTeam?.find(m => m.id === fireNigerianConfirmId);
+            return member ? (
+              <div className="space-y-4">
+                <div className="bg-red-500/5 border border-red-500/20 rounded-lg p-4 space-y-1">
+                  <p className="text-sm"><span className="font-medium">Name:</span> {member.name}</p>
+                  {member.position && <p className="text-sm"><span className="font-medium">Position:</span> {member.position}</p>}
+                </div>
+                <Button
+                  variant="destructive"
+                  className="w-full font-bold text-base py-5"
+                  onClick={() => fireNigerianMutation.mutate(member.id)}
+                  disabled={fireNigerianMutation.isPending}
+                  data-testid="button-confirm-fire-nigerian"
+                >
+                  <Flame className="w-4 h-4 mr-2" />
+                  {fireNigerianMutation.isPending ? "Processing..." : "YOU'RE FIRED"}
+                </Button>
+              </div>
+            ) : null;
+          })()}
         </DialogContent>
       </Dialog>
 
