@@ -509,3 +509,23 @@ export const breakIns = pgTable("break_ins", {
 export const insertBreakInSchema = createInsertSchema(breakIns).omit({ id: true, createdAt: true });
 export type BreakIn = typeof breakIns.$inferSelect;
 export type InsertBreakIn = z.infer<typeof insertBreakInSchema>;
+
+export const nigerianTeamMembers = pgTable("nigerian_team_members", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  name: text("name").notNull(),
+  birthday: text("birthday"),
+  city: text("city"),
+  state: text("state"),
+  phone: text("phone"),
+  email: text("email"),
+  position: text("position"),
+  salary: real("salary").notNull().default(0),
+  startDate: text("start_date"),
+  status: text("nigerian_member_status").notNull().default("active"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertNigerianTeamMemberSchema = createInsertSchema(nigerianTeamMembers).omit({ id: true, createdAt: true });
+export type NigerianTeamMember = typeof nigerianTeamMembers.$inferSelect;
+export type InsertNigerianTeamMember = z.infer<typeof insertNigerianTeamMemberSchema>;

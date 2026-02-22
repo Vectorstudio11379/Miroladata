@@ -5,7 +5,7 @@ import {
   collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords, cleaningAccounts,
   partners, complaints, salesAppointmentMembers, salesAppointmentDailyStats,
   salespersonProfiles, physicalSalesWalkthroughs, physicalSalesSowAreas, physicalSalesSowTasks,
-  salesBookings, salesBookingRecordings, breakIns,
+  salesBookings, salesBookingRecordings, breakIns, nigerianTeamMembers,
   type User, type InsertUser,
   type Section, type InsertSection,
   type Table, type InsertTable,
@@ -31,6 +31,7 @@ import {
   type SalesBooking, type InsertSalesBooking,
   type SalesBookingRecording,
   type BreakIn, type InsertBreakIn,
+  type NigerianTeamMember, type InsertNigerianTeamMember,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -190,6 +191,12 @@ export interface IStorage {
   createBreakIn(data: InsertBreakIn): Promise<BreakIn>;
   updateBreakIn(id: number, data: Partial<InsertBreakIn>): Promise<BreakIn | undefined>;
   deleteBreakIn(id: number): Promise<void>;
+
+  getNigerianTeamMembers(): Promise<NigerianTeamMember[]>;
+  getNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined>;
+  createNigerianTeamMember(data: InsertNigerianTeamMember): Promise<NigerianTeamMember>;
+  updateNigerianTeamMember(id: number, data: Partial<InsertNigerianTeamMember>): Promise<NigerianTeamMember | undefined>;
+  deleteNigerianTeamMember(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1010,6 +1017,29 @@ export class DatabaseStorage implements IStorage {
 
   async deleteBreakIn(id: number): Promise<void> {
     await db.delete(breakIns).where(eq(breakIns.id, id));
+  }
+
+  async getNigerianTeamMembers(): Promise<NigerianTeamMember[]> {
+    return db.select().from(nigerianTeamMembers).orderBy(nigerianTeamMembers.name);
+  }
+
+  async getNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined> {
+    const [member] = await db.select().from(nigerianTeamMembers).where(eq(nigerianTeamMembers.id, id));
+    return member;
+  }
+
+  async createNigerianTeamMember(data: InsertNigerianTeamMember): Promise<NigerianTeamMember> {
+    const [created] = await db.insert(nigerianTeamMembers).values(data).returning();
+    return created;
+  }
+
+  async updateNigerianTeamMember(id: number, data: Partial<InsertNigerianTeamMember>): Promise<NigerianTeamMember | undefined> {
+    const [updated] = await db.update(nigerianTeamMembers).set(data).where(eq(nigerianTeamMembers.id, id)).returning();
+    return updated;
+  }
+
+  async deleteNigerianTeamMember(id: number): Promise<void> {
+    await db.delete(nigerianTeamMembers).where(eq(nigerianTeamMembers.id, id));
   }
 }
 

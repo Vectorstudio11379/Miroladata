@@ -1022,6 +1022,69 @@ export async function registerRoutes(
     res.json(fired.map(u => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt, firedAt: u.firedAt })));
   });
 
+  // =================== NIGERIAN TEAM ROUTES ===================
+
+  let cachedRate: { rate: number; fetchedAt: number } | null = null;
+
+  app.get("/api/exchange-rate/ngn-usd", requireAuth, async (_req: Request, res: Response) => {
+    try {
+      if (cachedRate && Date.now() - cachedRate.fetchedAt < 3600000) {
+        return res.json({ rate: cachedRate.rate, cached: true });
+      }
+      const resp = await fetch("https://open.er-api.com/v6/latest/NGN");
+      if (!resp.ok) throw new Error("Failed to fetch exchange rate");
+      const data = await resp.json() as any;
+      const rate = data.rates?.USD;
+      if (!rate) throw new Error("USD rate not found");
+      cachedRate = { rate, fetchedAt: Date.now() };
+      res.json({ rate, cached: false });
+    } catch (err: any) {
+      if (cachedRate) {
+        return res.json({ rate: cachedRate.rate, cached: true, error: err.message });
+      }
+      res.status(500).json({ message: "Unable to fetch exchange rate: " + err.message });
+    }
+  });
+
+  app.get("/api/nigerian-team", requireAdmin, async (_req: Request, res: Response) => {
+    const members = await storage.getNigerianTeamMembers();
+    res.json(members);
+  });
+
+  app.get("/api/nigerian-team/:id", requireAdmin, async (req: Request, res: Response) => {
+    const member = await storage.getNigerianTeamMember(Number(req.params.id));
+    if (!member) return res.status(404).json({ message: "Member not found" });
+    res.json(member);
+  });
+
+  app.post("/api/nigerian-team", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const member = await storage.createNigerianTeamMember(req.body);
+      res.json(member);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/nigerian-team/:id", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const updated = await storage.updateNigerianTeamMember(Number(req.params.id), req.body);
+      if (!updated) return res.status(404).json({ message: "Member not found" });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/nigerian-team/:id", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await storage.deleteNigerianTeamMember(Number(req.params.id));
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // =================== SHEET CLEANER ROUTES ===================
 
   app.get("/api/cleaner/jobs", requireAuth, async (req: Request, res: Response) => {

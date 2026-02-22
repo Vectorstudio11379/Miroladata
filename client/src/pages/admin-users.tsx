@@ -12,8 +12,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useToast } from "@/hooks/use-toast";
-import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw } from "lucide-react";
-import type { User, Section, Permission } from "@shared/schema";
+import { Input } from "@/components/ui/input";
+import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw, Globe, DollarSign, MapPin, Phone, Mail, Calendar as CalendarIcon, Pencil, Trash2, Plus } from "lucide-react";
+import type { User, Section, Permission, NigerianTeamMember } from "@shared/schema";
 import { SUBSECTIONS } from "@shared/schema";
 
 type AccountRequest = {
@@ -327,6 +328,70 @@ export default function AdminUsers() {
     },
   });
 
+  const { data: nigerianTeam, isLoading: loadingNigerian } = useQuery<NigerianTeamMember[]>({
+    queryKey: ["/api/nigerian-team"],
+  });
+
+  const { data: exchangeRate } = useQuery<{ rate: number }>({
+    queryKey: ["/api/exchange-rate/ngn-usd"],
+  });
+
+  const [showNigerianForm, setShowNigerianForm] = useState(false);
+  const [editingNigerianId, setEditingNigerianId] = useState<number | null>(null);
+  const [nigerianForm, setNigerianForm] = useState({
+    name: "", birthday: "", city: "", state: "", phone: "", email: "", position: "", salary: 0, startDate: "", status: "active", notes: "",
+  });
+
+  const resetNigerianForm = () => {
+    setNigerianForm({ name: "", birthday: "", city: "", state: "", phone: "", email: "", position: "", salary: 0, startDate: "", status: "active", notes: "" });
+    setEditingNigerianId(null);
+    setShowNigerianForm(false);
+  };
+
+  const openEditNigerian = (m: NigerianTeamMember) => {
+    setNigerianForm({
+      name: m.name, birthday: m.birthday || "", city: m.city || "", state: m.state || "",
+      phone: m.phone || "", email: m.email || "", position: m.position || "",
+      salary: m.salary, startDate: m.startDate || "", status: m.status, notes: m.notes || "",
+    });
+    setEditingNigerianId(m.id);
+    setShowNigerianForm(true);
+  };
+
+  const saveNigerianMutation = useMutation({
+    mutationFn: async () => {
+      if (editingNigerianId) {
+        await apiRequest("PATCH", `/api/nigerian-team/${editingNigerianId}`, nigerianForm);
+      } else {
+        await apiRequest("POST", "/api/nigerian-team", nigerianForm);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
+      toast({ title: editingNigerianId ? "Member updated" : "Member added" });
+      resetNigerianForm();
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteNigerianMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/nigerian-team/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
+      toast({ title: "Member removed" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const totalNairaSalary = (nigerianTeam || []).filter(m => m.status === "active").reduce((sum, m) => sum + (m.salary || 0), 0);
+  const ngnToUsd = exchangeRate?.rate || 0;
+
   const pendingCount = pendingRequests?.length || 0;
 
   return (
@@ -337,7 +402,7 @@ export default function AdminUsers() {
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList>
+        <TabsList className="flex-wrap h-auto gap-1">
           <TabsTrigger value="requests" className="gap-2" data-testid="tab-requests">
             <UserPlus className="w-4 h-4" />
             Requests
@@ -349,7 +414,7 @@ export default function AdminUsers() {
           </TabsTrigger>
           <TabsTrigger value="team" className="gap-2" data-testid="tab-team">
             <Users className="w-4 h-4" />
-            Team Members
+            US Team Members
           </TabsTrigger>
           <TabsTrigger value="fired" className="gap-2" data-testid="tab-fired">
             <Flame className="w-4 h-4" />
@@ -357,6 +422,15 @@ export default function AdminUsers() {
             {(firedUsers?.length ?? 0) > 0 && (
               <Badge variant="secondary" className="ml-1 h-5 min-w-5 p-0 flex items-center justify-center text-xs">
                 {firedUsers?.length}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="nigerian" className="gap-2" data-testid="tab-nigerian">
+            <Globe className="w-4 h-4" />
+            Nigerian Team
+            {(nigerianTeam?.length ?? 0) > 0 && (
+              <Badge className="ml-1 h-5 min-w-5 p-0 flex items-center justify-center text-xs bg-green-600 text-white">
+                {nigerianTeam?.length}
               </Badge>
             )}
           </TabsTrigger>
@@ -557,7 +631,177 @@ export default function AdminUsers() {
             </Card>
           )}
         </TabsContent>
+
+        <TabsContent value="nigerian" className="space-y-4 mt-4">
+          <div className="rounded-xl border-2 border-green-600/30 overflow-hidden">
+            <div className="bg-gradient-to-r from-green-700 via-white to-green-700 p-4 flex items-center justify-between flex-wrap gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-green-900">Nigerian Team Members</h2>
+                <p className="text-sm text-green-800/70">{(nigerianTeam || []).filter(m => m.status === "active").length} active staff</p>
+              </div>
+              <Button
+                className="bg-green-700 text-white border border-green-800"
+                onClick={() => { resetNigerianForm(); setShowNigerianForm(true); }}
+                data-testid="button-add-nigerian"
+              >
+                <Plus className="w-4 h-4 mr-1" />
+                Add Member
+              </Button>
+            </div>
+
+            <div className="bg-green-50 dark:bg-green-950/20 border-b border-green-600/20 p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="bg-white dark:bg-green-900/30 rounded-lg p-4 border border-green-200 dark:border-green-800">
+                  <p className="text-xs text-green-600 dark:text-green-400 font-medium uppercase tracking-wider">Total Monthly Cost (NGN)</p>
+                  <p className="text-2xl font-bold text-green-800 dark:text-green-200 mt-1" data-testid="text-total-naira">
+                    ₦{totalNairaSalary.toLocaleString()}
+                  </p>
+                </div>
+                <div className="bg-white dark:bg-green-900/30 rounded-lg p-4 border border-green-200 dark:border-green-800">
+                  <p className="text-xs text-green-600 dark:text-green-400 font-medium uppercase tracking-wider">Converted to USD</p>
+                  <p className="text-2xl font-bold text-green-800 dark:text-green-200 mt-1" data-testid="text-total-usd">
+                    {ngnToUsd > 0 ? `$${(totalNairaSalary * ngnToUsd).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "Loading rate..."}
+                  </p>
+                  {ngnToUsd > 0 && (
+                    <p className="text-xs text-muted-foreground mt-1">Rate: 1 NGN = ${ngnToUsd.toFixed(6)} USD</p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 space-y-3">
+              {loadingNigerian ? (
+                <div className="space-y-3">
+                  {[1, 2, 3].map((i) => <Skeleton key={i} className="h-24" />)}
+                </div>
+              ) : nigerianTeam && nigerianTeam.length > 0 ? (
+                nigerianTeam.map((m) => (
+                  <Card key={m.id} className={`border-green-500/20 ${m.status !== "active" ? "opacity-60" : ""}`} data-testid={`card-nigerian-${m.id}`}>
+                    <CardContent className="p-4">
+                      <div className="flex items-start justify-between gap-4 flex-wrap">
+                        <div className="flex items-start gap-3 min-w-0 flex-1">
+                          <div className="w-10 h-10 rounded-full bg-green-600/10 flex items-center justify-center text-sm font-bold text-green-600 shrink-0">
+                            {m.name.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-2">
+                              <p className="font-semibold" data-testid={`text-nigerian-name-${m.id}`}>{m.name}</p>
+                              <Badge className={m.status === "active" ? "bg-green-600 text-white" : "bg-gray-500 text-white"} data-testid={`text-nigerian-status-${m.id}`}>
+                                {m.status}
+                              </Badge>
+                            </div>
+                            {m.position && <p className="text-sm text-muted-foreground" data-testid={`text-nigerian-position-${m.id}`}>{m.position}</p>}
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                              {m.city && <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{m.city}{m.state ? `, ${m.state}` : ""}</span>}
+                              {m.phone && <span className="flex items-center gap-1"><Phone className="w-3 h-3" />{m.phone}</span>}
+                              {m.email && <span className="flex items-center gap-1"><Mail className="w-3 h-3" />{m.email}</span>}
+                              {m.birthday && <span className="flex items-center gap-1"><CalendarIcon className="w-3 h-3" />Born: {m.birthday}</span>}
+                              {m.startDate && <span className="flex items-center gap-1"><CalendarIcon className="w-3 h-3" />Started: {m.startDate}</span>}
+                            </div>
+                            <p className="text-sm font-semibold text-green-700 dark:text-green-400" data-testid={`text-nigerian-salary-${m.id}`}>
+                              ₦{(m.salary || 0).toLocaleString()}/mo
+                              {ngnToUsd > 0 && <span className="text-muted-foreground font-normal ml-2">(${((m.salary || 0) * ngnToUsd).toFixed(2)} USD)</span>}
+                            </p>
+                            {m.notes && <p className="text-xs text-muted-foreground italic">{m.notes}</p>}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <Button variant="ghost" size="icon" onClick={() => openEditNigerian(m)} data-testid={`button-edit-nigerian-${m.id}`}>
+                            <Pencil className="w-4 h-4" />
+                          </Button>
+                          <Button variant="ghost" size="icon" className="text-red-500" onClick={() => deleteNigerianMutation.mutate(m.id)} data-testid={`button-delete-nigerian-${m.id}`}>
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))
+              ) : (
+                <Card className="border-green-500/20">
+                  <CardContent className="p-8 text-center">
+                    <Globe className="w-10 h-10 mx-auto text-green-500/40 mb-3" />
+                    <p className="text-muted-foreground">No Nigerian team members added yet</p>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          </div>
+        </TabsContent>
       </Tabs>
+
+      <Dialog open={showNigerianForm} onOpenChange={(v) => { if (!v) resetNigerianForm(); }}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-green-700">
+              <Globe className="w-5 h-5" />
+              {editingNigerianId ? "Edit" : "Add"} Nigerian Team Member
+            </DialogTitle>
+            <DialogDescription>
+              Enter the team member's details below.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(e) => { e.preventDefault(); saveNigerianMutation.mutate(); }} className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="col-span-2 space-y-1">
+                <Label>Full Name *</Label>
+                <Input value={nigerianForm.name} onChange={e => setNigerianForm(p => ({ ...p, name: e.target.value }))} required data-testid="input-nigerian-name" />
+              </div>
+              <div className="space-y-1">
+                <Label>Position</Label>
+                <Input value={nigerianForm.position} onChange={e => setNigerianForm(p => ({ ...p, position: e.target.value }))} data-testid="input-nigerian-position" />
+              </div>
+              <div className="space-y-1">
+                <Label>Monthly Salary (₦) *</Label>
+                <Input type="number" min={0} value={nigerianForm.salary || ""} onChange={e => setNigerianForm(p => ({ ...p, salary: Number(e.target.value) }))} required data-testid="input-nigerian-salary" />
+              </div>
+              <div className="space-y-1">
+                <Label>Phone</Label>
+                <Input value={nigerianForm.phone} onChange={e => setNigerianForm(p => ({ ...p, phone: e.target.value }))} data-testid="input-nigerian-phone" />
+              </div>
+              <div className="space-y-1">
+                <Label>Email</Label>
+                <Input type="email" value={nigerianForm.email} onChange={e => setNigerianForm(p => ({ ...p, email: e.target.value }))} data-testid="input-nigerian-email" />
+              </div>
+              <div className="space-y-1">
+                <Label>City</Label>
+                <Input value={nigerianForm.city} onChange={e => setNigerianForm(p => ({ ...p, city: e.target.value }))} data-testid="input-nigerian-city" />
+              </div>
+              <div className="space-y-1">
+                <Label>State</Label>
+                <Input value={nigerianForm.state} onChange={e => setNigerianForm(p => ({ ...p, state: e.target.value }))} data-testid="input-nigerian-state" />
+              </div>
+              <div className="space-y-1">
+                <Label>Birthday</Label>
+                <Input type="date" value={nigerianForm.birthday} onChange={e => setNigerianForm(p => ({ ...p, birthday: e.target.value }))} data-testid="input-nigerian-birthday" />
+              </div>
+              <div className="space-y-1">
+                <Label>Start Date</Label>
+                <Input type="date" value={nigerianForm.startDate} onChange={e => setNigerianForm(p => ({ ...p, startDate: e.target.value }))} data-testid="input-nigerian-startdate" />
+              </div>
+              <div className="col-span-2 space-y-1">
+                <Label>Status</Label>
+                <Select value={nigerianForm.status} onValueChange={v => setNigerianForm(p => ({ ...p, status: v }))}>
+                  <SelectTrigger data-testid="select-nigerian-status">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="active">Active</SelectItem>
+                    <SelectItem value="inactive">Inactive</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="col-span-2 space-y-1">
+                <Label>Notes</Label>
+                <Textarea value={nigerianForm.notes} onChange={e => setNigerianForm(p => ({ ...p, notes: e.target.value }))} data-testid="input-nigerian-notes" />
+              </div>
+            </div>
+            <Button type="submit" className="w-full bg-green-700 text-white border border-green-800" disabled={saveNigerianMutation.isPending || !nigerianForm.name.trim()} data-testid="button-save-nigerian">
+              {saveNigerianMutation.isPending ? "Saving..." : editingNigerianId ? "Update Member" : "Add Member"}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={!!fireConfirmId}
