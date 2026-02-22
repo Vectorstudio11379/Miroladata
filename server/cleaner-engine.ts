@@ -22,13 +22,31 @@ export type CleaningReason = {
   metadata?: Record<string, any>;
 };
 
+function flexField(data: Record<string, string>, ...keys: string[]): string {
+  for (const k of keys) {
+    const val = data[k];
+    if (val && val.trim()) return val.trim();
+  }
+  for (const [key, val] of Object.entries(data)) {
+    const lk = key.toLowerCase().replace(/[\s_-]+/g, "");
+    for (const k of keys) {
+      const target = k.toLowerCase().replace(/[\s_-]+/g, "");
+      if (lk === target || lk.includes(target)) {
+        if (val && val.trim()) return val.trim();
+      }
+    }
+  }
+  return "";
+}
+
 export function checkWrongState(
   data: Record<string, string>,
   targetState: string
 ): CleaningReason | null {
-  const rowState = (data.state || "").trim();
-  const rowTown = (data.town || "").trim();
-  const rowPhone = (data.phone || "").trim();
+  const rowState = flexField(data, "state");
+  const rowTown = flexField(data, "town", "city", "municipality");
+  const rowPhone = flexField(data, "phone", "phone_number", "phonenumber", "telephone");
+  const rowZip = flexField(data, "zip_code", "zip", "zipcode", "zip_code_tracking", "postal_code");
   const targetAbbr = resolveStateAbbreviation(targetState);
 
   if (rowState && statesMatch(rowState, targetState)) {
@@ -125,21 +143,21 @@ export function checkCleanerDuplicate(
   rowIndex: number,
   earlierRows: { index: number; id?: number; data: Record<string, string> }[]
 ): CleanerDuplicateResult {
-  const newPhone = normalizePhone(data.phone || "");
-  const newZip = normalizeZip(data.zip_code || "");
-  const newTown = normalizeTown(data.town || "");
-  const newState = normalizeState(data.state || "");
-  const newBizName = normalizeBusinessName(data.business_name || "");
-  const newWebsite = normalizeWebsite(data.website || "");
+  const newPhone = normalizePhone(flexField(data, "phone", "phone_number", "phonenumber", "telephone"));
+  const newZip = normalizeZip(flexField(data, "zip_code", "zip", "zipcode", "zip_code_tracking", "postal_code"));
+  const newTown = normalizeTown(flexField(data, "town", "city", "municipality"));
+  const newState = normalizeState(flexField(data, "state"));
+  const newBizName = normalizeBusinessName(flexField(data, "business_name", "businessname", "company", "name"));
+  const newWebsite = normalizeWebsite(flexField(data, "website", "url", "web"));
 
   for (const existing of earlierRows) {
     const exData = existing.data;
-    const exPhone = normalizePhone(exData.phone || "");
-    const exZip = normalizeZip(exData.zip_code || "");
-    const exTown = normalizeTown(exData.town || "");
-    const exState = normalizeState(exData.state || "");
-    const exBizName = normalizeBusinessName(exData.business_name || "");
-    const exWebsite = normalizeWebsite(exData.website || "");
+    const exPhone = normalizePhone(flexField(exData, "phone", "phone_number", "phonenumber", "telephone"));
+    const exZip = normalizeZip(flexField(exData, "zip_code", "zip", "zipcode", "zip_code_tracking", "postal_code"));
+    const exTown = normalizeTown(flexField(exData, "town", "city", "municipality"));
+    const exState = normalizeState(flexField(exData, "state"));
+    const exBizName = normalizeBusinessName(flexField(exData, "business_name", "businessname", "company", "name"));
+    const exWebsite = normalizeWebsite(flexField(exData, "website", "url", "web"));
 
     if (newBizName && newBizName === exBizName) {
       const phoneDifferent = !newPhone || !exPhone || newPhone !== exPhone;
@@ -327,8 +345,8 @@ export function checkWrongBusinessType(
   targetBusinessType: string,
   keywordOverrides?: BusinessTypeKeyword[]
 ): CleaningReason | null {
-  const bizName = (data.business_name || "").toLowerCase();
-  const website = (data.website || "").toLowerCase();
+  const bizName = flexField(data, "business_name", "businessname", "company", "name").toLowerCase();
+  const website = flexField(data, "website", "url", "web").toLowerCase();
   const combined = `${bizName} ${website}`;
 
   if (!bizName) return null;
