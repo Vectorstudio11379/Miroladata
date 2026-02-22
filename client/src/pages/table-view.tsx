@@ -1,0 +1,645 @@
+import { useState, useCallback, useRef, useEffect } from "react";
+import { useRoute, useLocation, Link } from "wouter";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useAuth } from "@/lib/auth";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Card, CardContent } from "@/components/ui/card";
+import { useToast } from "@/hooks/use-toast";
+import {
+  ArrowLeft, Upload, Download, CheckCircle2, AlertTriangle,
+  Search, ChevronLeft, ChevronRight, RefreshCw, X, Info, Loader2
+} from "lucide-react";
+import type { Table as TableType, Row } from "@shared/schema";
+
+type RowsResponse = {
+  rows: Row[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+};
+
+type ImportResult = {
+  totalRows: number;
+  cleanCount: number;
+  flaggedCount: number;
+  duplicateCount: number;
+};
+
+export default function TableView() {
+  const [, params] = useRoute("/projects/:projectId/tables/:tableId");
+  const [, navigate] = useLocation();
+  const { user } = useAuth();
+  const { toast } = useToast();
+
+  const projectId = Number(params?.projectId);
+  const tableId = Number(params?.tableId);
+
+  const [statusFilter, setStatusFilter] = useState<"all" | "clean" | "flagged">("all");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize] = useState(50);
+  const [showUpload, setShowUpload] = useState(false);
+  const [importResult, setImportResult] = useState<ImportResult | null>(null);
+
+  const { data: table, isLoading: tableLoading } = useQuery<TableType>({
+    queryKey: ["/api/tables", tableId],
+    enabled: !!tableId,
+  });
+
+  const { data: rowsData, isLoading: rowsLoading } = useQuery<RowsResponse>({
+    queryKey: ["/api/tables", tableId, "rows", { page, pageSize, status: statusFilter, search: searchTerm }],
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(pageSize),
+        status: statusFilter,
+        search: searchTerm,
+      });
+      const res = await fetch(`/api/tables/${tableId}/rows?${params}`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    enabled: !!tableId,
+  });
+
+  const columns = (table?.columns as string[]) || [];
+  const rows = rowsData?.rows || [];
+  const totalPages = rowsData?.totalPages || 1;
+
+  if (tableLoading) {
+    return (
+      <div className="p-6 space-y-4">
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-[500px] w-full" />
+      </div>
+    );
+  }
+
+  if (!table) {
+    return (
+      <div className="p-6 text-center py-20">
+        <h2 className="text-xl font-semibold mb-2">Table not found</h2>
+        <Button variant="secondary" onClick={() => navigate(`/projects/${projectId}`)}>Back to Project</Button>
+      </div>
+    );
+  }
+
+  const cleanCount = statusFilter === "all"
+    ? rows.filter((r) => r.status === "clean").length
+    : statusFilter === "clean" ? rows.length : 0;
+  const flaggedCount = statusFilter === "all"
+    ? rows.filter((r) => r.status === "flagged").length
+    : statusFilter === "flagged" ? rows.length : 0;
+
+  return (
+    <div className="h-full flex flex-col">
+      <div className="flex items-center justify-between gap-4 p-4 border-b flex-wrap">
+        <div className="flex items-center gap-3 min-w-0">
+          <Button variant="ghost" size="icon" onClick={() => navigate(`/projects/${projectId}`)} data-testid="button-back-project">
+            <ArrowLeft className="w-4 h-4" />
+          </Button>
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold truncate" data-testid="text-table-name">{table.name}</h1>
+            <p className="text-xs text-muted-foreground">
+              {rowsData?.total ?? 0} rows total
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button variant="secondary" onClick={() => setShowUpload(true)} data-testid="button-upload-csv">
+            <Upload className="w-4 h-4 mr-2" />
+            Upload CSV
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              window.open(`/api/tables/${tableId}/export?status=${statusFilter}`, "_blank");
+            }}
+            data-testid="button-export"
+          >
+            <Download className="w-4 h-4 mr-2" />
+            Export
+          </Button>
+        </div>
+      </div>
+
+      {importResult && (
+        <div className="mx-4 mt-4">
+          <Card className="bg-primary/5 border-primary/20">
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between gap-4 flex-wrap">
+                <div className="flex items-center gap-6">
+                  <div className="text-center">
+                    <p className="text-2xl font-bold">{importResult.totalRows}</p>
+                    <p className="text-xs text-muted-foreground">Total</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-2xl font-bold text-chart-2">{importResult.cleanCount}</p>
+                    <p className="text-xs text-muted-foreground">Clean</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-2xl font-bold text-chart-4">{importResult.flaggedCount}</p>
+                    <p className="text-xs text-muted-foreground">Flagged</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-2xl font-bold text-chart-5">{importResult.duplicateCount}</p>
+                    <p className="text-xs text-muted-foreground">Duplicates</p>
+                  </div>
+                </div>
+                <Button variant="ghost" size="icon" onClick={() => setImportResult(null)}>
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      <div className="flex items-center gap-3 p-4 border-b flex-wrap">
+        <Tabs value={statusFilter} onValueChange={(v) => { setStatusFilter(v as any); setPage(1); }}>
+          <TabsList>
+            <TabsTrigger value="all" data-testid="tab-all">All</TabsTrigger>
+            <TabsTrigger value="clean" data-testid="tab-clean">
+              <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
+              Clean
+            </TabsTrigger>
+            <TabsTrigger value="flagged" data-testid="tab-flagged">
+              <AlertTriangle className="w-3.5 h-3.5 mr-1" />
+              Flagged
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <div className="flex-1 max-w-sm">
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input
+              className="pl-9"
+              placeholder="Search rows..."
+              value={searchTerm}
+              onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
+              data-testid="input-search-rows"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-auto">
+        <SpreadsheetGrid
+          columns={columns}
+          rows={rows}
+          tableId={tableId}
+          isLoading={rowsLoading}
+          statusFilter={statusFilter}
+        />
+      </div>
+
+      <div className="flex items-center justify-between gap-4 px-4 py-3 border-t flex-wrap">
+        <p className="text-sm text-muted-foreground">
+          Page {page} of {totalPages} ({rowsData?.total ?? 0} rows)
+        </p>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={page <= 1}
+            onClick={() => setPage(page - 1)}
+            data-testid="button-prev-page"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={page >= totalPages}
+            onClick={() => setPage(page + 1)}
+            data-testid="button-next-page"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </Button>
+        </div>
+      </div>
+
+      <CSVUploadDialog
+        open={showUpload}
+        onClose={() => setShowUpload(false)}
+        tableId={tableId}
+        projectId={projectId}
+        columns={columns}
+        onImportComplete={(result) => {
+          setImportResult(result);
+          setShowUpload(false);
+          queryClient.invalidateQueries({ queryKey: ["/api/tables", tableId, "rows"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
+        }}
+      />
+    </div>
+  );
+}
+
+function SpreadsheetGrid({
+  columns,
+  rows,
+  tableId,
+  isLoading,
+  statusFilter,
+}: {
+  columns: string[];
+  rows: Row[];
+  tableId: number;
+  isLoading: boolean;
+  statusFilter: string;
+}) {
+  const { toast } = useToast();
+  const [editingCell, setEditingCell] = useState<{ rowId: number; col: string } | null>(null);
+  const [editValue, setEditValue] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editingCell && inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.select();
+    }
+  }, [editingCell]);
+
+  const updateCellMutation = useMutation({
+    mutationFn: async ({ rowId, field, value }: { rowId: number; field: string; value: string }) => {
+      await apiRequest("PATCH", `/api/rows/${rowId}`, { field, value });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tables", tableId, "rows"] });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error saving", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const recheckMutation = useMutation({
+    mutationFn: async (rowId: number) => {
+      await apiRequest("POST", `/api/rows/${rowId}/recheck`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tables", tableId, "rows"] });
+      toast({ title: "Row re-checked" });
+    },
+  });
+
+  const startEditing = (rowId: number, col: string, currentValue: string) => {
+    setEditingCell({ rowId, col });
+    setEditValue(currentValue || "");
+  };
+
+  const commitEdit = () => {
+    if (editingCell) {
+      const row = rows.find((r) => r.id === editingCell.rowId);
+      const currentValue = (row?.data as Record<string, string>)?.[editingCell.col] || "";
+      if (editValue !== currentValue) {
+        updateCellMutation.mutate({
+          rowId: editingCell.rowId,
+          field: editingCell.col,
+          value: editValue,
+        });
+      }
+      setEditingCell(null);
+    }
+  };
+
+  const cancelEdit = () => {
+    setEditingCell(null);
+  };
+
+  if (isLoading) {
+    return (
+      <div className="p-8 flex items-center justify-center">
+        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (rows.length === 0) {
+    return (
+      <div className="p-12 text-center">
+        <p className="text-muted-foreground">No rows to display. Upload a CSV to get started.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-auto">
+      <table className="w-full text-sm border-collapse min-w-[800px]">
+        <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur-sm">
+          <tr>
+            <th className="px-3 py-2.5 text-left text-xs font-medium text-muted-foreground border-b w-10">#</th>
+            <th className="px-3 py-2.5 text-left text-xs font-medium text-muted-foreground border-b w-20">Status</th>
+            {columns.map((col) => (
+              <th
+                key={col}
+                className="px-3 py-2.5 text-left text-xs font-medium text-muted-foreground border-b whitespace-nowrap"
+              >
+                {col.replace(/_/g, " ")}
+              </th>
+            ))}
+            <th className="px-3 py-2.5 text-left text-xs font-medium text-muted-foreground border-b w-20">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, idx) => {
+            const data = (row.data as Record<string, string>) || {};
+            const flags = (row.flagReasons as string[]) || [];
+            const isFlagged = row.status === "flagged";
+
+            return (
+              <tr
+                key={row.id}
+                className={`border-b transition-colors ${
+                  isFlagged ? "bg-destructive/3" : ""
+                } hover:bg-muted/30`}
+                data-testid={`row-${row.id}`}
+              >
+                <td className="px-3 py-1.5 text-xs text-muted-foreground tabular-nums">{row.id}</td>
+                <td className="px-3 py-1.5">
+                  {isFlagged ? (
+                    <Tooltip>
+                      <TooltipTrigger>
+                        <Badge variant="destructive" className="text-[10px] gap-1 cursor-help">
+                          <AlertTriangle className="w-3 h-3" />
+                          Flagged
+                        </Badge>
+                      </TooltipTrigger>
+                      <TooltipContent side="right" className="max-w-xs">
+                        <div className="space-y-1">
+                          {flags.map((f, i) => (
+                            <p key={i} className="text-xs">{f}</p>
+                          ))}
+                          {row.duplicateType && (
+                            <p className="text-xs font-medium">
+                              {row.duplicateType} — matches row #{row.matchedRowId}
+                            </p>
+                          )}
+                        </div>
+                      </TooltipContent>
+                    </Tooltip>
+                  ) : (
+                    <Badge variant="secondary" className="text-[10px] gap-1 bg-chart-2/10 text-chart-2">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Clean
+                    </Badge>
+                  )}
+                </td>
+                {columns.map((col) => {
+                  const isEditing = editingCell?.rowId === row.id && editingCell?.col === col;
+                  const cellValue = data[col] || "";
+
+                  return (
+                    <td
+                      key={col}
+                      className="px-1 py-0.5 border-b"
+                      onDoubleClick={() => startEditing(row.id, col, cellValue)}
+                    >
+                      {isEditing ? (
+                        <input
+                          ref={inputRef}
+                          className="w-full px-2 py-1 text-sm bg-background border rounded outline-none ring-2 ring-primary/30"
+                          value={editValue}
+                          onChange={(e) => setEditValue(e.target.value)}
+                          onBlur={commitEdit}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") commitEdit();
+                            if (e.key === "Escape") cancelEdit();
+                          }}
+                          data-testid={`input-cell-${row.id}-${col}`}
+                        />
+                      ) : (
+                        <div
+                          className="px-2 py-1 min-h-[28px] cursor-text truncate max-w-[180px] text-sm hover:bg-muted/40 rounded-sm transition-colors"
+                          title={cellValue}
+                          data-testid={`cell-${row.id}-${col}`}
+                        >
+                          {cellValue || <span className="text-muted-foreground/40">—</span>}
+                        </div>
+                      )}
+                    </td>
+                  );
+                })}
+                <td className="px-3 py-1.5">
+                  {isFlagged && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={() => recheckMutation.mutate(row.id)}
+                      disabled={recheckMutation.isPending}
+                      data-testid={`button-recheck-${row.id}`}
+                    >
+                      <RefreshCw className="w-3 h-3 mr-1" />
+                      Re-check
+                    </Button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function CSVUploadDialog({
+  open,
+  onClose,
+  tableId,
+  projectId,
+  columns,
+  onImportComplete,
+}: {
+  open: boolean;
+  onClose: () => void;
+  tableId: number;
+  projectId: number;
+  columns: string[];
+  onImportComplete: (result: ImportResult) => void;
+}) {
+  const { toast } = useToast();
+  const [file, setFile] = useState<File | null>(null);
+  const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [step, setStep] = useState<"upload" | "map" | "importing">("upload");
+  const [importing, setImporting] = useState(false);
+
+  const { data: savedMapping } = useQuery<{ mapping: Record<string, string> } | null>({
+    queryKey: ["/api/tables", tableId, "mapping"],
+    enabled: open,
+  });
+
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setFile(f);
+
+    const text = await f.text();
+    const firstLine = text.split("\n")[0];
+    const headers = firstLine.split(",").map((h) => h.trim().replace(/"/g, ""));
+    setCsvHeaders(headers);
+
+    if (savedMapping?.mapping) {
+      setMapping(savedMapping.mapping);
+      setStep("map");
+    } else {
+      const autoMap: Record<string, string> = {};
+      headers.forEach((h) => {
+        const normalized = h.toLowerCase().replace(/\s+/g, "_");
+        if (columns.includes(normalized)) {
+          autoMap[h] = normalized;
+        }
+      });
+      setMapping(autoMap);
+      setStep("map");
+    }
+  };
+
+  const handleImport = async () => {
+    if (!file) return;
+    setImporting(true);
+    setStep("importing");
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("mapping", JSON.stringify(mapping));
+
+      const res = await fetch(`/api/tables/${tableId}/import?projectId=${projectId}`, {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+
+      if (!res.ok) {
+        const err = await res.text();
+        throw new Error(err);
+      }
+
+      const result = await res.json();
+      onImportComplete(result);
+      toast({ title: `Imported ${result.totalRows} rows` });
+      setFile(null);
+      setCsvHeaders([]);
+      setMapping({});
+      setStep("upload");
+    } catch (err: any) {
+      toast({ title: "Import failed", description: err.message, variant: "destructive" });
+      setStep("map");
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) { onClose(); setStep("upload"); } }}>
+      <DialogContent className="max-w-2xl max-h-[80vh] overflow-auto">
+        <DialogHeader>
+          <DialogTitle>
+            {step === "upload" && "Upload CSV"}
+            {step === "map" && "Map Columns"}
+            {step === "importing" && "Importing..."}
+          </DialogTitle>
+        </DialogHeader>
+
+        {step === "upload" && (
+          <div className="space-y-4">
+            <div className="border-2 border-dashed rounded-md p-8 text-center">
+              <Upload className="w-10 h-10 mx-auto text-muted-foreground/40 mb-3" />
+              <p className="text-sm text-muted-foreground mb-3">
+                Select a CSV file to upload
+              </p>
+              <input
+                type="file"
+                accept=".csv"
+                onChange={handleFileSelect}
+                className="hidden"
+                id="csv-upload"
+                data-testid="input-csv-file"
+              />
+              <label htmlFor="csv-upload">
+                <Button variant="secondary" asChild>
+                  <span>Choose File</span>
+                </Button>
+              </label>
+            </div>
+          </div>
+        )}
+
+        {step === "map" && (
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Map your CSV columns to the table columns. Unmapped columns will be ignored.
+            </p>
+            <div className="space-y-3 max-h-[400px] overflow-auto">
+              {csvHeaders.map((header) => (
+                <div key={header} className="flex items-center gap-3">
+                  <div className="flex-1 text-sm font-medium truncate bg-muted px-3 py-2 rounded-md">
+                    {header}
+                  </div>
+                  <span className="text-muted-foreground text-sm">→</span>
+                  <div className="flex-1">
+                    <Select
+                      value={mapping[header] || "__skip__"}
+                      onValueChange={(v) =>
+                        setMapping((prev) => ({
+                          ...prev,
+                          [header]: v === "__skip__" ? "" : v,
+                        }))
+                      }
+                    >
+                      <SelectTrigger data-testid={`select-mapping-${header}`}>
+                        <SelectValue placeholder="Skip" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__skip__">— Skip —</SelectItem>
+                        {columns.map((col) => (
+                          <SelectItem key={col} value={col}>
+                            {col.replace(/_/g, " ")}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-3 pt-2">
+              <Button
+                onClick={handleImport}
+                disabled={importing}
+                data-testid="button-start-import"
+              >
+                {importing ? "Importing..." : "Import"}
+              </Button>
+              <Button variant="secondary" onClick={() => { setStep("upload"); setFile(null); }}>
+                Back
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {step === "importing" && (
+          <div className="py-8 text-center">
+            <Loader2 className="w-8 h-8 animate-spin mx-auto text-primary mb-4" />
+            <p className="text-sm text-muted-foreground">
+              Processing your CSV and running screening rules...
+            </p>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
