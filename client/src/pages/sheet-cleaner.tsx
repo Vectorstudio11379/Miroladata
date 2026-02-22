@@ -668,14 +668,14 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
 
       <Card>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm" data-testid="table-cleaner-results">
+          <table className="text-sm min-w-max" data-testid="table-cleaner-results">
             <thead>
               <tr className="border-b bg-muted/50">
                 <th className="text-left p-3 font-medium w-10">#</th>
                 <th className="text-left p-3 font-medium w-24">Status</th>
-                <th className="text-left p-3 font-medium w-52">Issues</th>
+                <th className="text-left p-3 font-medium min-w-[140px]">Issues</th>
                 {columns.slice(0, 8).map(col => (
-                  <th key={col} className="text-left p-3 font-medium whitespace-nowrap">{col}</th>
+                  <th key={col} className="text-left p-3 font-medium whitespace-nowrap min-w-[180px]">{col}</th>
                 ))}
               </tr>
             </thead>
@@ -705,7 +705,7 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
                     </td>
                     <td className="p-3">
                       {(row.reasons as any[])?.map((r: any, i: number) => (
-                        <div key={i} className="text-xs">
+                        <div key={i} className="text-xs mb-1">
                           <Badge variant="outline" className={
                             r.type === "wrong_state" ? "text-orange-500 border-orange-500/30" :
                             r.type.includes("duplicate") ? "text-blue-500 border-blue-500/30" :
@@ -721,8 +721,8 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
                     {columns.slice(0, 8).map(col => {
                       const cellValue = (row.data as Record<string, string>)?.[col] || "";
                       return (
-                        <td key={col} className="p-3 max-w-[200px]" title={cellValue}>
-                          <span className="block truncate">{cellValue}</span>
+                        <td key={col} className="p-3 min-w-[180px]" title={cellValue}>
+                          <span className="block whitespace-nowrap">{cellValue}</span>
                         </td>
                       );
                     })}

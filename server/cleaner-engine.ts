@@ -253,6 +253,24 @@ const DEFAULT_BUSINESS_KEYWORDS: Record<string, string[]> = {
     "day school", "prep school", "day center",
     "we care", "care 4", "4 all", "care for",
   ],
+  "ADULT DAYCARE": [
+    "adult daycare", "adult day care", "adult day", "adult medical day",
+    "adult day health", "adult day program", "adult day service",
+    "senior day", "senior daycare", "senior day care", "senior care",
+    "elder care", "eldercare", "elder day",
+    "adult care", "adult health day", "medical day care", "medical daycare",
+    "adult medical", "day program", "day health",
+    "assisted living", "senior living", "senior center", "senior centre",
+    "aging", "aged care", "geriatric", "dementia", "alzheimer",
+    "respite care", "respite", "adult service",
+    "adult community", "adult center", "adult centre",
+    "companion care", "home care", "homecare",
+    "active day", "prestige", "paradise",
+    "communicare", "town square",
+    "rising star", "stars adult", "elite caring",
+    "love and care", "happiness", "sarahcare",
+    "bright moment", "princeton adult", "caring",
+  ],
   RESTAURANT: [
     "restaurant", "cafe", "diner", "bistro", "grill", "pizza", "sushi",
     "taco", "burger", "kitchen", "eatery", "food", "catering", "bakery",
@@ -359,10 +377,33 @@ export function checkWrongBusinessType(
   }
 
   const targetKey = targetBusinessType.toUpperCase();
-  const targetKeywords = keywordMap[targetKey] || [];
+  let targetKeywords = keywordMap[targetKey] || [];
+
+  if (targetKeywords.length === 0) {
+    const targetNorm = targetKey.replace(/[\s_-]+/g, "");
+    for (const [type, keywords] of Object.entries(keywordMap)) {
+      const typeNorm = type.replace(/[\s_-]+/g, "");
+      if (typeNorm === targetNorm || targetNorm.includes(typeNorm) || typeNorm.includes(targetNorm)) {
+        targetKeywords = keywords;
+        break;
+      }
+    }
+  }
+
+  if (targetKeywords.length === 0) {
+    const targetWords = targetKey.toLowerCase().split(/[\s_-]+/);
+    for (const [type, keywords] of Object.entries(keywordMap)) {
+      const typeWords = type.toLowerCase().split(/[\s_-]+/);
+      if (targetWords.some(tw => typeWords.includes(tw))) {
+        targetKeywords = [...targetKeywords, ...keywords];
+      }
+    }
+  }
 
   const matchesTarget = targetKeywords.some(kw => combined.includes(kw));
   if (matchesTarget) return null;
+
+  if (combined.includes(targetBusinessType.toLowerCase())) return null;
 
   let bestMatch: { type: string; score: number } | null = null;
   for (const [type, keywords] of Object.entries(keywordMap)) {
@@ -376,7 +417,7 @@ export function checkWrongBusinessType(
   if (bestMatch && bestMatch.score >= 1) {
     return {
       type: "wrong_business_type",
-      message: `Business "${data.business_name}" appears to be ${bestMatch.type} (target: ${targetBusinessType})`,
+      message: `Business "${flexField(data, "business_name", "businessname", "company", "name")}" appears to be ${bestMatch.type} (target: ${targetBusinessType})`,
       metadata: {
         predictedType: bestMatch.type,
         targetType: targetBusinessType,
@@ -388,7 +429,7 @@ export function checkWrongBusinessType(
   if (!matchesTarget && targetKeywords.length > 0) {
     return {
       type: "needs_review_business_type",
-      message: `Cannot confirm "${data.business_name}" is a ${targetBusinessType} business`,
+      message: `Cannot confirm "${flexField(data, "business_name", "businessname", "company", "name")}" is a ${targetBusinessType} business`,
       metadata: {
         targetType: targetBusinessType,
         confidence: "low",
