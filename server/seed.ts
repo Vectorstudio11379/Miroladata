@@ -7,7 +7,7 @@ export async function seedDatabase() {
 
   const admin = await storage.createUser({
     username: "MIROLA",
-    password: "AppcantLose321$",
+    password: "424242",
     name: "Admin",
     role: "admin",
   });
@@ -171,5 +171,5 @@ export async function seedDatabase() {
   });
 
   console.log("Database seeded successfully");
-  console.log("  Admin: MIROLA / AppcantLose321$");
+  console.log("  Admin: MIROLA / 424242");
 }

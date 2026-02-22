@@ -38,7 +38,7 @@ Black and red with white accents. Dark sidebar, red primary color (hsl 0 78% 50%
 - `client/src/components/app-sidebar.tsx` - Sidebar navigation
 
 ## Seed Account
-- Admin: username MIROLA / password AppcantLose321$
+- Admin: username MIROLA / password 424242
 
 ## Default Table Columns
 business_name, phone, town, state, zip_code, email, dm_name, website, instagram, facebook, linkedin, curator_name
