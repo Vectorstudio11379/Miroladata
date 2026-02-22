@@ -37,6 +37,11 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import type { Section, Table as TableType } from "@shared/schema";
 
+type MyPermissions = {
+  isAdmin: boolean;
+  access: Record<string, Record<string, string>>;
+};
+
 export function AppSidebar() {
   const { user, logout } = useAuth();
   const [location, setLocation] = useLocation();
@@ -49,6 +54,24 @@ export function AppSidebar() {
   const { data: sections } = useQuery<Section[]>({
     queryKey: ["/api/sections"],
   });
+
+  const { data: myPerms } = useQuery<MyPermissions>({
+    queryKey: ["/api/my-permissions"],
+  });
+
+  const canSee = (sectionType: string, subsection?: string): boolean => {
+    if (!myPerms) return true;
+    if (myPerms.isAdmin) return true;
+    const sAccess = myPerms.access[sectionType];
+    if (!sAccess) return false;
+    if (subsection) {
+      const level = sAccess[subsection] || sAccess._section || "NONE";
+      return level !== "NONE";
+    }
+    const sectionLevel = sAccess._section || "NONE";
+    if (sectionLevel !== "NONE") return true;
+    return Object.entries(sAccess).some(([k, v]) => k !== "_section" && v !== "NONE");
+  };
 
   const { data: stats } = useQuery<{ pendingRequests?: number }>({
     queryKey: ["/api/stats"],
@@ -137,6 +160,7 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
 
+        {canSee("DATA_SHEETS") && (
         <SidebarGroup>
           <SidebarGroupLabel>
             <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" />
@@ -252,7 +276,9 @@ export function AppSidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        )}
 
+        {canSee("CLEANING_OPS") && (
         <SidebarGroup>
           <SidebarGroupLabel>
             <Building2 className="w-3.5 h-3.5 mr-1.5" />
@@ -260,6 +286,7 @@ export function AppSidebar() {
           </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
+              {canSee("CLEANING_OPS", "accounts") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location === "/accounts" || location.startsWith("/accounts")}>
                   <Link href="/accounts" data-testid="link-accounts">
@@ -268,6 +295,8 @@ export function AppSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              )}
+              {canSee("CLEANING_OPS", "complaints") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location === "/complaints" || location.startsWith("/complaints")}>
                   <Link href="/complaints" data-testid="link-complaints">
@@ -276,6 +305,8 @@ export function AppSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              )}
+              {canSee("CLEANING_OPS", "partners") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location === "/partners" || location.startsWith("/partners")}>
                   <Link href="/partners" data-testid="link-partners">
@@ -284,6 +315,8 @@ export function AppSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              )}
+              {canSee("CLEANING_OPS", "cleaning_calendar") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location === "/cleaning-calendar"}>
                   <Link href="/cleaning-calendar" data-testid="link-cleaning-calendar">
@@ -292,10 +325,13 @@ export function AppSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        )}
 
+        {canSee("SALES") && (
         <SidebarGroup>
           <SidebarGroupLabel>
             <TrendingUp className="w-3.5 h-3.5 mr-1.5" />
@@ -303,6 +339,7 @@ export function AppSidebar() {
           </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
+              {canSee("SALES", "appointment_setting") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location === "/sales/appointments" || location.startsWith("/sales/appointments")}>
                   <Link href="/sales/appointments" data-testid="link-appointment-setting">
@@ -311,6 +348,8 @@ export function AppSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              )}
+              {canSee("SALES", "physical_sales") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location === "/sales/physical" || location.startsWith("/sales/physical")}>
                   <Link href="/sales/physical" data-testid="link-physical-sales">
@@ -319,6 +358,8 @@ export function AppSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              )}
+              {canSee("SALES", "sales_calendar") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location === "/sales/calendar"}>
                   <Link href="/sales/calendar" data-testid="link-sales-calendar">
@@ -327,6 +368,8 @@ export function AppSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              )}
+              {canSee("SALES", "sales_team") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location === "/sales/team"}>
                   <Link href="/sales/team" data-testid="link-sales-team">
@@ -335,9 +378,11 @@ export function AppSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        )}
 
         <SidebarGroup>
           <SidebarGroupLabel>

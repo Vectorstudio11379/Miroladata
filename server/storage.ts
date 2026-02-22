@@ -80,7 +80,7 @@ export interface IStorage {
   saveColumnMapping(mapping: InsertColumnMapping): Promise<ColumnMapping>;
 
   getPermissionsByUser(userId: number): Promise<Permission[]>;
-  getPermission(userId: number, sectionId?: number, tableId?: number): Promise<Permission | undefined>;
+  getPermission(userId: number, sectionId?: number, tableId?: number, subsection?: string): Promise<Permission | undefined>;
   setPermission(perm: InsertPermission): Promise<Permission>;
   deletePermissionsByUser(userId: number): Promise<void>;
 
@@ -389,16 +389,22 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(permissions).where(eq(permissions.userId, userId));
   }
 
-  async getPermission(userId: number, sectionId?: number, tableId?: number): Promise<Permission | undefined> {
+  async getPermission(userId: number, sectionId?: number, tableId?: number, subsection?: string): Promise<Permission | undefined> {
     if (tableId) {
       const [perm] = await db.select().from(permissions).where(
         and(eq(permissions.userId, userId), eq(permissions.tableId, tableId))
       );
       return perm;
     }
+    if (sectionId && subsection) {
+      const [perm] = await db.select().from(permissions).where(
+        and(eq(permissions.userId, userId), eq(permissions.sectionId, sectionId), eq(permissions.subsection, subsection), sql`${permissions.tableId} IS NULL`)
+      );
+      return perm;
+    }
     if (sectionId) {
       const [perm] = await db.select().from(permissions).where(
-        and(eq(permissions.userId, userId), eq(permissions.sectionId, sectionId), sql`${permissions.tableId} IS NULL`)
+        and(eq(permissions.userId, userId), eq(permissions.sectionId, sectionId), sql`${permissions.tableId} IS NULL`, sql`${permissions.subsection} IS NULL`)
       );
       return perm;
     }
@@ -408,6 +414,12 @@ export class DatabaseStorage implements IStorage {
   async setPermission(perm: InsertPermission): Promise<Permission> {
     if (perm.tableId) {
       const existing = await this.getPermission(perm.userId, undefined, perm.tableId);
+      if (existing) {
+        const [updated] = await db.update(permissions).set({ accessLevel: perm.accessLevel }).where(eq(permissions.id, existing.id)).returning();
+        return updated;
+      }
+    } else if (perm.sectionId && perm.subsection) {
+      const existing = await this.getPermission(perm.userId, perm.sectionId, undefined, perm.subsection);
       if (existing) {
         const [updated] = await db.update(permissions).set({ accessLevel: perm.accessLevel }).where(eq(permissions.id, existing.id)).returning();
         return updated;

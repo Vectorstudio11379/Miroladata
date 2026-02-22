@@ -1,19 +1,20 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useToast } from "@/hooks/use-toast";
-import { Users, Shield, User2, Key, UserPlus, Check, X, Clock } from "lucide-react";
+import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight } from "lucide-react";
 import type { User, Section, Permission } from "@shared/schema";
+import { SUBSECTIONS } from "@shared/schema";
 
 type AccountRequest = {
   id: number;
@@ -25,6 +26,160 @@ type AccountRequest = {
   createdAt: string;
   reviewedAt?: string;
 };
+
+function buildPermListFromMap(permMap: Record<string, string>) {
+  const permList: { sectionId: number; accessLevel: string; subsection?: string }[] = [];
+  for (const [key, level] of Object.entries(permMap)) {
+    if (key.startsWith("section_") && !key.includes("_sub_")) {
+      const sectionId = Number(key.replace("section_", ""));
+      if (level !== "NONE") {
+        permList.push({ sectionId, accessLevel: level });
+      }
+    }
+    if (key.includes("_sub_")) {
+      const parts = key.split("_sub_");
+      const sectionId = Number(parts[0].replace("section_", ""));
+      const subsection = parts[1];
+      if (level !== "NONE") {
+        permList.push({ sectionId, accessLevel: level, subsection });
+      }
+    }
+  }
+  return permList;
+}
+
+function initMapFromPerms(perms: Permission[], sections: Section[]) {
+  const map: Record<string, string> = {};
+  for (const p of perms) {
+    if (p.sectionId && !p.tableId && !p.subsection) {
+      map[`section_${p.sectionId}`] = p.accessLevel;
+    }
+    if (p.sectionId && p.subsection) {
+      map[`section_${p.sectionId}_sub_${p.subsection}`] = p.accessLevel;
+    }
+  }
+  return map;
+}
+
+function PermissionEditor({ permMap, setPermMap, sections }: {
+  permMap: Record<string, string>;
+  setPermMap: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+  sections: Section[];
+}) {
+  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+
+  const getSectionLabel = (st: string) => {
+    if (st === "DATA_SHEETS") return "Data Sheets";
+    if (st === "SALES") return "Sales";
+    return "Cleaning Ops";
+  };
+
+  const handleSectionChange = (sectionId: number, sectionType: string, value: string) => {
+    setPermMap(prev => {
+      const next = { ...prev, [`section_${sectionId}`]: value };
+      const subs = SUBSECTIONS[sectionType];
+      if (subs) {
+        for (const sub of subs) {
+          const subKey = `section_${sectionId}_sub_${sub.key}`;
+          if (!prev[subKey]) {
+          }
+        }
+      }
+      return next;
+    });
+  };
+
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">
+        EDIT allows creating/modifying. VIEW is read-only. NONE hides the section.
+      </p>
+      <p className="text-xs text-muted-foreground">
+        Expand a section to set access per subsection. Subsections without an explicit setting inherit the section level.
+      </p>
+
+      {sections?.map((section) => {
+        const subs = SUBSECTIONS[section.sectionType];
+        const hasSubs = subs && subs.length > 0;
+        const isOpen = expanded[section.id] || false;
+        const sectionLevel = permMap[`section_${section.id}`] || "NONE";
+
+        return (
+          <div key={section.id} className="border rounded-lg overflow-hidden">
+            <div className="flex items-center justify-between gap-3 p-3 bg-muted/20">
+              <div className="flex items-center gap-2 min-w-0">
+                {hasSubs && (
+                  <button
+                    type="button"
+                    onClick={() => setExpanded(prev => ({ ...prev, [section.id]: !isOpen }))}
+                    className="p-0.5 rounded hover:bg-muted transition-colors"
+                    data-testid={`toggle-section-${section.id}`}
+                  >
+                    <ChevronRight className={`w-4 h-4 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+                  </button>
+                )}
+                <div className="min-w-0">
+                  <p className="text-sm font-medium">{section.name}</p>
+                  <p className="text-xs text-muted-foreground">{getSectionLabel(section.sectionType)}</p>
+                </div>
+              </div>
+              <Select
+                value={sectionLevel}
+                onValueChange={(v) => handleSectionChange(section.id, section.sectionType, v)}
+              >
+                <SelectTrigger className="w-28" data-testid={`select-perm-section-${section.id}`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="NONE">None</SelectItem>
+                  <SelectItem value="VIEW">View</SelectItem>
+                  <SelectItem value="EDIT">Edit</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {hasSubs && isOpen && (
+              <div className="border-t">
+                {subs.map((sub) => {
+                  const subKey = `section_${section.id}_sub_${sub.key}`;
+                  const subLevel = permMap[subKey] || "";
+                  const inheritLabel = sectionLevel === "NONE" ? "None" : sectionLevel === "VIEW" ? "View" : "Edit";
+
+                  return (
+                    <div key={sub.key} className="flex items-center justify-between gap-3 px-3 py-2 pl-10 border-b last:border-b-0 bg-background">
+                      <p className="text-sm text-muted-foreground">{sub.label}</p>
+                      <Select
+                        value={subLevel || "INHERIT"}
+                        onValueChange={(v) => setPermMap(prev => {
+                          if (v === "INHERIT") {
+                            const next = { ...prev };
+                            delete next[subKey];
+                            return next;
+                          }
+                          return { ...prev, [subKey]: v };
+                        })}
+                      >
+                        <SelectTrigger className="w-28" data-testid={`select-perm-sub-${sub.key}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="INHERIT">Inherit ({inheritLabel})</SelectItem>
+                          <SelectItem value="NONE">None</SelectItem>
+                          <SelectItem value="VIEW">View</SelectItem>
+                          <SelectItem value="EDIT">Edit</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 export default function AdminUsers() {
   const { toast } = useToast();
@@ -69,28 +224,16 @@ export default function AdminUsers() {
     setPermMap({});
   };
 
-  const initPermMap = () => {
-    if (userPerms && sections) {
-      const map: Record<string, string> = {};
-      for (const p of userPerms) {
-        if (p.sectionId && !p.tableId) {
-          map[`section_${p.sectionId}`] = p.accessLevel;
-        }
-      }
-      setPermMap(map);
+  useEffect(() => {
+    if (userPerms && sections && permUserId) {
+      setPermMap(initMapFromPerms(userPerms, sections));
     }
-  };
+  }, [userPerms, sections, permUserId]);
 
   const savePermsMutation = useMutation({
     mutationFn: async () => {
       if (!permUserId) return;
-      const permList = [];
-      for (const [key, level] of Object.entries(permMap)) {
-        if (key.startsWith("section_") && level !== "NONE") {
-          const sectionId = Number(key.replace("section_", ""));
-          permList.push({ sectionId, accessLevel: level });
-        }
-      }
+      const permList = buildPermListFromMap(permMap);
       await apiRequest("POST", `/api/admin/users/${permUserId}/permissions`, { permissions: permList });
     },
     onSuccess: () => {
@@ -111,13 +254,7 @@ export default function AdminUsers() {
   const approveMutation = useMutation({
     mutationFn: async () => {
       if (!approveId) return;
-      const permList = [];
-      for (const [key, level] of Object.entries(approvePermMap)) {
-        if (key.startsWith("section_") && level !== "NONE") {
-          const sectionId = Number(key.replace("section_", ""));
-          permList.push({ sectionId, accessLevel: level });
-        }
-      }
+      const permList = buildPermListFromMap(approvePermMap);
       await apiRequest("POST", `/api/admin/account-requests/${approveId}/approve`, { permissions: permList });
     },
     onSuccess: () => {
@@ -320,57 +457,33 @@ export default function AdminUsers() {
 
       <Dialog
         open={!!permUserId}
-        onOpenChange={(v) => { if (!v) setPermUserId(null); else initPermMap(); }}
+        onOpenChange={(v) => { if (!v) setPermUserId(null); }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Key className="w-5 h-5" />
-              Section Permissions
+              Permissions
             </DialogTitle>
             <DialogDescription>
-              Set access level per section for this team member.
+              Set access level per section and subsection for this team member.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              EDIT allows creating/modifying rows. VIEW is read-only. NONE hides the section.
-            </p>
+          {sections && (
+            <div className="space-y-4">
+              <PermissionEditor permMap={permMap} setPermMap={setPermMap} sections={sections} />
 
-            {sections?.map((section) => (
-              <div key={section.id} className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">{section.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {section.sectionType === "DATA_SHEETS" ? "Data Sheets" : section.sectionType === "SALES" ? "Sales" : "Cleaning Ops"}
-                  </p>
-                </div>
-                <Select
-                  value={permMap[`section_${section.id}`] || "NONE"}
-                  onValueChange={(v) => setPermMap(prev => ({ ...prev, [`section_${section.id}`]: v }))}
-                >
-                  <SelectTrigger className="w-32" data-testid={`select-perm-section-${section.id}`}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="NONE">None</SelectItem>
-                    <SelectItem value="VIEW">View</SelectItem>
-                    <SelectItem value="EDIT">Edit</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            ))}
-
-            <Button
-              onClick={() => savePermsMutation.mutate()}
-              disabled={savePermsMutation.isPending}
-              className="w-full"
-              data-testid="button-save-permissions"
-            >
-              {savePermsMutation.isPending ? "Saving..." : "Save Permissions"}
-            </Button>
-          </div>
+              <Button
+                onClick={() => savePermsMutation.mutate()}
+                disabled={savePermsMutation.isPending}
+                className="w-full"
+                data-testid="button-save-permissions"
+              >
+                {savePermsMutation.isPending ? "Saving..." : "Save Permissions"}
+              </Button>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
@@ -378,7 +491,7 @@ export default function AdminUsers() {
         open={!!approveId}
         onOpenChange={(v) => { if (!v) { setApproveId(null); setApprovePermMap({}); } }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Check className="w-5 h-5 text-green-500" />
@@ -389,7 +502,7 @@ export default function AdminUsers() {
             </DialogDescription>
           </DialogHeader>
 
-          {approveRequest && (
+          {approveRequest && sections && (
             <div className="space-y-4">
               <div className="bg-muted/50 rounded-lg p-4 space-y-1">
                 <p className="text-sm"><span className="font-medium">Name:</span> {approveRequest.name}</p>
@@ -401,30 +514,8 @@ export default function AdminUsers() {
               </div>
 
               <div>
-                <h4 className="text-sm font-semibold mb-3">Assign Section Access</h4>
-                {sections?.map((section) => (
-                  <div key={section.id} className="flex items-center justify-between gap-3 mb-2">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium">{section.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {section.sectionType === "DATA_SHEETS" ? "Data Sheets" : section.sectionType === "SALES" ? "Sales" : "Cleaning Ops"}
-                      </p>
-                    </div>
-                    <Select
-                      value={approvePermMap[`section_${section.id}`] || "NONE"}
-                      onValueChange={(v) => setApprovePermMap(prev => ({ ...prev, [`section_${section.id}`]: v }))}
-                    >
-                      <SelectTrigger className="w-32" data-testid={`select-approve-perm-${section.id}`}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="NONE">None</SelectItem>
-                        <SelectItem value="VIEW">View</SelectItem>
-                        <SelectItem value="EDIT">Edit</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                ))}
+                <h4 className="text-sm font-semibold mb-3">Assign Access</h4>
+                <PermissionEditor permMap={approvePermMap} setPermMap={setApprovePermMap} sections={sections} />
               </div>
 
               <Button

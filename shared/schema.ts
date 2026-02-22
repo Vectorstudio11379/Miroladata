@@ -99,9 +99,25 @@ export const permissions = pgTable("permissions", {
   userId: integer("user_id").references(() => users.id).notNull(),
   sectionId: integer("section_id").references(() => sections.id),
   tableId: integer("table_id").references(() => tables.id),
+  subsection: text("subsection"),
   accessLevel: accessLevelEnum("access_level").notNull().default("NONE"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
+  CLEANING_OPS: [
+    { key: "accounts", label: "Accounts / Buildings" },
+    { key: "complaints", label: "Complaints" },
+    { key: "partners", label: "Partners" },
+    { key: "cleaning_calendar", label: "Cleaning Calendar" },
+  ],
+  SALES: [
+    { key: "appointment_setting", label: "Appointment Setting" },
+    { key: "physical_sales", label: "Physical Sales" },
+    { key: "sales_calendar", label: "Sales Calendar" },
+    { key: "sales_team", label: "Sales Team" },
+  ],
+};
 
 export const collections = pgTable("collections", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
