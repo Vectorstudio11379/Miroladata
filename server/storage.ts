@@ -497,23 +497,32 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getCleaningJobBucketCounts(jobId: number): Promise<{ clean: number; flagged: number; wrongState: number; duplicates: number; wrongBusiness: number }> {
-    const allRows = await db.select({
-      resultStatus: cleaningJobRows.resultStatus,
-      reasons: cleaningJobRows.reasons,
-    }).from(cleaningJobRows).where(eq(cleaningJobRows.jobId, jobId));
+    const baseCondition = eq(cleaningJobRows.jobId, jobId);
 
-    let clean = 0, flagged = 0, wrongState = 0, duplicates = 0, wrongBusiness = 0;
-    for (const row of allRows) {
-      if (row.resultStatus === "clean") { clean++; continue; }
-      flagged++;
-      const reasons = (row.reasons as any[]) || [];
-      for (const r of reasons) {
-        if (r.type === "wrong_state") wrongState++;
-        else if (r.type?.includes("duplicate")) duplicates++;
-        else if (r.type === "wrong_business_type" || r.type === "needs_review_business_type") wrongBusiness++;
-      }
-    }
-    return { clean, flagged, wrongState, duplicates, wrongBusiness };
+    const [cleanResult] = await db.select({ count: count() }).from(cleaningJobRows)
+      .where(and(baseCondition, eq(cleaningJobRows.resultStatus, "clean")));
+    const [flaggedResult] = await db.select({ count: count() }).from(cleaningJobRows)
+      .where(and(baseCondition, eq(cleaningJobRows.resultStatus, "flagged")));
+
+    const wrongStateFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE 'wrong_state%')`;
+    const [wrongStateResult] = await db.select({ count: count() }).from(cleaningJobRows)
+      .where(and(baseCondition, eq(cleaningJobRows.resultStatus, "flagged"), wrongStateFilter));
+
+    const duplicateFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE '%duplicate%')`;
+    const [duplicateResult] = await db.select({ count: count() }).from(cleaningJobRows)
+      .where(and(baseCondition, eq(cleaningJobRows.resultStatus, "flagged"), duplicateFilter));
+
+    const wrongBizFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' IN ('wrong_business_type', 'needs_review_business_type'))`;
+    const [wrongBizResult] = await db.select({ count: count() }).from(cleaningJobRows)
+      .where(and(baseCondition, eq(cleaningJobRows.resultStatus, "flagged"), wrongBizFilter));
+
+    return {
+      clean: Number(cleanResult?.count || 0),
+      flagged: Number(flaggedResult?.count || 0),
+      wrongState: Number(wrongStateResult?.count || 0),
+      duplicates: Number(duplicateResult?.count || 0),
+      wrongBusiness: Number(wrongBizResult?.count || 0),
+    };
   }
 
   async getAllCleaningJobRows(jobId: number): Promise<CleaningJobRow[]> {

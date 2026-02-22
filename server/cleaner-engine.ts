@@ -294,6 +294,21 @@ const DEFAULT_BUSINESS_KEYWORDS: Record<string, string[]> = {
     "alia care", "aliacare", "alia",
     "2nd home", "second home",
     "ylc adult", "ylc",
+    "adhc", "adh", "a.d.h.c",
+    "habilitation", "day habilitation", "day hab",
+    "wellbeing", "well-being", "well being", "wellness",
+    "manor", "residence", "residential",
+    "community service", "community center", "community centre",
+    "generation station", "generation",
+    "quest", "care one", "careone",
+    "golden age", "golden path", "golden",
+    "senior source", "lydecker",
+    "nurse", "nursing", "rehab", "rehabilitation",
+    "health center", "health centre", "health care", "healthcare",
+    "therapeutic", "therapy",
+    "dawn to dusk", "sunrise", "sunset",
+    "aplus", "a plus", "a+",
+    "st john", "saint john",
   ],
   RESTAURANT: [
     "restaurant", "cafe", "diner", "bistro", "grill", "pizza", "sushi",
@@ -442,8 +457,14 @@ export function checkWrongBusinessType(
 
   const isDaycareTarget = allRelatedKeys.has("DAYCARE") || allRelatedKeys.has("ADULT DAYCARE")
     || targetKey.includes("DAYCARE") || targetKey.includes("DAY CARE");
-  if (isDaycareTarget && combined.includes("adult")) {
-    return null;
+  if (isDaycareTarget) {
+    if (combined.includes("adult")) return null;
+    const careIndicators = ["care", "health", "senior", "elder", "nurse", "nursing",
+      "rehab", "habilitation", "wellbeing", "well-being", "wellness", "manor",
+      "assisted", "geriatric", "dementia", "alzheimer", "respite", "aging",
+      "therapeutic", "therapy", "community service", "day program",
+      "adhc", "adh"];
+    if (careIndicators.some(ci => combined.includes(ci))) return null;
   }
 
   const matchesTarget = targetKeywords.some(kw => combined.includes(kw.toLowerCase()));
