@@ -514,6 +514,7 @@ export const nigerianTeamMembers = pgTable("nigerian_team_members", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   name: text("name").notNull(),
   birthday: text("birthday"),
+  address: text("address"),
   city: text("city"),
   state: text("state"),
   phone: text("phone"),

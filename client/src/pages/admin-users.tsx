@@ -343,18 +343,18 @@ export default function AdminUsers() {
   const [showNigerianForm, setShowNigerianForm] = useState(false);
   const [editingNigerianId, setEditingNigerianId] = useState<number | null>(null);
   const [nigerianForm, setNigerianForm] = useState({
-    name: "", birthday: "", city: "", state: "", phone: "", email: "", position: "", salary: 0, startDate: "", status: "active", notes: "",
+    name: "", birthday: "", address: "", city: "", state: "", phone: "", email: "", position: "", salary: 0, startDate: "", status: "active", notes: "",
   });
 
   const resetNigerianForm = () => {
-    setNigerianForm({ name: "", birthday: "", city: "", state: "", phone: "", email: "", position: "", salary: 0, startDate: "", status: "active", notes: "" });
+    setNigerianForm({ name: "", birthday: "", address: "", city: "", state: "", phone: "", email: "", position: "", salary: 0, startDate: "", status: "active", notes: "" });
     setEditingNigerianId(null);
     setShowNigerianForm(false);
   };
 
   const openEditNigerian = (m: NigerianTeamMember) => {
     setNigerianForm({
-      name: m.name, birthday: m.birthday || "", city: m.city || "", state: m.state || "",
+      name: m.name, birthday: m.birthday || "", address: m.address || "", city: m.city || "", state: m.state || "",
       phone: m.phone || "", email: m.email || "", position: m.position || "",
       salary: m.salary, startDate: m.startDate || "", status: m.status, notes: m.notes || "",
     });
@@ -770,7 +770,7 @@ export default function AdminUsers() {
                             </div>
                             {m.position && <p className="text-sm text-muted-foreground" data-testid={`text-nigerian-position-${m.id}`}>{m.position}</p>}
                             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                              {m.city && <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{m.city}{m.state ? `, ${m.state}` : ""}</span>}
+                              {(m.address || m.city || m.state) && <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{[m.address, m.city, m.state].filter(Boolean).join(", ")}</span>}
                               {m.phone && <span className="flex items-center gap-1"><Phone className="w-3 h-3" />{m.phone}</span>}
                               {m.email && <span className="flex items-center gap-1"><Mail className="w-3 h-3" />{m.email}</span>}
                               {m.birthday && <span className="flex items-center gap-1"><CalendarIcon className="w-3 h-3" />Born: {m.birthday}</span>}
@@ -850,6 +850,10 @@ export default function AdminUsers() {
               <div className="space-y-1">
                 <Label>Email</Label>
                 <Input type="email" value={nigerianForm.email} onChange={e => setNigerianForm(p => ({ ...p, email: e.target.value }))} data-testid="input-nigerian-email" />
+              </div>
+              <div className="col-span-2 space-y-1">
+                <Label>Full Address</Label>
+                <Input value={nigerianForm.address} onChange={e => setNigerianForm(p => ({ ...p, address: e.target.value }))} placeholder="Street address" data-testid="input-nigerian-address" />
               </div>
               <div className="space-y-1">
                 <Label>State</Label>
