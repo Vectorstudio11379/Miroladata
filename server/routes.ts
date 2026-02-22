@@ -985,6 +985,19 @@ export async function registerRoutes(
     }
   });
 
+  app.delete("/api/admin/users/:userId", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const userId = Number(req.params.userId);
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(404).json({ message: "User not found" });
+      if (user.role === "admin") return res.status(400).json({ message: "Cannot delete an admin" });
+      await storage.deleteUser(userId);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.post("/api/admin/users/:userId/fire", requireAdmin, async (req: Request, res: Response) => {
     try {
       const userId = Number(req.params.userId);

@@ -250,6 +250,23 @@ export default function AdminUsers() {
     },
   });
 
+  const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
+
+  const deleteUserMutation = useMutation({
+    mutationFn: async (userId: number) => {
+      await apiRequest("DELETE", `/api/admin/users/${userId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/fired-users"] });
+      toast({ title: "Team member permanently deleted" });
+      setDeleteConfirmId(null);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
   const [permUserId, setPermUserId] = useState<number | null>(null);
   const [permMap, setPermMap] = useState<Record<string, string>>({});
 
@@ -597,12 +614,21 @@ export default function AdminUsers() {
                           </Button>
                           <Button
                             size="sm"
-                            className="bg-red-600 hover:bg-red-700 text-white font-bold"
+                            className="bg-red-600 text-white font-bold"
                             onClick={() => setFireConfirmId(u.id)}
                             data-testid={`button-fire-${u.id}`}
                           >
                             <Flame className="w-3.5 h-3.5 mr-1" />
                             YOU'RE FIRED
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="text-muted-foreground"
+                            onClick={() => setDeleteConfirmId(u.id)}
+                            data-testid={`button-delete-user-${u.id}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
                           </Button>
                         </>
                       )}
@@ -648,16 +674,27 @@ export default function AdminUsers() {
                             </p>
                           </div>
                         </div>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => reinstateMutation.mutate(u.id)}
-                          disabled={reinstateMutation.isPending}
-                          data-testid={`button-reinstate-us-${u.id}`}
-                        >
-                          <RotateCcw className="w-3.5 h-3.5 mr-1" />
-                          Reinstate to US Team
-                        </Button>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => reinstateMutation.mutate(u.id)}
+                            disabled={reinstateMutation.isPending}
+                            data-testid={`button-reinstate-us-${u.id}`}
+                          >
+                            <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                            Reinstate to US Team
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="text-muted-foreground"
+                            onClick={() => setDeleteConfirmId(u.id)}
+                            data-testid={`button-delete-fired-us-${u.id}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </div>
                       </CardContent>
                     </Card>
                   ))}
@@ -956,6 +993,44 @@ export default function AdminUsers() {
                 >
                   <Flame className="w-4 h-4 mr-2" />
                   {fireNigerianMutation.isPending ? "Processing..." : "YOU'RE FIRED"}
+                </Button>
+              </div>
+            ) : null;
+          })()}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!deleteConfirmId}
+        onOpenChange={(v) => { if (!v) setDeleteConfirmId(null); }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-red-500">
+              <Trash2 className="w-5 h-5" />
+              Permanently Delete Member
+            </DialogTitle>
+            <DialogDescription>
+              This will completely erase this team member and all their history. This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          {deleteConfirmId && (() => {
+            const user = users?.find(u => u.id === deleteConfirmId) || firedUsers?.find(u => u.id === deleteConfirmId);
+            return user ? (
+              <div className="space-y-4">
+                <div className="bg-red-500/5 border border-red-500/20 rounded-lg p-4 space-y-1">
+                  <p className="text-sm"><span className="font-medium">Name:</span> {user.name}</p>
+                  <p className="text-sm"><span className="font-medium">Username:</span> {user.username}</p>
+                </div>
+                <Button
+                  variant="destructive"
+                  className="w-full font-bold"
+                  onClick={() => deleteUserMutation.mutate(user.id)}
+                  disabled={deleteUserMutation.isPending}
+                  data-testid="button-confirm-delete-user"
+                >
+                  <Trash2 className="w-4 h-4 mr-2" />
+                  {deleteUserMutation.isPending ? "Deleting..." : "Permanently Delete"}
                 </Button>
               </div>
             ) : null;

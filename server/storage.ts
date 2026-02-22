@@ -45,6 +45,7 @@ export interface IStorage {
   updateUserRole(id: number, role: string): Promise<User | undefined>;
   fireUser(id: number, permissionsSnapshot: any): Promise<User | undefined>;
   reinstateUser(id: number): Promise<{ user: User; permissions: any } | undefined>;
+  deleteUser(id: number): Promise<void>;
 
   createAccountRequest(req: InsertAccountRequest): Promise<AccountRequest>;
   getAccountRequests(status?: string): Promise<AccountRequest[]>;
@@ -252,6 +253,11 @@ export class DatabaseStorage implements IStorage {
       firedPermissionsSnapshot: null,
     }).where(eq(users.id, id)).returning();
     return updated ? { user: updated, permissions: snapshot } : undefined;
+  }
+
+  async deleteUser(id: number): Promise<void> {
+    await db.delete(permissions).where(eq(permissions.userId, id));
+    await db.delete(users).where(eq(users.id, id));
   }
 
   async createAccountRequest(req: InsertAccountRequest): Promise<AccountRequest> {
