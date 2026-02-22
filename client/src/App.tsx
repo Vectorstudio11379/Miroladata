@@ -13,6 +13,7 @@ import NewSection from "@/pages/new-section";
 import SectionView from "@/pages/section-view";
 import TableView from "@/pages/table-view";
 import AdminUsers from "@/pages/admin-users";
+import CollectionView from "@/pages/collection-view";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function AuthenticatedLayout() {
@@ -52,6 +53,7 @@ function AuthenticatedLayout() {
               <Route path="/sections/new" component={NewSection} />
               <Route path="/sections/:id" component={SectionView} />
               <Route path="/sections/:sectionId/tables/:tableId" component={TableView} />
+              <Route path="/collections/:id" component={CollectionView} />
               <Route path="/admin/users" component={AdminUsers} />
               <Route component={NotFound} />
             </Switch>

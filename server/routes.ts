@@ -369,6 +369,26 @@ export async function registerRoutes(
         tags: req.body.tags || null,
         duplicateMode: req.body.duplicateMode || "STANDARD",
       });
+
+      if (section.sectionType === "DATA_SHEETS" && req.body.collectionIds && Array.isArray(req.body.collectionIds)) {
+        const failedCollections: number[] = [];
+        for (const colId of req.body.collectionIds) {
+          const col = await storage.getCollection(colId);
+          if (!col) {
+            failedCollections.push(colId);
+            continue;
+          }
+          try {
+            await storage.addSheetToCollection(colId, table.id);
+          } catch (e) {
+            failedCollections.push(colId);
+          }
+        }
+        if (failedCollections.length > 0) {
+          return res.json({ ...table, warning: `Table created but could not add to ${failedCollections.length} collection(s)` });
+        }
+      }
+
       res.json(table);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -703,6 +723,104 @@ export async function registerRoutes(
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
+  });
+
+  app.get("/api/collections", requireAuth, async (req: Request, res: Response) => {
+    const type = req.query.type as string | undefined;
+    if (type) {
+      const cols = await storage.getCollectionsByType(type);
+      return res.json(cols);
+    }
+    const cols = await storage.getCollections();
+    res.json(cols);
+  });
+
+  app.get("/api/collections/:id", requireAuth, async (req: Request, res: Response) => {
+    const collection = await storage.getCollection(Number(req.params.id));
+    if (!collection) return res.status(404).json({ message: "Collection not found" });
+    res.json(collection);
+  });
+
+  app.post("/api/collections", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { name, collectionType } = req.body;
+      if (!name || !collectionType) {
+        return res.status(400).json({ message: "Name and collection type are required" });
+      }
+      const collection = await storage.createCollection({
+        name,
+        collectionType,
+        createdById: req.session.userId,
+      });
+      res.json(collection);
+    } catch (err: any) {
+      if (err.message?.includes("unique") || err.code === "23505") {
+        return res.status(400).json({ message: "A collection with this name and type already exists" });
+      }
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/collections/:id", requireAdmin, async (req: Request, res: Response) => {
+    const updated = await storage.updateCollection(Number(req.params.id), req.body);
+    if (!updated) return res.status(404).json({ message: "Collection not found" });
+    res.json(updated);
+  });
+
+  app.delete("/api/collections/:id", requireAdmin, async (req: Request, res: Response) => {
+    await storage.deleteCollection(Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+  app.get("/api/collections/:id/sheets", requireAuth, async (req: Request, res: Response) => {
+    const collection = await storage.getCollection(Number(req.params.id));
+    if (!collection) return res.status(404).json({ message: "Collection not found" });
+    let sheets = await storage.getCollectionSheets(Number(req.params.id));
+
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") {
+      const accessible = [];
+      for (const t of sheets) {
+        if (await checkTableAccess(req.session.userId!, t.id, "VIEW")) {
+          accessible.push(t);
+        }
+      }
+      sheets = accessible;
+    }
+    res.json(sheets);
+  });
+
+  app.post("/api/collections/:id/sheets", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { tableId } = req.body;
+      if (!tableId) return res.status(400).json({ message: "tableId is required" });
+
+      const table = await storage.getTable(tableId);
+      if (!table) return res.status(404).json({ message: "Table not found" });
+
+      const section = await storage.getSection(table.sectionId);
+      if (!section || section.sectionType !== "DATA_SHEETS") {
+        return res.status(400).json({ message: "Only data sheets can be added to collections" });
+      }
+
+      const link = await storage.addSheetToCollection(Number(req.params.id), tableId, req.body.sortOrder);
+      res.json(link);
+    } catch (err: any) {
+      if (err.message?.includes("unique") || err.code === "23505") {
+        return res.status(400).json({ message: "Sheet is already in this collection" });
+      }
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/collections/:collectionId/sheets/:tableId", requireAdmin, async (req: Request, res: Response) => {
+    await storage.removeSheetFromCollection(Number(req.params.collectionId), Number(req.params.tableId));
+    res.json({ ok: true });
+  });
+
+  app.get("/api/tables/:tableId/collections", requireAuth, async (req: Request, res: Response) => {
+    const cols = await storage.getCollectionsForSheet(Number(req.params.tableId));
+    res.json(cols);
   });
 
   return httpServer;

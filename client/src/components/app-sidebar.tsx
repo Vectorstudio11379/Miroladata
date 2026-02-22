@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { useAuth } from "@/lib/auth";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLocation, Link } from "wouter";
 import {
   Sidebar,
@@ -10,18 +12,39 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubItem,
+  SidebarMenuSubButton,
   SidebarHeader,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { FileSpreadsheet, Settings, LogOut, LayoutDashboard, Wrench, Table2, UserPlus } from "lucide-react";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  FileSpreadsheet, Settings, LogOut, LayoutDashboard, Wrench,
+  Table2, FolderOpen, ChevronRight, Plus, FolderPlus
+} from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import type { Section } from "@shared/schema";
+import { useToast } from "@/hooks/use-toast";
+import type { Section, Collection } from "@shared/schema";
 
 export function AppSidebar() {
   const { user, logout } = useAuth();
   const [location] = useLocation();
+  const { toast } = useToast();
+
+  const [showNewCollection, setShowNewCollection] = useState(false);
+  const [newCollectionName, setNewCollectionName] = useState("");
+  const [newCollectionType, setNewCollectionType] = useState<string>("STATE_DATA_SHEETS");
 
   const { data: sections } = useQuery<Section[]>({
     queryKey: ["/api/sections"],
@@ -29,6 +52,44 @@ export function AppSidebar() {
 
   const { data: stats } = useQuery<{ pendingRequests?: number }>({
     queryKey: ["/api/stats"],
+  });
+
+  const { data: stateCollections } = useQuery<Collection[]>({
+    queryKey: ["/api/collections", { type: "STATE_DATA_SHEETS" }],
+    queryFn: async () => {
+      const res = await fetch("/api/collections?type=STATE_DATA_SHEETS");
+      if (!res.ok) throw new Error("Failed to fetch collections");
+      return res.json();
+    },
+  });
+
+  const { data: businessCollections } = useQuery<Collection[]>({
+    queryKey: ["/api/collections", { type: "BUSINESS_DATA_SHEETS" }],
+    queryFn: async () => {
+      const res = await fetch("/api/collections?type=BUSINESS_DATA_SHEETS");
+      if (!res.ok) throw new Error("Failed to fetch collections");
+      return res.json();
+    },
+  });
+
+  const createCollectionMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/collections", {
+        name: newCollectionName,
+        collectionType: newCollectionType,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/collections"] });
+      setNewCollectionName("");
+      setNewCollectionType("STATE_DATA_SHEETS");
+      setShowNewCollection(false);
+      toast({ title: "Collection created" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
   });
 
   const dataSections = sections?.filter(s => s.sectionType === "DATA_SHEETS") || [];
@@ -71,6 +132,77 @@ export function AppSidebar() {
           </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
+              <Collapsible defaultOpen className="group/state">
+                <SidebarMenuItem>
+                  <CollapsibleTrigger asChild>
+                    <SidebarMenuButton data-testid="button-toggle-state-collections">
+                      <FolderOpen className="w-4 h-4" />
+                      <span>State Data Sheets</span>
+                      <ChevronRight className="ml-auto w-4 h-4 transition-transform group-data-[state=open]/state:rotate-90" />
+                    </SidebarMenuButton>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <SidebarMenuSub>
+                      {(stateCollections || []).map((col) => (
+                        <SidebarMenuSubItem key={col.id}>
+                          <SidebarMenuSubButton asChild data-active={location === `/collections/${col.id}`}>
+                            <Link href={`/collections/${col.id}`}>
+                              <FolderOpen className="w-3.5 h-3.5" />
+                              <span className="truncate">{col.name}</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                      ))}
+                      {(stateCollections || []).length === 0 && (
+                        <p className="text-xs text-muted-foreground px-3 py-1.5">No collections</p>
+                      )}
+                    </SidebarMenuSub>
+                  </CollapsibleContent>
+                </SidebarMenuItem>
+              </Collapsible>
+
+              <Collapsible defaultOpen className="group/business">
+                <SidebarMenuItem>
+                  <CollapsibleTrigger asChild>
+                    <SidebarMenuButton data-testid="button-toggle-business-collections">
+                      <FolderOpen className="w-4 h-4" />
+                      <span>Business Data Sheets</span>
+                      <ChevronRight className="ml-auto w-4 h-4 transition-transform group-data-[state=open]/business:rotate-90" />
+                    </SidebarMenuButton>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <SidebarMenuSub>
+                      {(businessCollections || []).map((col) => (
+                        <SidebarMenuSubItem key={col.id}>
+                          <SidebarMenuSubButton asChild data-active={location === `/collections/${col.id}`}>
+                            <Link href={`/collections/${col.id}`}>
+                              <FolderOpen className="w-3.5 h-3.5" />
+                              <span className="truncate">{col.name}</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                      ))}
+                      {(businessCollections || []).length === 0 && (
+                        <p className="text-xs text-muted-foreground px-3 py-1.5">No collections</p>
+                      )}
+                    </SidebarMenuSub>
+                  </CollapsibleContent>
+                </SidebarMenuItem>
+              </Collapsible>
+
+              {user?.role === "admin" && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    onClick={() => setShowNewCollection(true)}
+                    data-testid="button-new-collection"
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <FolderPlus className="w-4 h-4" />
+                    <span>New Collection</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
+
               {dataSections.map((section) => (
                 <SidebarMenuItem key={section.id}>
                   <SidebarMenuButton asChild data-active={location === `/sections/${section.id}`}>
@@ -81,9 +213,6 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               ))}
-              {dataSections.length === 0 && (
-                <p className="text-xs text-muted-foreground px-3 py-2">No data sheets</p>
-              )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
@@ -159,6 +288,51 @@ export function AppSidebar() {
           </Button>
         </div>
       </SidebarFooter>
+
+      <Dialog open={showNewCollection} onOpenChange={setShowNewCollection}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create New Collection</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createCollectionMutation.mutate();
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-2">
+              <Label>Collection Name</Label>
+              <Input
+                data-testid="input-collection-name"
+                value={newCollectionName}
+                onChange={(e) => setNewCollectionName(e.target.value)}
+                placeholder="e.g., New Jersey"
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Type</Label>
+              <Select value={newCollectionType} onValueChange={setNewCollectionType}>
+                <SelectTrigger data-testid="select-collection-type">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="STATE_DATA_SHEETS">State Data Sheets</SelectItem>
+                  <SelectItem value="BUSINESS_DATA_SHEETS">Business Data Sheets</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <Button
+              type="submit"
+              disabled={createCollectionMutation.isPending || !newCollectionName.trim()}
+              data-testid="button-create-collection"
+            >
+              {createCollectionMutation.isPending ? "Creating..." : "Create Collection"}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
     </Sidebar>
   );
 }

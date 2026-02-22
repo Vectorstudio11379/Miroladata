@@ -43,6 +43,14 @@ Black and red with white accents. Dark sidebar, red primary color (hsl 0 78% 50%
 ## Default Table Columns
 business_name, phone, town, state, zip_code, email, dm_name, website, instagram, facebook, linkedin, curator_name
 
+## Collections System
+- Collections organize data sheets into groups (many-to-many: a sheet can belong to multiple collections)
+- Two collection types: STATE_DATA_SHEETS and BUSINESS_DATA_SHEETS
+- Schema: `collections` table + `collection_sheets` join table with unique constraints
+- Sidebar shows collections as expandable submenus under "Data Sheets"
+- Admin can create/delete collections and add/remove sheets from collections
+- When creating a new table, admin can optionally assign it to collections
+
 ## Sections
 - DATA_SHEETS: Lead data sheets with metadata (sheetCategory, state, businessType)
 - CLEANING_OPS: Operations management with default tables (Cleaners, Complaints, Accounts/Buildings)

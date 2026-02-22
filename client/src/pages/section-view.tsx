@@ -16,7 +16,8 @@ import {
   Plus, Table2, ArrowLeft, Settings, Shield,
   Search, FileSpreadsheet, Wrench, Filter
 } from "lucide-react";
-import type { Section, Table as TableType, ScreeningRule } from "@shared/schema";
+import { Checkbox } from "@/components/ui/checkbox";
+import type { Section, Table as TableType, ScreeningRule, Collection } from "@shared/schema";
 
 export default function SectionView() {
   const [, params] = useRoute("/sections/:id");
@@ -30,6 +31,7 @@ export default function SectionView() {
   const [newTableState, setNewTableState] = useState("");
   const [newTableBusinessType, setNewTableBusinessType] = useState("");
   const [newTableDuplicateMode, setNewTableDuplicateMode] = useState("STANDARD");
+  const [selectedCollectionIds, setSelectedCollectionIds] = useState<number[]>([]);
   const [showNewTable, setShowNewTable] = useState(false);
   const [searchFilter, setSearchFilter] = useState("");
 
@@ -43,6 +45,10 @@ export default function SectionView() {
     enabled: !!sectionId,
   });
 
+  const { data: allCollections } = useQuery<Collection[]>({
+    queryKey: ["/api/collections"],
+  });
+
   const createTableMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", `/api/sections/${sectionId}/tables`, {
@@ -51,17 +57,20 @@ export default function SectionView() {
         state: newTableState || null,
         businessType: newTableBusinessType || null,
         duplicateMode: newTableDuplicateMode,
+        collectionIds: selectedCollectionIds.length > 0 ? selectedCollectionIds : undefined,
       });
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sections", sectionId, "tables"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/collections"] });
       setNewTableName("");
       setNewTableCategory("");
       setNewTableState("");
       setNewTableBusinessType("");
       setNewTableDuplicateMode("STANDARD");
+      setSelectedCollectionIds([]);
       setShowNewTable(false);
       toast({ title: "Table created" });
     },
@@ -217,6 +226,35 @@ export default function SectionView() {
                     </SelectContent>
                   </Select>
                 </div>
+                {isDataSheets && allCollections && allCollections.length > 0 && (
+                  <div className="space-y-2">
+                    <Label>Add to Collections (optional)</Label>
+                    <div className="space-y-2 max-h-32 overflow-y-auto border rounded-md p-2">
+                      {allCollections.map((col) => (
+                        <div key={col.id} className="flex items-center gap-2">
+                          <Checkbox
+                            id={`col-${col.id}`}
+                            checked={selectedCollectionIds.includes(col.id)}
+                            onCheckedChange={(checked) => {
+                              if (checked) {
+                                setSelectedCollectionIds([...selectedCollectionIds, col.id]);
+                              } else {
+                                setSelectedCollectionIds(selectedCollectionIds.filter(id => id !== col.id));
+                              }
+                            }}
+                            data-testid={`checkbox-collection-${col.id}`}
+                          />
+                          <label htmlFor={`col-${col.id}`} className="text-sm cursor-pointer">
+                            {col.name}
+                            <span className="text-xs text-muted-foreground ml-1">
+                              ({col.collectionType === "STATE_DATA_SHEETS" ? "State" : "Business"})
+                            </span>
+                          </label>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <Button
                   type="submit"
                   disabled={createTableMutation.isPending || !newTableName.trim()}

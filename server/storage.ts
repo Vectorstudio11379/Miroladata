@@ -2,6 +2,7 @@ import { db } from "./db";
 import { eq, and, sql, desc, count, or } from "drizzle-orm";
 import {
   users, sections, tables, rows, screeningRules, columnMappings, permissions, accountRequests,
+  collections, collectionSheets,
   type User, type InsertUser,
   type Section, type InsertSection,
   type Table, type InsertTable,
@@ -10,6 +11,8 @@ import {
   type ColumnMapping, type InsertColumnMapping,
   type Permission, type InsertPermission,
   type AccountRequest, type InsertAccountRequest,
+  type Collection, type InsertCollection,
+  type CollectionSheet, type InsertCollectionSheet,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -61,6 +64,18 @@ export interface IStorage {
   getPermission(userId: number, sectionId?: number, tableId?: number): Promise<Permission | undefined>;
   setPermission(perm: InsertPermission): Promise<Permission>;
   deletePermissionsByUser(userId: number): Promise<void>;
+
+  getCollections(): Promise<Collection[]>;
+  getCollectionsByType(collectionType: string): Promise<Collection[]>;
+  getCollection(id: number): Promise<Collection | undefined>;
+  createCollection(collection: InsertCollection): Promise<Collection>;
+  updateCollection(id: number, data: Partial<InsertCollection>): Promise<Collection | undefined>;
+  deleteCollection(id: number): Promise<void>;
+
+  getCollectionSheets(collectionId: number): Promise<Table[]>;
+  addSheetToCollection(collectionId: number, tableId: number, sortOrder?: number): Promise<CollectionSheet>;
+  removeSheetFromCollection(collectionId: number, tableId: number): Promise<void>;
+  getCollectionsForSheet(tableId: number): Promise<Collection[]>;
 
   getStats(userId?: number, isAdmin?: boolean): Promise<{
     totalSections: number;
@@ -300,6 +315,58 @@ export class DatabaseStorage implements IStorage {
 
   async deletePermissionsByUser(userId: number): Promise<void> {
     await db.delete(permissions).where(eq(permissions.userId, userId));
+  }
+
+  async getCollections(): Promise<Collection[]> {
+    return db.select().from(collections).orderBy(collections.createdAt);
+  }
+
+  async getCollectionsByType(collectionType: string): Promise<Collection[]> {
+    return db.select().from(collections).where(eq(collections.collectionType, collectionType as any)).orderBy(collections.name);
+  }
+
+  async getCollection(id: number): Promise<Collection | undefined> {
+    const [collection] = await db.select().from(collections).where(eq(collections.id, id));
+    return collection;
+  }
+
+  async createCollection(collection: InsertCollection): Promise<Collection> {
+    const [created] = await db.insert(collections).values(collection).returning();
+    return created;
+  }
+
+  async updateCollection(id: number, data: Partial<InsertCollection>): Promise<Collection | undefined> {
+    const [updated] = await db.update(collections).set(data).where(eq(collections.id, id)).returning();
+    return updated;
+  }
+
+  async deleteCollection(id: number): Promise<void> {
+    await db.delete(collections).where(eq(collections.id, id));
+  }
+
+  async getCollectionSheets(collectionId: number): Promise<Table[]> {
+    const links = await db.select().from(collectionSheets).where(eq(collectionSheets.collectionId, collectionId)).orderBy(collectionSheets.sortOrder);
+    if (links.length === 0) return [];
+    const tableIds = links.map(l => l.tableId);
+    const result = await db.select().from(tables).where(sql`${tables.id} IN (${sql.join(tableIds.map(id => sql`${id}`), sql`, `)})`);
+    const orderMap = new Map(links.map(l => [l.tableId, l.sortOrder ?? 0]));
+    return result.sort((a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0));
+  }
+
+  async addSheetToCollection(collectionId: number, tableId: number, sortOrder?: number): Promise<CollectionSheet> {
+    const [created] = await db.insert(collectionSheets).values({ collectionId, tableId, sortOrder: sortOrder ?? 0 }).returning();
+    return created;
+  }
+
+  async removeSheetFromCollection(collectionId: number, tableId: number): Promise<void> {
+    await db.delete(collectionSheets).where(and(eq(collectionSheets.collectionId, collectionId), eq(collectionSheets.tableId, tableId)));
+  }
+
+  async getCollectionsForSheet(tableId: number): Promise<Collection[]> {
+    const links = await db.select().from(collectionSheets).where(eq(collectionSheets.tableId, tableId));
+    if (links.length === 0) return [];
+    const collectionIds = links.map(l => l.collectionId);
+    return db.select().from(collections).where(sql`${collections.id} IN (${sql.join(collectionIds.map(id => sql`${id}`), sql`, `)})`);
   }
 
   async getStats(userId?: number, isAdmin?: boolean): Promise<{
