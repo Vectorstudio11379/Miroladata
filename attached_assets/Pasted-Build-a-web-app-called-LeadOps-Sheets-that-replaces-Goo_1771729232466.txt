@@ -1,0 +1,323 @@
+Build a web app called LeadOps Sheets that replaces Google Sheets for my lead lists AND automatically screens CSV uploads to separate Clean rows from Flagged rows (including multi-location-aware duplicate flagging).
+
+1) Primary Business Goal
+
+We currently use Google Sheets and manually check scraped lead data row-by-row. This is slow and expensive.
+
+This app must:
+
+Store our lead lists inside the app like spreadsheets (Google Sheets replacement)
+
+Allow editing the “sheets” inside the app (inline cell editing)
+
+Automatically screen CSV uploads based on rules we define
+
+Instantly categorize rows into:
+
+Clean (usable)
+
+Flagged (needs review)
+
+Eliminate the need for team leads who manually review data
+
+A single data curator should be able to upload a CSV and immediately get categorized results.
+
+2) Roles
+
+Admin: creates projects/tables, defines screening rules, manages users.
+
+Data Curator: uploads CSVs and edits leads inside the spreadsheet tables.
+
+No team lead role.
+
+3) Spreadsheet Replacement (Core)
+Projects + Tables
+
+A Project represents a campaign (example: “NJ Daycares”).
+
+Each project contains one or more Tables (like tabs in Google Sheets).
+
+Spreadsheet Table Requirements
+
+Each table must have:
+
+Grid UI with inline cell editing (spreadsheet-like)
+
+Add/delete rows
+
+Add/rename/reorder columns (Admin controls structure; curators can edit cell values)
+
+Sort, filter, search
+
+Pagination/server-side filtering for large datasets (10k–100k rows)
+
+Autosave edits to database
+
+4) Default Lead Table Columns (Template)
+
+Create a default table template with these columns in this exact order:
+
+business_name
+
+phone
+
+town
+
+state (this column must exist directly after town)
+
+zip_code
+
+email
+
+dm_name
+
+website
+
+instagram
+
+facebook
+
+linkedin
+
+tracking (optional)
+
+last_audit_date (optional)
+
+curator_name (auto-filled from logged-in user)
+
+Also store system fields per row:
+
+created_at
+
+updated_at
+
+import_batch_id
+
+status (clean or flagged)
+
+5) CSV Upload + Column Mapping
+
+Curator uploads a CSV into a selected Project + Table.
+
+On first upload for a table, show a column mapping UI to map CSV headers → the table columns.
+
+Save this mapping so future uploads auto-map.
+
+Parse CSV server-side and import rows.
+
+Immediately run screening rules and set row status.
+
+Important: Rows should not be deleted automatically. They are categorized as clean or flagged and stored.
+
+6) Screening Rules Engine (Admin-defined Rulesets)
+
+Each Project has an active Ruleset that screens imported rows (and can be re-run after edits).
+
+Each rule must include:
+
+field_name (e.g., state, town, zip_code, phone, email, website, business_name)
+
+rule_type (equals, in_list, not_empty, regex_match, min_digits, contains, etc.)
+
+rule_value(s)
+
+action: FLAG (only flagging; no auto removal in MVP)
+
+message (human readable reason stored on the row)
+
+Rule behavior:
+
+If a row violates ANY rule → mark status = flagged
+
+If it violates none → status = clean
+
+Store all triggered rule messages per row (so users can see exactly why it was flagged)
+
+7) Required Screening Rules (MVP)
+7.1 Location rules
+
+Admin must be able to define:
+
+state must equal a chosen state (e.g., "NJ") OR state must be in allowed list
+If not → FLAG
+
+Optional additional location rule:
+
+town must be in allowed list
+If not → FLAG
+
+7.2 ZIP rule
+
+zip_code must be exactly 5 digits (regex ^\d{5}$)
+If not → FLAG
+
+7.3 Phone rule
+
+phone must contain at least 10 digits (normalize to digits only first)
+If not → FLAG
+
+7.4 Email rule
+
+If email is present, it must match a basic email regex
+If invalid → FLAG
+(Allow blank email without flag if admin chooses; make this configurable.)
+
+8) Duplicate Detection (Multi-Location Aware) — MUST HAVE
+
+The app must flag duplicate data if a data point is replicated more than once, but must not incorrectly flag legitimate multi-location businesses.
+
+We have these fields available for duplicate checks:
+business_name, phone, town, state, zip_code, website
+
+Implement normalization before comparisons:
+
+business_name/town/state: trim spaces, lowercase
+
+phone: digits only
+
+website: normalize to domain (remove protocol, www, trailing slashes)
+
+zip_code: trim
+
+Duplicate Types
+
+When a duplicate is detected, mark the row as flagged and store:
+
+duplicate_type: TRUE_DUPLICATE or POSSIBLE_DUPLICATE
+
+matched_row_id: the row it matched
+
+message like: “Duplicate detected: matches row #123 by phone + zip”
+
+Level 1 — TRUE_DUPLICATE (always flag)
+
+Flag as TRUE_DUPLICATE if it matches an existing row in the same Project/Table by a “same location” fingerprint:
+
+TRUE_DUPLICATE if:
+
+phone matches
+AND
+
+(zip_code matches OR (town AND state match))
+
+This treats same phone + same location as a true duplicate.
+
+Also flag TRUE_DUPLICATE if ALL of these match exactly (after normalization):
+
+business_name
+
+phone
+
+town
+
+state
+
+zip_code
+(website can be included as an additional match if present)
+
+Level 2 — POSSIBLE_DUPLICATE (flag, but less strict)
+
+Flag as POSSIBLE_DUPLICATE if:
+
+website domain matches an existing row
+AND
+
+(zip_code matches OR (town AND state match))
+
+Multi-location protection (do NOT flag)
+
+Do NOT flag duplicates if:
+
+business_name is the same
+BUT phone is different AND (zip_code is different OR town is different)
+This indicates likely different locations/branches.
+
+Admin setting (simple)
+
+Allow Admin to choose duplicate mode per Project:
+
+STRICT: only TRUE_DUPLICATE
+
+STANDARD (default): TRUE_DUPLICATE + POSSIBLE_DUPLICATE
+
+9) Clean vs Flagged Separation (No Team Lead Workflow)
+
+Each table must have two built-in filtered views/tabs:
+
+Clean (status=clean)
+
+Flagged (status=flagged)
+
+Flagged rows must display:
+
+All flag reasons (including duplicate reasons)
+
+Which rules triggered
+
+Curators should be able to:
+
+Edit fields inline
+
+Re-run validation automatically on save (or with a “Re-check row” button)
+
+If the row no longer violates rules, it automatically moves from Flagged → Clean
+
+10) Import Results Screen (After Upload)
+
+After each upload, show:
+
+Total rows uploaded
+
+Clean count
+
+Flagged count
+
+Duplicate flagged count
+
+List of rule categories triggered most often (optional)
+
+11) Export
+
+From any table:
+
+Export Clean only to CSV (primary deliverable)
+
+Export Flagged only to CSV (optional)
+
+Export respects the table column order listed above.
+
+12) Tech Stack (Replit Friendly)
+
+Next.js (TypeScript) fullstack (App Router)
+
+Prisma ORM
+
+PostgreSQL database
+
+Auth: email/password with roles
+
+Server-side CSV parsing
+
+Spreadsheet/grid UI component that supports inline editing + pagination/server-side filtering (e.g., AG Grid Community or equivalent)
+
+Performance:
+
+Must support tables with 10,000–100,000 rows using pagination.
+
+13) MVP Acceptance Test
+
+Admin creates project “NJ Daycares” and a table “Daycare Leads”.
+
+Admin sets rules: state must equal NJ, phone must have 10 digits, zip must be 5 digits, duplicates flagged (STANDARD mode).
+
+Curator uploads a messy CSV containing wrong states, missing phones, bad zips, and repeated rows.
+
+App imports rows and immediately categorizes them into Clean vs Flagged.
+
+Flagged rows show clear reasons and matched_row_id for duplicates.
+
+Curator edits flagged rows; rows auto-move to Clean when fixed.
+
+Export Clean-only produces a clean deliverable CSV.
+
+Build the complete working app including Prisma schema, migrations, all pages, rules engine, import + mapping, duplicate detection, and spreadsheet UI.
