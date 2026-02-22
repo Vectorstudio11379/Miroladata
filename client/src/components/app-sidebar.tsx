@@ -13,7 +13,8 @@ import {
   SidebarHeader,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { FolderOpen, Settings, LogOut, FileSpreadsheet, Plus, LayoutDashboard } from "lucide-react";
+import { FolderOpen, Settings, LogOut, Plus, LayoutDashboard } from "lucide-react";
+import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { Project } from "@shared/schema";
@@ -31,9 +32,7 @@ export function AppSidebar() {
       <SidebarHeader className="p-4">
         <Link href="/">
           <div className="flex items-center gap-2.5 cursor-pointer">
-            <div className="w-8 h-8 rounded-md bg-primary flex items-center justify-center">
-              <FileSpreadsheet className="w-4.5 h-4.5 text-primary-foreground" />
-            </div>
+            <img src={logoImage} alt="Mirola Enterprises" className="w-8 h-8 rounded-md object-cover" />
             <div>
               <h2 className="text-sm font-semibold leading-none">MIRODATA</h2>
               <p className="text-xs text-muted-foreground mt-0.5">Mirola Enterprises</p>

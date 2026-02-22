@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { FileSpreadsheet, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 
 export default function LoginPage() {
   const [isLogin, setIsLogin] = useState(true);
@@ -43,13 +44,8 @@ export default function LoginPage() {
     <div className="min-h-screen bg-background flex">
       <div className="hidden lg:flex flex-1 bg-black items-center justify-center p-12">
         <div className="max-w-lg">
-          <div className="flex items-center gap-3 mb-8">
-            <div className="w-12 h-12 rounded-md bg-red-600 flex items-center justify-center">
-              <FileSpreadsheet className="w-7 h-7 text-white" />
-            </div>
-            <h1 className="text-3xl font-bold tracking-tight text-white">MIRODATA</h1>
-          </div>
-          <p className="text-sm uppercase tracking-widest text-gray-500 mb-4">Mirola Enterprises</p>
+          <img src={logoImage} alt="Mirola Enterprises" className="w-48 mb-8" />
+          <h1 className="text-3xl font-bold tracking-tight text-white mb-2">MIRODATA</h1>
           <p className="text-lg text-gray-400 leading-relaxed mb-6">
             Your internal lead management platform. Upload, screen, and manage lead lists with automatic data quality checks.
           </p>
@@ -73,9 +69,7 @@ export default function LoginPage() {
         <Card className="w-full max-w-md">
           <CardHeader className="text-center">
             <div className="flex items-center justify-center gap-2 mb-2 lg:hidden">
-              <div className="w-9 h-9 rounded-md bg-primary flex items-center justify-center">
-                <FileSpreadsheet className="w-5 h-5 text-primary-foreground" />
-              </div>
+              <img src={logoImage} alt="Mirola Enterprises" className="w-10 h-10 rounded-md object-cover" />
               <span className="text-xl font-bold">MIRODATA</span>
             </div>
             <CardTitle className="text-2xl">{isLogin ? "Welcome back" : "Create your account"}</CardTitle>
