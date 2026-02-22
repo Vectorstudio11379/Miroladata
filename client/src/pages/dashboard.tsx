@@ -116,7 +116,7 @@ export default function Dashboard() {
               <p className="text-sm text-muted-foreground mb-4">
                 {user?.role === "admin"
                   ? "Create your first project to get started."
-                  : "Ask an admin to create a project for you."}
+                  : "Contact your admin to create a project for your team."}
               </p>
               {user?.role === "admin" && (
                 <Link href="/projects/new">

@@ -49,8 +49,9 @@ export default function LoginPage() {
             </div>
             <h1 className="text-3xl font-bold tracking-tight text-white">MIRODATA</h1>
           </div>
+          <p className="text-sm uppercase tracking-widest text-gray-500 mb-4">Mirola Enterprises</p>
           <p className="text-lg text-gray-400 leading-relaxed mb-6">
-            Replace Google Sheets for your lead lists. Upload CSVs, automatically screen data, detect duplicates, and export clean deliverables.
+            Your internal lead management platform. Upload, screen, and manage lead lists with automatic data quality checks.
           </p>
           <div className="space-y-4">
             {[
@@ -77,9 +78,9 @@ export default function LoginPage() {
               </div>
               <span className="text-xl font-bold">MIRODATA</span>
             </div>
-            <CardTitle className="text-2xl">{isLogin ? "Welcome back" : "Create account"}</CardTitle>
+            <CardTitle className="text-2xl">{isLogin ? "Welcome back" : "Create your account"}</CardTitle>
             <CardDescription>
-              {isLogin ? "Sign in to your account to continue" : "Get started with MIRODATA"}
+              {isLogin ? "Sign in to your Mirola Enterprises account" : "Set up your team account to get started"}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -105,7 +106,7 @@ export default function LoginPage() {
                   data-testid="input-email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
+                  placeholder="you@mirola.com"
                   required
                 />
               </div>

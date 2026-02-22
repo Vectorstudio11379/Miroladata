@@ -36,7 +36,7 @@ export function AppSidebar() {
             </div>
             <div>
               <h2 className="text-sm font-semibold leading-none">MIRODATA</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">Lead Management</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Mirola Enterprises</p>
             </div>
           </div>
         </Link>
