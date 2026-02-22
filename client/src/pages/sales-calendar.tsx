@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -218,6 +219,10 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
   const { toast } = useToast();
   const isEdit = !!booking;
 
+  const { data: members } = useQuery<Array<{ id: number; name: string; active: boolean }>>({
+    queryKey: ["/api/sales/appointment/members"],
+  });
+
   const [form, setForm] = useState({
     appSetterName: booking?.appSetterName || userName || "",
     facilityName: booking?.facilityName || "",
@@ -267,7 +272,16 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <Label>App Setter *</Label>
-              <Input value={form.appSetterName} onChange={e => update("appSetterName", e.target.value)} required data-testid="input-app-setter" />
+              <Select value={form.appSetterName} onValueChange={v => update("appSetterName", v)}>
+                <SelectTrigger data-testid="input-app-setter">
+                  <SelectValue placeholder="Select app setter" />
+                </SelectTrigger>
+                <SelectContent>
+                  {members?.filter(m => m.active).map(m => (
+                    <SelectItem key={m.id} value={m.name} data-testid={`option-setter-${m.id}`}>{m.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div>
               <Label>Facility Name *</Label>
