@@ -751,7 +751,22 @@ export function normalizeStateName(input: string): string {
 export function lookupTownStates(town: string): string[] {
   const index = getTownIndex();
   const key = town.trim().toLowerCase();
-  return index.get(key) || [];
+  const direct = index.get(key);
+  if (direct && direct.length > 0) return direct;
+
+  const suffixes = [" township", " twp", " borough", " boro", " village", " city", " town", " county"];
+  for (const suffix of suffixes) {
+    if (key.endsWith(suffix)) {
+      const stripped = key.slice(0, -suffix.length).trim();
+      const result = index.get(stripped);
+      if (result && result.length > 0) return result;
+    }
+  }
+
+  const withTownship = index.get(key + " township");
+  if (withTownship && withTownship.length > 0) return withTownship;
+
+  return [];
 }
 
 export function isTownInState(town: string, stateAbbr: string): boolean {
