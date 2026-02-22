@@ -65,121 +65,45 @@ export function checkWrongState(
   const rowZip = flexField(data, "zip_code", "zip", "zipcode", "postal_code");
   const targetAbbr = resolveStateAbbreviation(targetState.trim());
 
-  if (!rowState && !rowTown && !rowPhone) {
-    if (rowZip && targetAbbr) {
-      const zipStates = getStateFromZipCode(rowZip);
-      if (zipStates.length > 0 && !zipStates.includes(targetAbbr)) {
-        return {
-          type: "wrong_state",
-          message: `Zip code "${rowZip}" belongs to a different state (expected: ${targetState})`,
-          metadata: { expected: targetState, actual: zipStates.join(", ") },
-        };
-      }
-    }
-    return null;
-  }
+  if (rowState && statesMatch(rowState, targetState)) return null;
 
-  if (rowState && statesMatch(rowState, targetState)) {
-    return null;
-  }
+  const townStates = rowTown ? lookupTownStates(rowTown) : [];
+  const townFound = townStates.length > 0;
+  const townMatchesTarget = townFound && townStates.includes(targetAbbr || "");
 
-  if (rowTown && targetAbbr) {
-    if (isTownInState(rowTown, targetAbbr)) {
-      return null;
-    }
-  }
+  if (townMatchesTarget) return null;
 
-  if (rowTown && !targetAbbr) {
-    const townStates = lookupTownStates(rowTown);
-    if (townStates.length > 0) {
-      for (const ts of townStates) {
-        const fullName = STATE_ABBREVIATIONS[ts];
-        if (fullName && fullName.toLowerCase() === targetState.toLowerCase()) {
-          return null;
-        }
-      }
-    }
-  }
+  const phoneStates = rowPhone ? getStateFromAreaCode(rowPhone) : [];
+  const phoneMatchesTarget = phoneStates.length > 0 && phoneStates.includes(targetAbbr || "");
 
-  if (rowPhone && targetAbbr) {
-    const phoneStates = getStateFromAreaCode(rowPhone);
-    if (phoneStates.includes(targetAbbr)) {
-      return null;
-    }
-  }
+  if (phoneMatchesTarget) return null;
 
-  if (rowTown && rowPhone && targetAbbr) {
-    const townStates = lookupTownStates(rowTown);
-    const phoneStates = getStateFromAreaCode(rowPhone);
-    if (townStates.length === 0 && phoneStates.includes(targetAbbr)) {
-      return null;
-    }
-    if (townStates.length > 0 && townStates.includes(targetAbbr)) {
-      return null;
-    }
-  }
+  const zipStates = rowZip && targetAbbr ? getStateFromZipCode(rowZip) : [];
+  const zipMatchesTarget = zipStates.length > 0 && zipStates.includes(targetAbbr);
 
-  if (rowZip && targetAbbr) {
-    const zipStates = getStateFromZipCode(rowZip);
-    if (zipStates.includes(targetAbbr)) {
-      return null;
-    }
-  }
+  if (zipMatchesTarget) return null;
 
-  if (!rowState && !rowTown) {
-    if (rowPhone) {
-      const phoneStates = getStateFromAreaCode(rowPhone);
-      if (phoneStates.includes(targetAbbr || "")) {
-        return null;
-      }
-      return {
-        type: "wrong_state",
-        message: `Phone area code suggests a different state (expected: ${targetState})`,
-        metadata: { expected: targetState, actual: phoneStates.join(", ") },
-      };
-    }
-    return null;
-  }
-
-  if (!rowState && rowTown) {
-    const townStates = lookupTownStates(rowTown);
-    if (townStates.length === 0) {
-      if (rowPhone) {
-        const phoneStates = getStateFromAreaCode(rowPhone);
-        if (phoneStates.includes(targetAbbr || "")) {
-          return null;
-        }
-        if (phoneStates.length > 0) {
-          return {
-            type: "wrong_state",
-            message: `Phone area code suggests "${phoneStates.map(a => STATE_ABBREVIATIONS[a] || a).join(", ")}" not ${targetState} (town: ${rowTown})`,
-            metadata: { expected: targetState, actual: phoneStates.join(", "), town: rowTown },
-          };
-        }
-      }
-      if (rowZip && targetAbbr) {
-        const zipStates = getStateFromZipCode(rowZip);
-        if (zipStates.includes(targetAbbr)) {
-          return null;
-        }
-      }
-      return null;
-    }
-    if (!townStates.includes(targetAbbr || "")) {
-      return {
-        type: "wrong_state",
-        message: `Town "${rowTown}" is not in ${targetState}`,
-        metadata: { expected: targetState, actual: "", town: rowTown, townBelongsTo: townStates.map(a => STATE_ABBREVIATIONS[a]).join(", ") },
-      };
-    }
-    return null;
-  }
-
-  if (rowState) {
+  if (rowState && !statesMatch(rowState, targetState)) {
     return {
       type: "wrong_state",
       message: `Wrong state: "${rowState}" (expected: ${targetState})`,
       metadata: { expected: targetState, actual: rowState },
+    };
+  }
+
+  if (townFound && !townMatchesTarget) {
+    return {
+      type: "wrong_state",
+      message: `Town "${rowTown}" is in ${townStates.map(a => STATE_ABBREVIATIONS[a] || a).join(", ")}, not ${targetState}`,
+      metadata: { expected: targetState, actual: townStates.join(", "), town: rowTown, townBelongsTo: townStates.map(a => STATE_ABBREVIATIONS[a] || a).join(", ") },
+    };
+  }
+
+  if (zipStates.length > 0 && !zipMatchesTarget) {
+    return {
+      type: "wrong_state",
+      message: `Zip code "${rowZip}" belongs to ${zipStates.map(a => STATE_ABBREVIATIONS[a] || a).join(", ")}, not ${targetState}`,
+      metadata: { expected: targetState, actual: zipStates.join(", ") },
     };
   }
 

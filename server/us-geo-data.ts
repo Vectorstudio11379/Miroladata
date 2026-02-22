@@ -150,6 +150,27 @@ export const TOWNS_BY_STATE: Record<string, string[]> = {
     "upper deerfield", "upper freehold", "upper township",
     "vernon", "vernon township", "vineland",
     "winslow", "winslow township", "woolwich", "woolwich township",
+    "alpha", "annandale", "atco", "augusta", "basking ridge", "batsto", "bayville",
+    "belford", "belle mead", "blairstown", "branchburg", "chesterfield", "clarksboro",
+    "clinton township", "cologne", "columbus", "cookstown", "cream ridge", "dayton",
+    "eastampton", "eastampton township", "elizabethport", "erial", "fieldsboro", "flanders",
+    "fords", "fort dix", "franklinville", "freehold township", "gillette", "gladstone",
+    "glendora", "glenwood", "greendell", "hainesport", "hamilton square", "harrisonville",
+    "haskell", "highland lakes", "hopelawn", "jobstown", "keasbey", "kendall park",
+    "kenvil", "kingston", "lake hiawatha", "lake hopatcong", "landisville", "lanoka harbor",
+    "laurel springs", "laurence harbor", "ledgewood", "leonardo", "liberty corner",
+    "lincroft", "long valley", "manahawkin", "mansfield township", "marmora",
+    "martinsville", "mays landing", "mercerville", "merchantville", "mickleton",
+    "millstone", "monroeville", "montague", "mt ephraim", "mt holly", "mt laurel",
+    "mt royal", "new egypt", "new hanover", "newfield", "newfoundland", "newport",
+    "north wildwood", "oak ridge", "ocean view", "oxford", "parlin", "pittsgrove",
+    "pittstown", "pomona", "port elizabeth", "port murray", "port reading", "pottersville",
+    "prospect park", "richland", "ringoes", "rio grande", "roebling", "rocky hill",
+    "sewaren", "shamong", "smithville", "south harrison", "south orange",
+    "southampton", "southampton township", "stanton", "stewartsville", "stockholm",
+    "thorofare", "titusville", "towaco", "vauxhall", "villas", "wantage", "waretown",
+    "wenonah", "west berlin", "west creek", "westampton", "westampton township",
+    "whiting", "winfield", "moonachie",
   ],
   "NY": [
     "albany", "amherst", "amsterdam", "ardsley", "armonk", "astoria",
@@ -786,39 +807,73 @@ function expandAbbreviations(name: string): string[] {
   return variants;
 }
 
-export function lookupTownStates(town: string): string[] {
-  const index = getTownIndex();
-  const key = town.trim().toLowerCase();
+function normalizeTownName(name: string): string[] {
+  const key = name.trim().toLowerCase();
+  const variants = new Set<string>();
+  variants.add(key);
 
-  const suffixes = ["", " township", " twp", " borough", " boro", " village", " city", " town", " county"];
-
-  let baseName = key;
-  for (const suffix of suffixes) {
-    if (suffix && key.endsWith(suffix)) {
-      baseName = key.slice(0, -suffix.length).trim();
-      break;
+  const prefixes = ["city of ", "township of ", "borough of ", "village of ", "town of "];
+  for (const prefix of prefixes) {
+    if (key.startsWith(prefix)) {
+      variants.add(key.slice(prefix.length).trim());
     }
   }
 
-  const exactResult = index.get(key);
-  if (exactResult && exactResult.length > 0) return exactResult;
+  const suffixes = [" township", " twp", " borough", " boro", " village", " city", " town", " county"];
+  for (const suffix of suffixes) {
+    if (key.endsWith(suffix)) {
+      variants.add(key.slice(0, -suffix.length).trim());
+    }
+  }
 
-  const namesToTry = expandAbbreviations(baseName);
+  if (key.startsWith("mt ")) variants.add("mount " + key.slice(3));
+  if (key.startsWith("mount ")) variants.add("mt " + key.slice(6));
+  if (key.startsWith("st ")) variants.add("saint " + key.slice(3));
+  if (key.startsWith("saint ")) variants.add("st " + key.slice(6));
+  if (key.startsWith("ft ")) variants.add("fort " + key.slice(3));
+  if (key.startsWith("fort ")) variants.add("ft " + key.slice(5));
+
+  if (key.includes(" ")) {
+    variants.add(key.replace(/ /g, "-"));
+  }
+  if (key.includes("-")) {
+    variants.add(key.replace(/-/g, " "));
+  }
+
+  return Array.from(variants);
+}
+
+export function lookupTownStates(town: string): string[] {
+  const index = getTownIndex();
+  const baseVariants = normalizeTownName(town);
+  const allStates = new Map<string, boolean>();
+
+  for (const v of baseVariants) {
+    const result = index.get(v);
+    if (result) result.forEach(s => allStates.set(s, true));
+  }
+
+  const suffixes = [" township", " twp", " borough", " boro", " village", " city", " town"];
+  const seen = new Map<string, boolean>();
   const allKeys: string[] = [];
-  for (const n of namesToTry) {
-    allKeys.push(n);
-    for (const suffix of suffixes) {
-      if (suffix) allKeys.push(n + suffix);
+
+  for (const v of baseVariants) {
+    const expanded = expandAbbreviations(v);
+    for (const e of expanded) {
+      if (!seen.has(e)) { seen.set(e, true); allKeys.push(e); }
+      for (const suffix of suffixes) {
+        const k = e + suffix;
+        if (!seen.has(k)) { seen.set(k, true); allKeys.push(k); }
+      }
     }
   }
 
   for (const k of allKeys) {
-    if (k === key) continue;
     const result = index.get(k);
-    if (result && result.length > 0) return result;
+    if (result) result.forEach(s => allStates.set(s, true));
   }
 
-  return [];
+  return Array.from(allStates.keys());
 }
 
 export function isTownInState(town: string, stateAbbr: string): boolean {
