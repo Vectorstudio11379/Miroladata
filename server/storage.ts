@@ -137,6 +137,7 @@ export interface IStorage {
   deleteSalesAppointmentMember(id: number): Promise<void>;
 
   getSalesAppointmentDailyStats(dateFrom: string, dateTo: string): Promise<SalesAppointmentDailyStats[]>;
+  getAllSalesAppointmentDailyStats(): Promise<SalesAppointmentDailyStats[]>;
   upsertSalesAppointmentDailyStats(data: InsertSalesAppointmentDailyStats): Promise<SalesAppointmentDailyStats>;
   upsertSalesAppointmentDailyStatsBatch(data: InsertSalesAppointmentDailyStats[]): Promise<SalesAppointmentDailyStats[]>;
   deleteSalesAppointmentDailyStats(id: number): Promise<void>;
@@ -703,6 +704,11 @@ export class DatabaseStorage implements IStorage {
         sql`${salesAppointmentDailyStats.date} >= ${dateFrom}`,
         sql`${salesAppointmentDailyStats.date} <= ${dateTo}`
       ))
+      .orderBy(salesAppointmentDailyStats.date, salesAppointmentDailyStats.memberId);
+  }
+
+  async getAllSalesAppointmentDailyStats(): Promise<SalesAppointmentDailyStats[]> {
+    return db.select().from(salesAppointmentDailyStats)
       .orderBy(salesAppointmentDailyStats.date, salesAppointmentDailyStats.memberId);
   }
 

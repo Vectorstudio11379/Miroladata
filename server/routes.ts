@@ -1405,9 +1405,13 @@ export async function registerRoutes(
   app.get("/api/sales/appointment/stats", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSalesAccess(req.session.userId!, "VIEW"))) return res.status(403).json({ message: "No access" });
     const { from, to } = req.query;
-    if (!from || !to) return res.status(400).json({ message: "from and to date params required" });
-    const stats = await storage.getSalesAppointmentDailyStats(from as string, to as string);
-    res.json(stats);
+    if (from && to) {
+      const stats = await storage.getSalesAppointmentDailyStats(from as string, to as string);
+      res.json(stats);
+    } else {
+      const stats = await storage.getAllSalesAppointmentDailyStats();
+      res.json(stats);
+    }
   });
 
   app.post("/api/sales/appointment/stats", requireAuth, async (req: Request, res: Response) => {

@@ -54,6 +54,11 @@ function getMonday(d: Date): Date {
   return monday;
 }
 
+function parseDate(s: string): Date {
+  const [y, m, d] = s.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
 function formatDate(d: Date): string {
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, "0");
@@ -175,6 +180,16 @@ export default function AppointmentSettingPage() {
       if (!res.ok) throw new Error("Failed to fetch");
       return res.json();
     },
+  });
+
+  const { data: allTimeStats = [] } = useQuery<SalesAppointmentDailyStats[]>({
+    queryKey: ["/api/sales/appointment/stats", "all-time"],
+    queryFn: async () => {
+      const res = await fetch(`/api/sales/appointment/stats`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch");
+      return res.json();
+    },
+    enabled: activeTab === "roster",
   });
 
   const { data: monthlyStats = [] } = useQuery<SalesAppointmentDailyStats[]>({
@@ -309,6 +324,7 @@ export default function AppointmentSettingPage() {
           <TabsTrigger value="weekly" data-testid="tab-weekly">Weekly Summary</TabsTrigger>
           <TabsTrigger value="cumulative" data-testid="tab-cumulative">Cumulative Summary</TabsTrigger>
           <TabsTrigger value="charts" data-testid="tab-charts">Charts</TabsTrigger>
+          <TabsTrigger value="roster" data-testid="tab-roster">Team Roster</TabsTrigger>
         </TabsList>
 
         <TabsContent value="daily">
@@ -350,6 +366,15 @@ export default function AppointmentSettingPage() {
             weeks={weeks}
             selectedMonth={selectedMonth}
             onMonthChange={setSelectedMonth}
+          />
+        </TabsContent>
+
+        <TabsContent value="roster">
+          <TeamRosterTab
+            members={members}
+            allStats={allTimeStats}
+            isAdmin={isAdmin}
+            onDeleteMember={isAdmin ? (m) => setMemberToDelete(m) : undefined}
           />
         </TabsContent>
       </Tabs>
@@ -456,7 +481,7 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
   isAdmin: boolean;
   onDeleteMember?: (member: SalesAppointmentMember) => void;
 }) {
-  const dayOfWeek = new Date(date + "T00:00:00").toLocaleDateString("en-US", { weekday: "long" });
+  const dayOfWeek = parseDate(date).toLocaleDateString("en-US", { weekday: "long" });
   const teamTotals = sumStats(stats);
 
   return (
@@ -465,11 +490,11 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
         <div className="flex items-center justify-between">
           <CardTitle className="text-lg">Daily Entry - {dayOfWeek}</CardTitle>
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="icon" onClick={() => onDateChange(formatDate(addDays(new Date(date), -1)))} data-testid="button-prev-day">
+            <Button variant="ghost" size="icon" onClick={() => onDateChange(formatDate(addDays(parseDate(date), -1)))} data-testid="button-prev-day">
               <ChevronLeft className="w-4 h-4" />
             </Button>
             <Input type="date" value={date} onChange={e => onDateChange(e.target.value)} className="w-40" data-testid="input-date" />
-            <Button variant="ghost" size="icon" onClick={() => onDateChange(formatDate(addDays(new Date(date), 1)))} data-testid="button-next-day">
+            <Button variant="ghost" size="icon" onClick={() => onDateChange(formatDate(addDays(parseDate(date), 1)))} data-testid="button-next-day">
               <ChevronRight className="w-4 h-4" />
             </Button>
           </div>
@@ -574,7 +599,7 @@ function WeeklySummaryTab({ date, onDateChange, members, stats, weekRange }: {
   const teamTotals = sumStats(stats);
 
   function navigateWeek(dir: number) {
-    const d = new Date(date);
+    const d = parseDate(date);
     d.setDate(d.getDate() + dir * 7);
     onDateChange(formatDate(d));
   }
@@ -799,6 +824,332 @@ function CumulativeSummaryTab({ selectedMonth, onMonthChange, members, stats, we
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function TeamRosterTab({ members, allStats, isAdmin, onDeleteMember }: {
+  members: SalesAppointmentMember[];
+  allStats: SalesAppointmentDailyStats[];
+  isAdmin: boolean;
+  onDeleteMember?: (member: SalesAppointmentMember) => void;
+}) {
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [selectedMemberId, setSelectedMemberId] = useState<string>("all");
+  const [viewMode, setViewMode] = useState<"team" | "individual">("team");
+  const [visibleColumns, setVisibleColumns] = useState<Record<string, boolean>>({
+    bookings: true, dms: true, emails: true, peopleSpokenTo: true,
+    dials: true, dmNames: true, callbacks: true, avgCallTimeSeconds: true,
+    totalDeliverables: true, daysWorked: true,
+  });
+
+  const filteredStats = useMemo(() => {
+    let stats = allStats;
+    if (dateFrom) stats = stats.filter(s => s.date >= dateFrom);
+    if (dateTo) stats = stats.filter(s => s.date <= dateTo);
+    return stats;
+  }, [allStats, dateFrom, dateTo]);
+
+  const dateRange = useMemo(() => {
+    if (allStats.length === 0) return { first: "", last: "" };
+    const dates = allStats.map(s => s.date).sort();
+    return { first: dates[0], last: dates[dates.length - 1] };
+  }, [allStats]);
+
+  const memberStats = useMemo(() => {
+    const map: Record<number, {
+      bookings: number; dms: number; emails: number; peopleSpokenTo: number;
+      dials: number; dmNames: number; callbacks: number; avgCallTimeSeconds: number;
+      totalDeliverables: number; daysWorked: number;
+    }> = {};
+    for (const m of members) {
+      map[m.id] = { bookings: 0, dms: 0, emails: 0, peopleSpokenTo: 0, dials: 0, dmNames: 0, callbacks: 0, avgCallTimeSeconds: 0, totalDeliverables: 0, daysWorked: 0 };
+    }
+    for (const s of filteredStats) {
+      if (!map[s.memberId]) continue;
+      map[s.memberId].bookings += s.bookings;
+      map[s.memberId].dms += s.dms;
+      map[s.memberId].emails += s.emails;
+      map[s.memberId].peopleSpokenTo += s.peopleSpokenTo;
+      map[s.memberId].dials += s.dials;
+      map[s.memberId].dmNames += s.dmNames;
+      map[s.memberId].callbacks += s.callbacks;
+      map[s.memberId].avgCallTimeSeconds += s.avgCallTimeSeconds;
+      map[s.memberId].daysWorked += 1;
+    }
+    for (const id of Object.keys(map)) {
+      const m = map[Number(id)];
+      m.totalDeliverables = m.bookings + m.emails + m.dmNames + m.callbacks;
+      if (m.daysWorked > 0) m.avgCallTimeSeconds = Math.round(m.avgCallTimeSeconds / m.daysWorked);
+    }
+    return map;
+  }, [members, filteredStats]);
+
+  const teamTotals = useMemo(() => {
+    const totals = { bookings: 0, dms: 0, emails: 0, peopleSpokenTo: 0, dials: 0, dmNames: 0, callbacks: 0, avgCallTimeSeconds: 0, totalDeliverables: 0, daysWorked: 0 };
+    for (const id of Object.keys(memberStats)) {
+      const m = memberStats[Number(id)];
+      totals.bookings += m.bookings;
+      totals.dms += m.dms;
+      totals.emails += m.emails;
+      totals.peopleSpokenTo += m.peopleSpokenTo;
+      totals.dials += m.dials;
+      totals.dmNames += m.dmNames;
+      totals.callbacks += m.callbacks;
+      totals.daysWorked += m.daysWorked;
+    }
+    totals.totalDeliverables = totals.bookings + totals.emails + totals.dmNames + totals.callbacks;
+    const callTimeSum = filteredStats.reduce((sum, s) => sum + s.avgCallTimeSeconds, 0);
+    totals.avgCallTimeSeconds = filteredStats.length > 0 ? Math.round(callTimeSum / filteredStats.length) : 0;
+    return totals;
+  }, [memberStats, filteredStats]);
+
+  const displayMembers = selectedMemberId === "all" ? members : members.filter(m => m.id === Number(selectedMemberId));
+
+  const COLS = [
+    { key: "daysWorked", label: "Days Worked" },
+    { key: "bookings", label: "Bookings" },
+    { key: "dms", label: "DMs" },
+    { key: "emails", label: "Emails" },
+    { key: "peopleSpokenTo", label: "Spoken To" },
+    { key: "dials", label: "Dials" },
+    { key: "dmNames", label: "DM Names" },
+    { key: "callbacks", label: "Callbacks" },
+    { key: "totalDeliverables", label: "Deliverables" },
+    { key: "avgCallTimeSeconds", label: "Avg Call Time" },
+  ];
+  const activeCols = COLS.filter(c => visibleColumns[c.key]);
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Users className="w-5 h-5" />
+            Team Roster & All-Time Stats
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap gap-3 items-end">
+            <div className="space-y-1">
+              <Label className="text-xs">From</Label>
+              <Input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} className="w-40 h-9" data-testid="input-roster-from" />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">To</Label>
+              <Input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} className="w-40 h-9" data-testid="input-roster-to" />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Member</Label>
+              <Select value={selectedMemberId} onValueChange={setSelectedMemberId}>
+                <SelectTrigger className="w-44 h-9" data-testid="select-roster-member">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Members</SelectItem>
+                  {members.map(m => (
+                    <SelectItem key={m.id} value={String(m.id)}>{m.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">View</Label>
+              <Select value={viewMode} onValueChange={(v) => setViewMode(v as "team" | "individual")}>
+                <SelectTrigger className="w-36 h-9" data-testid="select-roster-view">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="team">Team Overview</SelectItem>
+                  <SelectItem value="individual">Individual</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {(dateFrom || dateTo) && (
+              <Button variant="outline" size="sm" onClick={() => { setDateFrom(""); setDateTo(""); }} data-testid="button-clear-date-filter">
+                Clear Dates
+              </Button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Label className="text-xs text-muted-foreground w-full">Show Columns:</Label>
+            {COLS.map(col => (
+              <Button
+                key={col.key}
+                variant={visibleColumns[col.key] ? "default" : "outline"}
+                size="sm"
+                className="text-xs h-7"
+                onClick={() => setVisibleColumns(prev => ({ ...prev, [col.key]: !prev[col.key] }))}
+                data-testid={`toggle-col-${col.key}`}
+              >
+                {col.label}
+              </Button>
+            ))}
+          </div>
+
+          {dateRange.first && (
+            <p className="text-xs text-muted-foreground">
+              Data range: {dateRange.first} to {dateRange.last}
+              {(dateFrom || dateTo) && <span className="ml-2">(filtered: {dateFrom || dateRange.first} to {dateTo || dateRange.last})</span>}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      {viewMode === "team" && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Team Totals</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+              {activeCols.map(col => (
+                <div key={col.key} className="bg-muted/50 rounded-lg p-3 text-center" data-testid={`stat-team-${col.key}`}>
+                  <p className="text-xs text-muted-foreground">{col.label}</p>
+                  <p className="text-xl font-bold mt-1">
+                    {col.key === "avgCallTimeSeconds" ? formatCallTime((teamTotals as any)[col.key]) : (teamTotals as any)[col.key]}
+                  </p>
+                </div>
+              ))}
+            </div>
+            {teamTotals.peopleSpokenTo > 0 && (
+              <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-muted/30 rounded-lg p-3 text-center">
+                  <p className="text-xs text-muted-foreground">Booking %</p>
+                  <p className="text-lg font-semibold">{pct(teamTotals.bookings, teamTotals.peopleSpokenTo)}</p>
+                </div>
+                <div className="bg-muted/30 rounded-lg p-3 text-center">
+                  <p className="text-xs text-muted-foreground">DM %</p>
+                  <p className="text-lg font-semibold">{pct(teamTotals.dms, teamTotals.peopleSpokenTo)}</p>
+                </div>
+                <div className="bg-muted/30 rounded-lg p-3 text-center">
+                  <p className="text-xs text-muted-foreground">Email %</p>
+                  <p className="text-lg font-semibold">{pct(teamTotals.emails, teamTotals.peopleSpokenTo)}</p>
+                </div>
+                <div className="bg-muted/30 rounded-lg p-3 text-center">
+                  <p className="text-xs text-muted-foreground">Deliverables %</p>
+                  <p className="text-lg font-semibold">{pct(teamTotals.totalDeliverables, teamTotals.peopleSpokenTo)}</p>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">{viewMode === "team" ? "Individual Breakdown" : "Member Stats"}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {displayMembers.length === 0 ? (
+            <p className="text-muted-foreground text-center py-4">No team members found.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm" data-testid="table-roster">
+                <thead>
+                  <tr className="border-b">
+                    <th className="text-left p-2 sticky left-0 bg-background font-medium">Member</th>
+                    <th className="text-left p-2 font-medium">Position</th>
+                    <th className="text-left p-2 font-medium">Started</th>
+                    {activeCols.map(col => (
+                      <th key={col.key} className="text-center p-2 font-medium min-w-[80px]">{col.label}</th>
+                    ))}
+                    {isAdmin && onDeleteMember && <th className="p-2 w-10"></th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {displayMembers.map(member => {
+                    const ms = memberStats[member.id] || { bookings: 0, dms: 0, emails: 0, peopleSpokenTo: 0, dials: 0, dmNames: 0, callbacks: 0, avgCallTimeSeconds: 0, totalDeliverables: 0, daysWorked: 0 };
+                    return (
+                      <tr key={member.id} className="border-b" data-testid={`roster-row-${member.id}`}>
+                        <td className="p-2 sticky left-0 bg-background">
+                          <div>
+                            <span className="font-medium">{member.name}</span>
+                            {!member.active && <Badge variant="outline" className="ml-2 text-xs">Inactive</Badge>}
+                          </div>
+                          {(member.phone || member.email) && (
+                            <div className="text-xs text-muted-foreground mt-0.5">
+                              {member.phone && <span className="mr-3">{member.phone}</span>}
+                              {member.email && <span>{member.email}</span>}
+                            </div>
+                          )}
+                        </td>
+                        <td className="p-2 text-sm text-muted-foreground">{member.position || "—"}</td>
+                        <td className="p-2 text-sm text-muted-foreground">{member.startDate || "—"}</td>
+                        {activeCols.map(col => (
+                          <td key={col.key} className="p-2 text-center">
+                            {col.key === "avgCallTimeSeconds" ? formatCallTime((ms as any)[col.key]) : (ms as any)[col.key]}
+                          </td>
+                        ))}
+                        {isAdmin && onDeleteMember && (
+                          <td className="p-1 text-center">
+                            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => onDeleteMember(member)} data-testid={`button-roster-delete-${member.id}`}>
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {viewMode === "individual" && selectedMemberId !== "all" && (() => {
+        const member = members.find(m => m.id === Number(selectedMemberId));
+        const ms = memberStats[Number(selectedMemberId)];
+        if (!member || !ms) return null;
+        return (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">{member.name} - Performance Summary</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                {activeCols.map(col => (
+                  <div key={col.key} className="bg-muted/50 rounded-lg p-3 text-center" data-testid={`stat-individual-${col.key}`}>
+                    <p className="text-xs text-muted-foreground">{col.label}</p>
+                    <p className="text-xl font-bold mt-1">
+                      {col.key === "avgCallTimeSeconds" ? formatCallTime((ms as any)[col.key]) : (ms as any)[col.key]}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              {ms.peopleSpokenTo > 0 && (
+                <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="bg-muted/30 rounded-lg p-3 text-center">
+                    <p className="text-xs text-muted-foreground">Booking %</p>
+                    <p className="text-lg font-semibold">{pct(ms.bookings, ms.peopleSpokenTo)}</p>
+                  </div>
+                  <div className="bg-muted/30 rounded-lg p-3 text-center">
+                    <p className="text-xs text-muted-foreground">DM %</p>
+                    <p className="text-lg font-semibold">{pct(ms.dms, ms.peopleSpokenTo)}</p>
+                  </div>
+                  <div className="bg-muted/30 rounded-lg p-3 text-center">
+                    <p className="text-xs text-muted-foreground">Email %</p>
+                    <p className="text-lg font-semibold">{pct(ms.emails, ms.peopleSpokenTo)}</p>
+                  </div>
+                  <div className="bg-muted/30 rounded-lg p-3 text-center">
+                    <p className="text-xs text-muted-foreground">Deliverables %</p>
+                    <p className="text-lg font-semibold">{pct(ms.totalDeliverables, ms.peopleSpokenTo)}</p>
+                  </div>
+                </div>
+              )}
+              {member.notes && (
+                <div className="mt-4 p-3 bg-muted/30 rounded-lg">
+                  <p className="text-xs text-muted-foreground mb-1">Notes</p>
+                  <p className="text-sm">{member.notes}</p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        );
+      })()}
+    </div>
   );
 }
 
