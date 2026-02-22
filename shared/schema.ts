@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, timestamp, boolean, jsonb, pgEnum } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, timestamp, boolean, jsonb, pgEnum, unique } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -10,6 +10,7 @@ export const sectionTypeEnum = pgEnum("section_type", ["DATA_SHEETS", "CLEANING_
 export const sheetCategoryEnum = pgEnum("sheet_category", ["STATE_SHEET", "BUSINESS_SHEET"]);
 export const accessLevelEnum = pgEnum("access_level", ["NONE", "VIEW", "EDIT"]);
 export const requestStatusEnum = pgEnum("request_status", ["pending", "approved", "declined"]);
+export const collectionTypeEnum = pgEnum("collection_type", ["STATE_DATA_SHEETS", "BUSINESS_DATA_SHEETS"]);
 
 export const users = pgTable("users", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
@@ -100,6 +101,26 @@ export const permissions = pgTable("permissions", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const collections = pgTable("collections", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  name: text("name").notNull(),
+  collectionType: collectionTypeEnum("collection_type").notNull(),
+  createdById: integer("created_by_id").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  unique("collections_type_name_unique").on(table.collectionType, table.name),
+]);
+
+export const collectionSheets = pgTable("collection_sheets", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  collectionId: integer("collection_id").references(() => collections.id, { onDelete: "cascade" }).notNull(),
+  tableId: integer("table_id").references(() => tables.id, { onDelete: "cascade" }).notNull(),
+  sortOrder: integer("sort_order").default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  unique("collection_sheets_unique").on(table.collectionId, table.tableId),
+]);
+
 export const DEFAULT_LEAD_COLUMNS = [
   "business_name",
   "phone",
@@ -137,6 +158,8 @@ export const insertScreeningRuleSchema = createInsertSchema(screeningRules).omit
 export const insertColumnMappingSchema = createInsertSchema(columnMappings).omit({ id: true, createdAt: true });
 export const insertPermissionSchema = createInsertSchema(permissions).omit({ id: true, createdAt: true });
 export const insertAccountRequestSchema = createInsertSchema(accountRequests).omit({ id: true, createdAt: true, reviewedAt: true });
+export const insertCollectionSchema = createInsertSchema(collections).omit({ id: true, createdAt: true });
+export const insertCollectionSheetSchema = createInsertSchema(collectionSheets).omit({ id: true, createdAt: true });
 
 export const loginSchema = z.object({
   username: z.string().min(1),
@@ -166,3 +189,7 @@ export type Permission = typeof permissions.$inferSelect;
 export type InsertPermission = z.infer<typeof insertPermissionSchema>;
 export type AccountRequest = typeof accountRequests.$inferSelect;
 export type InsertAccountRequest = z.infer<typeof insertAccountRequestSchema>;
+export type Collection = typeof collections.$inferSelect;
+export type InsertCollection = z.infer<typeof insertCollectionSchema>;
+export type CollectionSheet = typeof collectionSheets.$inferSelect;
+export type InsertCollectionSheet = z.infer<typeof insertCollectionSheetSchema>;

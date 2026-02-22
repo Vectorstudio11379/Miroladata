@@ -1,0 +1,253 @@
+Modify the existing codebase to add the following features and edits.
+
+1) DATA SHEETS Navigation Upgrade (Dropdown/Submenu)
+
+When the user clicks DATA SHEETS in the sidebar/nav, it should expand into a dropdown/submenu containing:
+
+Create New Sheet
+
+Create New Collection
+
+A labeled group: STATE DATA SHEETS
+
+A labeled group: BUSINESS DATA SHEETS
+
+Under each labeled group, show a list of Collections the user has access to.
+
+2) Implement Folder/Collection System (Single Source of Truth)
+
+Implement a Collection (Folder) model so we can organize sheets without duplicating data:
+
+A Sheet = one real dataset/table in the database (single source of truth).
+
+A Collection = a folder/group inside DATA SHEETS.
+
+The same Sheet can appear in multiple Collections.
+
+Editing a sheet in one place must reflect everywhere because it’s the same underlying sheet.
+
+There are two root collection types:
+
+STATE_DATA_SHEETS
+
+BUSINESS_DATA_SHEETS
+
+Examples:
+
+Collection “NJ” (type STATE_DATA_SHEETS)
+
+Collection “GYM” (type BUSINESS_DATA_SHEETS)
+
+3) Create New Collection (Admin UI)
+
+Add a Create New Collection screen accessible from DATA SHEETS submenu.
+
+Admin can create:
+
+A State Collection (type = STATE_DATA_SHEETS) with a name like “NJ”, “NY”, etc.
+
+A Business Collection (type = BUSINESS_DATA_SHEETS) with a name like “GYM”, “DAYCARE”, etc.
+
+Validation:
+
+Collection name must be unique within its type (no duplicate “NJ” state collection, no duplicate “GYM” business collection).
+
+Display a friendly error if duplicate.
+
+Permissions:
+
+Only ADMIN can create or rename/delete collections.
+
+Also add:
+
+A Collection list management page (Admin):
+
+rename collection
+
+delete collection (only if no sheets linked OR confirm unlink all)
+
+view which sheets are linked
+
+4) Create New Sheet Flow + Assign to Collections (Many-to-Many)
+
+Add a Create New Sheet screen accessible from DATA SHEETS submenu.
+
+When creating a Sheet, Admin must be able to:
+
+name the sheet (example: “GYM DATA SHEET”)
+
+choose a template/schema (lead template if applicable)
+
+select which Collections it belongs to (multi-select):
+
+one or more State Collections (e.g., NJ, NY)
+
+one or more Business Collections (e.g., GYM, DAYCARE)
+
+Critical behavior:
+
+This does NOT create copies.
+
+The same sheet can be linked into multiple collections.
+
+Example requirement:
+
+If I create “GYM DATA SHEET”, I should be able to add it to:
+
+BUSINESS collection “GYM”
+
+STATE collection “NJ”
+
+The sheet must then appear under both:
+
+BUSINESS DATA SHEETS → GYM
+
+STATE DATA SHEETS → NJ
+
+Opening from either location must show the same sheet data (edits reflect everywhere).
+
+Add an Edit Sheet Settings screen for Admin to later add/remove the sheet from collections.
+
+5) Data Model Changes + Migrations
+
+Modify the database (Prisma schema + migrations) to support collections.
+
+A) sheets (existing or new)
+
+A Sheet represents the dataset/table.
+Fields:
+
+id
+
+name
+
+section (must include DATA_SHEETS and CLEANING_OPS)
+
+created_at, updated_at
+(keep any existing fields your app uses)
+
+B) collections (new)
+
+Fields:
+
+id
+
+type: STATE_DATA_SHEETS | BUSINESS_DATA_SHEETS
+
+name (string)
+
+created_at, updated_at
+
+Add a unique constraint: (type, name) unique.
+
+C) collection_sheets (new join table)
+
+Many-to-many:
+Fields:
+
+id
+
+collection_id
+
+sheet_id
+
+sort_order (optional)
+
+created_at
+
+Constraints:
+
+unique (collection_id, sheet_id) to prevent duplicates.
+
+6) UI Behavior Requirements
+DATA SHEETS submenu
+
+Under STATE DATA SHEETS, list State Collections (NJ, NY, etc.)
+
+Clicking a collection opens a page that lists all sheets linked to it.
+
+Under BUSINESS DATA SHEETS, list Business Collections (GYM, DAYCARE, etc.)
+
+Clicking a collection opens a page listing all linked sheets.
+
+Collection page
+
+Shows sheets linked to that collection
+
+Allows Admin (only) to:
+
+link an existing sheet into this collection
+
+unlink a sheet from this collection
+
+reorder sheets (optional)
+
+Opening a sheet
+
+Clicking a sheet opens the sheet editor by sheet_id.
+
+The sheet editor is the same regardless of which collection path it was opened from.
+
+7) Permissions Integration (Must Enforce)
+
+Use the existing permissions system (Admin vs Team Member and per-table access) and integrate collections:
+
+Only show collections that contain at least one sheet the user can access OR explicitly grant collection visibility (either approach is fine, but access must be correct).
+
+When listing sheets inside a collection, show only sheets the user can access.
+
+Backend must enforce:
+
+who can view collections
+
+who can list sheets in a collection
+
+who can open/edit a sheet
+
+Admin always has full access.
+
+8) Keep Existing Sheet Editor + Clean/Flagged System (No Duplication)
+
+Do NOT create separate copies of the data.
+
+If the sheet has lead CSV screening:
+
+row status (clean/flagged) is tied to the sheet’s dataset
+
+the same clean/flagged state appears no matter where the sheet is accessed from
+
+9) Acceptance Tests
+
+Clicking DATA SHEETS expands submenu:
+
+Create New Sheet
+
+Create New Collection
+
+STATE DATA SHEETS (collections listed)
+
+BUSINESS DATA SHEETS (collections listed)
+
+Admin creates:
+
+State Collection “NJ”
+
+Business Collection “GYM”
+
+Admin creates Sheet “GYM DATA SHEET” and assigns it to:
+
+Collection “GYM”
+
+Collection “NJ”
+
+The sheet appears under:
+
+BUSINESS DATA SHEETS → GYM
+
+STATE DATA SHEETS → NJ
+
+Editing the sheet from the NJ path reflects when opened from the GYM path (same dataset).
+
+Team member without access cannot see the sheet in either collection and cannot access via direct URL.
+
+Implement all changes inside the existing codebase, including DB migrations and UI updates, without breaking current functionality.
