@@ -107,7 +107,7 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 - Permissions: SALES section-level (NONE/VIEW/EDIT) checked via checkSalesAccess helper
 - Routes: `/api/sales/appointment/members` CRUD, `/api/sales/appointment/stats` (with from/to query), `/api/sales/appointment/stats/batch`, `/api/sales/appointment/stats/import-csv`
 - Frontend: `/sales/appointments` with tabs (Daily Entry, Weekly Summary, Cumulative Summary, Charts)
-- Physical Sales: `/sales/physical` placeholder page
+- Physical Sales: `/sales/physical` full walkthrough management module
 
 ## Sidebar Structure
 - Dashboard

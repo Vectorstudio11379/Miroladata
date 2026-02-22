@@ -57,25 +57,20 @@ export default function PhysicalSalesPage() {
   const [deleteTarget, setDeleteTarget] = useState<Walkthrough | null>(null);
   const [showEmailDraft, setShowEmailDraft] = useState(false);
 
-  const { data: walkthroughs, isLoading } = useQuery<Walkthrough[]>({
-    queryKey: ["/api/sales/walkthroughs", searchQuery, statusFilter],
-    queryFn: async () => {
-      const params = new URLSearchParams();
-      if (searchQuery) params.set("search", searchQuery);
-      if (statusFilter !== "all") params.set("status", statusFilter);
-      const res = await fetch(`/api/sales/walkthroughs?${params}`);
-      if (!res.ok) throw new Error("Failed to fetch");
-      return res.json();
-    },
+  const walkthroughsUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    if (searchQuery) params.set("search", searchQuery);
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    const qs = params.toString();
+    return `/api/sales/walkthroughs${qs ? `?${qs}` : ""}`;
+  }, [searchQuery, statusFilter]);
+
+  const { data: walkthroughs, isLoading, error: listError } = useQuery<Walkthrough[]>({
+    queryKey: [walkthroughsUrl],
   });
 
-  const { data: detail, isLoading: detailLoading } = useQuery<WalkthroughWithAreas>({
+  const { data: detail, isLoading: detailLoading, error: detailError } = useQuery<WalkthroughWithAreas>({
     queryKey: ["/api/sales/walkthroughs", selectedId],
-    queryFn: async () => {
-      const res = await fetch(`/api/sales/walkthroughs/${selectedId}`);
-      if (!res.ok) throw new Error("Failed to fetch");
-      return res.json();
-    },
     enabled: !!selectedId && (view === "detail" || view === "edit"),
   });
 
@@ -141,6 +136,7 @@ export default function PhysicalSalesPage() {
       <WalkthroughDetail
         data={detail}
         isLoading={detailLoading}
+        error={detailError}
         isAdmin={isAdmin}
         onBack={goBack}
         onEdit={() => openEdit(selectedId)}
@@ -194,7 +190,15 @@ export default function PhysicalSalesPage() {
         </Select>
       </div>
 
-      {isLoading ? (
+      {listError ? (
+        <Card>
+          <CardContent className="py-12 text-center">
+            <XCircle className="w-12 h-12 mx-auto text-destructive mb-4" />
+            <h3 className="text-lg font-medium mb-2">Failed to load walkthroughs</h3>
+            <p className="text-muted-foreground">{(listError as Error).message}</p>
+          </CardContent>
+        </Card>
+      ) : isLoading ? (
         <div className="space-y-3">
           {[1,2,3].map(i => <Skeleton key={i} className="h-20 w-full" />)}
         </div>
@@ -212,7 +216,7 @@ export default function PhysicalSalesPage() {
       ) : (
         <div className="space-y-2">
           {walkthroughs.map(w => (
-            <Card key={w.id} className="cursor-pointer transition-colors hover:bg-muted/30" onClick={() => openDetail(w.id)} data-testid={`card-walkthrough-${w.id}`}>
+            <Card key={w.id} className="cursor-pointer" onClick={() => openDetail(w.id)} data-testid={`card-walkthrough-${w.id}`}>
               <CardContent className="py-4 flex items-center justify-between">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-3 mb-1">
@@ -533,9 +537,10 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
   );
 }
 
-function WalkthroughDetail({ data, isLoading, isAdmin, onBack, onEdit, onDelete, onGenerateProposal, onGenerateEmail, proposalPending, emailPending, showEmailDraft, setShowEmailDraft }: {
+function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, onDelete, onGenerateProposal, onGenerateEmail, proposalPending, emailPending, showEmailDraft, setShowEmailDraft }: {
   data?: WalkthroughWithAreas | null;
   isLoading: boolean;
+  error: Error | null;
   isAdmin: boolean;
   onBack: () => void;
   onEdit: () => void;
@@ -558,10 +563,24 @@ function WalkthroughDetail({ data, isLoading, isAdmin, onBack, onEdit, onDelete,
     );
   }
 
+  if (error) {
+    return (
+      <div className="p-6">
+        <Button variant="ghost" onClick={onBack} data-testid="button-back"><ArrowLeft className="w-4 h-4 mr-1" /> Back</Button>
+        <Card className="mt-4">
+          <CardContent className="py-8 text-center">
+            <XCircle className="w-10 h-10 mx-auto text-destructive mb-3" />
+            <p className="text-muted-foreground">{(error as Error).message}</p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   if (!data) {
     return (
       <div className="p-6">
-        <Button variant="ghost" onClick={onBack}><ArrowLeft className="w-4 h-4 mr-1" /> Back</Button>
+        <Button variant="ghost" onClick={onBack} data-testid="button-back"><ArrowLeft className="w-4 h-4 mr-1" /> Back</Button>
         <p className="text-muted-foreground mt-4">Walkthrough not found.</p>
       </div>
     );
