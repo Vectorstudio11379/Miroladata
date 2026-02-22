@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -123,6 +125,12 @@ export default function AppointmentSettingPage() {
   });
   const [showAddMember, setShowAddMember] = useState(false);
   const [newMemberName, setNewMemberName] = useState("");
+  const [newMemberStartDate, setNewMemberStartDate] = useState("");
+  const [newMemberPhone, setNewMemberPhone] = useState("");
+  const [newMemberEmail, setNewMemberEmail] = useState("");
+  const [newMemberPosition, setNewMemberPosition] = useState("");
+  const [newMemberNotes, setNewMemberNotes] = useState("");
+  const [memberToDelete, setMemberToDelete] = useState<SalesAppointmentMember | null>(null);
   const [showImportCSV, setShowImportCSV] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -178,13 +186,28 @@ export default function AppointmentSettingPage() {
     },
   });
 
+  const resetAddMemberForm = () => {
+    setNewMemberName("");
+    setNewMemberStartDate("");
+    setNewMemberPhone("");
+    setNewMemberEmail("");
+    setNewMemberPosition("");
+    setNewMemberNotes("");
+  };
+
   const addMemberMutation = useMutation({
     mutationFn: async () => {
-      await apiRequest("POST", "/api/sales/appointment/members", { name: newMemberName, active: true });
+      const body: any = { name: newMemberName, active: true };
+      if (newMemberStartDate) body.startDate = newMemberStartDate;
+      if (newMemberPhone.trim()) body.phone = newMemberPhone.trim();
+      if (newMemberEmail.trim()) body.email = newMemberEmail.trim();
+      if (newMemberPosition.trim()) body.position = newMemberPosition.trim();
+      if (newMemberNotes.trim()) body.notes = newMemberNotes.trim();
+      await apiRequest("POST", "/api/sales/appointment/members", body);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/members"] });
-      setNewMemberName("");
+      resetAddMemberForm();
       setShowAddMember(false);
       toast({ title: "Member added" });
     },
@@ -296,6 +319,7 @@ export default function AppointmentSettingPage() {
             stats={dailyStats}
             onCellChange={handleCellChange}
             isAdmin={isAdmin}
+            onDeleteMember={isAdmin ? (m) => setMemberToDelete(m) : undefined}
           />
         </TabsContent>
 
@@ -330,22 +354,70 @@ export default function AppointmentSettingPage() {
         </TabsContent>
       </Tabs>
 
-      <Dialog open={showAddMember} onOpenChange={setShowAddMember}>
-        <DialogContent>
+      <Dialog open={showAddMember} onOpenChange={(open) => { setShowAddMember(open); if (!open) resetAddMemberForm(); }}>
+        <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Add Team Member</DialogTitle>
           </DialogHeader>
           <form onSubmit={(e) => { e.preventDefault(); addMemberMutation.mutate(); }} className="space-y-4">
             <div className="space-y-2">
-              <Label>Name</Label>
+              <Label>Name *</Label>
               <Input data-testid="input-member-name" value={newMemberName} onChange={e => setNewMemberName(e.target.value)} placeholder="e.g., Samuel" required />
             </div>
-            <Button type="submit" disabled={addMemberMutation.isPending || !newMemberName.trim()} data-testid="button-save-member">
+            <div className="space-y-2">
+              <Label>Position / Role</Label>
+              <Input data-testid="input-member-position" value={newMemberPosition} onChange={e => setNewMemberPosition(e.target.value)} placeholder="e.g., Sales Rep, Team Lead" />
+            </div>
+            <div className="space-y-2">
+              <Label>Start Date</Label>
+              <Input type="date" data-testid="input-member-start-date" value={newMemberStartDate} onChange={e => setNewMemberStartDate(e.target.value)} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label>Phone</Label>
+                <Input data-testid="input-member-phone" value={newMemberPhone} onChange={e => setNewMemberPhone(e.target.value)} placeholder="(555) 555-5555" />
+              </div>
+              <div className="space-y-2">
+                <Label>Email</Label>
+                <Input type="email" data-testid="input-member-email" value={newMemberEmail} onChange={e => setNewMemberEmail(e.target.value)} placeholder="name@email.com" />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Notes</Label>
+              <Textarea data-testid="input-member-notes" value={newMemberNotes} onChange={e => setNewMemberNotes(e.target.value)} placeholder="Any additional notes..." rows={2} />
+            </div>
+            <Button type="submit" disabled={addMemberMutation.isPending || !newMemberName.trim()} data-testid="button-save-member" className="w-full">
               {addMemberMutation.isPending ? "Adding..." : "Add Member"}
             </Button>
           </form>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={!!memberToDelete} onOpenChange={(open) => { if (!open) setMemberToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove Team Member</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently remove <strong>{memberToDelete?.name}</strong> and all their recorded stats. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-cancel-delete">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="button-confirm-delete"
+              className="bg-destructive text-destructive-foreground"
+              onClick={() => {
+                if (memberToDelete) {
+                  deleteMemberMutation.mutate(memberToDelete.id);
+                  setMemberToDelete(null);
+                }
+              }}
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={showImportCSV} onOpenChange={setShowImportCSV}>
         <DialogContent>
@@ -375,13 +447,14 @@ export default function AppointmentSettingPage() {
   );
 }
 
-function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdmin }: {
+function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdmin, onDeleteMember }: {
   date: string;
   onDateChange: (d: string) => void;
   members: SalesAppointmentMember[];
   stats: SalesAppointmentDailyStats[];
   onCellChange: (memberId: number, field: StatKey, value: string) => void;
   isAdmin: boolean;
+  onDeleteMember?: (member: SalesAppointmentMember) => void;
 }) {
   const dayOfWeek = new Date(date + "T00:00:00").toLocaleDateString("en-US", { weekday: "long" });
   const teamTotals = sumStats(stats);
@@ -419,6 +492,7 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
                   <th className="text-center p-2 font-medium min-w-[80px]">%Email</th>
                   <th className="text-center p-2 font-medium min-w-[80px]">%DMN</th>
                   <th className="text-center p-2 font-medium min-w-[80px]">%CB</th>
+                  {isAdmin && onDeleteMember && <th className="p-2 w-10"></th>}
                 </tr>
               </thead>
               <tbody>
@@ -458,6 +532,13 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
                       <td className="p-2 text-center text-xs">{pct(stat?.emails || 0, spoken)}</td>
                       <td className="p-2 text-center text-xs">{pct(stat?.dmNames || 0, spoken)}</td>
                       <td className="p-2 text-center text-xs">{pct(stat?.callbacks || 0, spoken)}</td>
+                      {isAdmin && onDeleteMember && (
+                        <td className="p-1 text-center">
+                          <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => onDeleteMember(member)} data-testid={`button-delete-member-${member.id}`}>
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
