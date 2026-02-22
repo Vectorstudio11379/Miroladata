@@ -89,7 +89,7 @@ export function AppSidebar() {
       setNewSheetName("");
       setShowNewSheet(false);
       toast({ title: "Sheet created" });
-      setLocation(`/tables/${data.id}`);
+      setLocation(`/sections/${data.sectionId}/tables/${data.id}`);
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -157,8 +157,8 @@ export function AppSidebar() {
                     <SidebarMenuSub>
                       {(stateSheets || []).map((sheet) => (
                         <SidebarMenuSubItem key={sheet.id}>
-                          <SidebarMenuSubButton asChild data-active={location === `/tables/${sheet.id}`}>
-                            <Link href={`/tables/${sheet.id}`} data-testid={`link-sheet-${sheet.id}`}>
+                          <SidebarMenuSubButton asChild data-active={location === `/sections/${sheet.sectionId}/tables/${sheet.id}`}>
+                            <Link href={`/sections/${sheet.sectionId}/tables/${sheet.id}`} data-testid={`link-sheet-${sheet.id}`}>
                               <Table2 className="w-3.5 h-3.5" />
                               <span className="truncate">{sheet.name}</span>
                             </Link>
@@ -210,8 +210,8 @@ export function AppSidebar() {
                     <SidebarMenuSub>
                       {(businessSheets || []).map((sheet) => (
                         <SidebarMenuSubItem key={sheet.id}>
-                          <SidebarMenuSubButton asChild data-active={location === `/tables/${sheet.id}`}>
-                            <Link href={`/tables/${sheet.id}`} data-testid={`link-sheet-${sheet.id}`}>
+                          <SidebarMenuSubButton asChild data-active={location === `/sections/${sheet.sectionId}/tables/${sheet.id}`}>
+                            <Link href={`/sections/${sheet.sectionId}/tables/${sheet.id}`} data-testid={`link-sheet-${sheet.id}`}>
                               <Table2 className="w-3.5 h-3.5" />
                               <span className="truncate">{sheet.name}</span>
                             </Link>
