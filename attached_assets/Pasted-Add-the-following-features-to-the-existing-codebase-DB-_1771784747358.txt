@@ -1,0 +1,345 @@
+Add the following features to the existing codebase (DB migrations, UI, backend services) without breaking current modules.
+
+1) SALES Section (confirm structure)
+
+Under SALES, keep:
+
+Appointment Setting (existing)
+
+Physical Sales (build out now)
+
+Permissions:
+
+Admin controls who can view/edit Physical Sales.
+
+2) Physical Sales: Walkthrough / Meeting Logging
+
+Add a Physical Sales area where a sales person can log a walkthrough/meeting with a structured form.
+
+Walkthrough fields
+
+Facility name (e.g., “Rowe Funeral Home”)
+
+Facility address (full fields or single string)
+
+Point of Contact (POC)
+
+POC name
+
+POC role/title (optional)
+
+POC phone
+
+POC email
+
+Facility schedule (e.g., “24/7”)
+
+Cleaning schedule requested (e.g., “Bi-Weekly”)
+
+Desired start date/month (e.g., “March”) (optional)
+
+PCA / Summary paragraph (free text)
+
+Statement of Work (SOW) broken into Areas:
+
+Each Area has:
+
+area_name (e.g., “Bathrooms”, “Lobby”, “Chapel”)
+
+tasks (a list of task lines; each as a string)
+
+Price quote (number) (e.g., 350)
+
+Internal notes (optional)
+
+Meeting date/time
+
+Salesperson (linked to logged-in user / salesperson profile)
+
+UI requirements
+
+Walkthrough list page (search by facility name, city, status)
+
+Walkthrough detail page (view/edit)
+
+Status workflow: Draft → Proposal Generated → Sent → Won/Lost
+
+3) Proposal Template Generation (PDF + View)
+
+Add a button on a walkthrough: Generate Proposal.
+
+Requirements:
+
+Generate a proposal document using our exact template.
+
+Populate:
+
+Facility name/address
+
+POC details
+
+Facility schedule / cleaning schedule
+
+PCA paragraph
+
+Statement of Work (Areas + tasks formatted cleanly)
+
+Price
+
+Company info (Mirola Cleaning Services)
+
+Save generated proposal to walkthrough record (PDF file path/URL + created timestamp).
+
+Allow re-generating (overwrite is fine; versioning optional).
+
+Implementation:
+
+Use server-side PDF generator (pdf-lib, Puppeteer/Playwright HTML→PDF, or React-PDF).
+
+Build template as reusable HTML/CSS (recommended) so branding is consistent.
+
+NOTE: I will provide the exact proposal template file (PDF/DOC) later; for now make it easy to swap/update the template.
+
+4) Email Draft Generator (Auto-populate)
+
+Add a button: Generate Email Draft.
+
+Requirements:
+
+Auto-generate email subject + body similar to our current format:
+
+Greeting using POC name
+
+“Pleasure meeting…” line
+
+Restate start date + cleaning schedule + focus areas
+
+“Attached proposal…” line
+
+Signature block with salesperson name + Mirola Cleaning Services
+
+Save draft to walkthrough record.
+
+Allow copying to clipboard.
+
+Store fields:
+
+email_subject
+
+email_body
+
+5) Salesperson Profiles + Mileage Pay Calculation
+
+Add a Salesperson Profile system.
+
+salesperson_profiles fields
+
+linked to a user account
+
+full name
+
+role/title (optional)
+
+phone
+
+email
+
+signature_block (text)
+
+home address (required)
+
+pay_rate_per_mile (default 1.5, admin editable)
+
+cached home_lat, home_lng (optional)
+
+On each walkthrough:
+
+compute distance_miles from salesperson home address → facility address
+
+compute mileage_pay = distance_miles × pay_rate_per_mile
+
+show on walkthrough detail + list views
+
+Distance requirements:
+
+Use a mapping/geocoding API (Google Maps Distance Matrix, Mapbox, or similar) to compute driving distance in miles.
+
+Cache geocoded coordinates for addresses and cache computed distances to avoid repeated API calls.
+
+If API fails, allow manual override for miles (Admin only), while automatic remains default.
+
+6) Data Model Additions (Prisma/DB)
+
+Add tables/models:
+
+physical_sales_walkthroughs
+
+id
+
+salesperson_user_id
+
+facility_name
+
+facility_address (string or structured)
+
+poc_name
+
+poc_title (optional)
+
+poc_phone
+
+poc_email
+
+facility_schedule
+
+cleaning_schedule
+
+desired_start (string/date optional)
+
+pca_summary (text)
+
+price_quote (decimal/int)
+
+status (draft/generated/sent/won/lost)
+
+distance_miles (decimal, computed/cached)
+
+mileage_pay (decimal, computed/cached)
+
+email_subject (nullable)
+
+email_body (nullable)
+
+proposal_pdf_url (nullable)
+
+created_at, updated_at
+
+physical_sales_sow_areas
+
+id
+
+walkthrough_id
+
+area_name
+
+sort_order
+
+physical_sales_sow_tasks
+
+id
+
+area_id
+
+task_text
+
+sort_order
+
+salesperson_profiles
+
+id
+
+user_id (unique)
+
+full_name
+
+phone
+
+email
+
+signature_block
+
+home_address
+
+home_lat, home_lng (cached)
+
+pay_rate_per_mile (default 1.5)
+
+created_at, updated_at
+
+address_geocache (optional but recommended)
+
+id
+
+address_string (unique)
+
+lat, lng
+
+created_at, updated_at
+
+7) UI Pages to Add (Physical Sales)
+
+Under SALES → Physical Sales:
+
+Walkthroughs list
+
+Create walkthrough form
+
+Walkthrough detail/edit
+
+Generate proposal button + proposal preview/download
+
+Generate email draft button + copy
+
+Salesperson profile page (edit home address + signature; admin can edit pay rate)
+
+8) Permissions
+
+Admin: full CRUD + can edit pay rate + can override miles
+
+Team member salesperson: can CRUD their own walkthroughs + generate proposal/email
+
+Optional: managers can view all walkthroughs if granted permission
+
+9) Acceptance Tests
+
+Salesperson creates a walkthrough with:
+
+facility name/address, POC name/phone/email, facility schedule, cleaning schedule, PCA summary, SOW areas+tasks, price
+
+App generates:
+
+proposal PDF and saves it to walkthrough
+
+email draft and saves it
+
+App calculates:
+
+driving distance in miles from salesperson home → facility
+
+mileage pay = miles × 1.5
+
+Walkthrough list shows facility + status + miles + pay
+
+Implement these additions in the existing codebase (DB migrations, UI, backend services), without breaking current modules.
+
+10) Test Data & Cleanup Requirement (Must Do)
+
+If any test data, dummy users, sample team members, fake walkthroughs, fake sales stats, sample cleaning jobs, or placeholder records are created during development or internal testing:
+
+All test/demo data must be clearly marked as is_test_data = true in the database (add this field where needed).
+
+Before finalizing the implementation, automatically delete all records where is_test_data = true.
+
+Do NOT leave:
+
+fake team members
+
+fake appointment setting stats
+
+fake cleaning jobs
+
+fake walkthroughs
+
+fake proposals
+
+fake collections or sheets
+
+The database must be clean and ready for real production use when I log in.
+
+Do not seed demo data in production.
+
+If seeding is necessary for development, implement a dev-only seed script that is NOT executed in production.
+
+Ensure there are no hardcoded test accounts and do not auto-create sample salespeople or sample members.
+
+System should start empty except for Admin account (if required).
