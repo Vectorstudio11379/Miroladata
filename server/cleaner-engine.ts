@@ -174,7 +174,7 @@ export function checkCleanerDuplicate(
 
 const DEFAULT_BUSINESS_KEYWORDS: Record<string, string[]> = {
   GYM: ["gym", "fitness", "crossfit", "workout", "training center", "athletic", "weight", "barbell", "iron", "muscle"],
-  DAYCARE: ["daycare", "day care", "childcare", "child care", "preschool", "pre-school", "nursery", "kids", "children", "toddler", "montessori", "early learning"],
+  DAYCARE: ["daycare", "day care", "childcare", "child care", "preschool", "pre-school", "nursery", "kids", "children", "toddler", "montessori", "early learning", "learning center", "learning centre", "academy", "after school", "afterschool", "head start", "headstart", "child development", "kiddie", "kidz", "lil ", "little ones", "tiny tots", "bright horizons", "kindercare", "kinder care", "child academy", "play school", "playschool", "infant", "pre-k", "prek"],
   RESTAURANT: ["restaurant", "cafe", "diner", "bistro", "grill", "pizza", "sushi", "taco", "burger", "kitchen", "eatery", "food"],
   SALON: ["salon", "barbershop", "barber", "hair", "beauty", "nail", "spa", "cosmetic", "styling"],
   DENTAL: ["dental", "dentist", "orthodont", "teeth", "oral"],
