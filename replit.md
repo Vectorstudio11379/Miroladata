@@ -1,7 +1,7 @@
 # MIRODATA
 
 ## Overview
-MIRODATA is a lead management web application that replaces Google Sheets for lead lists. It features spreadsheet-like editing, automatic CSV screening with custom rules, smart duplicate detection, and clean/flagged row separation.
+MIRODATA is a lead management web application for Mirola Enterprises. It features spreadsheet-like editing, automatic CSV screening with custom rules, smart duplicate detection, clean/flagged row separation, and section-based organization.
 
 ## Theme
 Black and red with white accents. Dark sidebar, red primary color (hsl 0 78% 50%), black/dark backgrounds.
@@ -13,11 +13,14 @@ Black and red with white accents. Dark sidebar, red primary color (hsl 0 78% 50%
 - **CSV Processing**: PapaParse for server-side CSV parsing
 
 ## Key Features
-- Email/password authentication with Admin and Curator roles
-- Project management (campaigns) with screening rule configuration
-- Tables within projects with spreadsheet-like inline cell editing
+- Username/password authentication with Admin and Team Member roles
+- Separate login flows for Admin and Team Member
+- Account request system: team members request accounts, admin approves/declines with permission assignment
+- Section-based organization (DATA_SHEETS for leads, CLEANING_OPS for operations)
+- Granular permissions: NONE/VIEW/EDIT per section or per table
+- Tables within sections with spreadsheet-like inline cell editing
 - CSV upload with column mapping
-- Screening rules engine (equals, in_list, not_empty, regex_match, min_digits, contains)
+- Per-table screening rules engine (equals, in_list, not_empty, regex_match, min_digits, contains)
 - Multi-location-aware duplicate detection (TRUE_DUPLICATE, POSSIBLE_DUPLICATE)
 - Clean vs Flagged row views
 - Export to CSV
@@ -31,12 +34,15 @@ Black and red with white accents. Dark sidebar, red primary color (hsl 0 78% 50%
 - `server/db.ts` - Database connection
 - `client/src/App.tsx` - Main React app with routing
 - `client/src/lib/auth.tsx` - Auth context provider
-- `client/src/pages/` - Page components (dashboard, project-view, table-view, etc.)
+- `client/src/pages/` - Page components (dashboard, section-view, table-view, admin-users, login, etc.)
 - `client/src/components/app-sidebar.tsx` - Sidebar navigation
 
-## Seed Accounts
-- Admin: admin@leadops.com / admin123
-- Curator: curator@leadops.com / curator123
+## Seed Account
+- Admin: username MIROLA / password AppcantLose321$
 
 ## Default Table Columns
-business_name, phone, town, state, zip_code, email, dm_name, website, instagram, facebook, linkedin, tracking, last_audit_date, curator_name
+business_name, phone, town, state, zip_code, email, dm_name, website, instagram, facebook, linkedin, curator_name
+
+## Sections
+- DATA_SHEETS: Lead data sheets with metadata (sheetCategory, state, businessType)
+- CLEANING_OPS: Operations management with default tables (Cleaners, Complaints, Accounts/Buildings)

@@ -6,8 +6,7 @@ import type { User } from "@shared/schema";
 type AuthContextType = {
   user: User | null;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string, name: string, role: string) => Promise<void>;
+  login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 };
 
@@ -31,17 +30,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   });
 
   const loginMutation = useMutation({
-    mutationFn: async ({ email, password }: { email: string; password: string }) => {
-      await apiRequest("POST", "/api/auth/login", { email, password });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
-    },
-  });
-
-  const registerMutation = useMutation({
-    mutationFn: async (data: { email: string; password: string; name: string; role: string }) => {
-      await apiRequest("POST", "/api/auth/register", data);
+    mutationFn: async ({ username, password }: { username: string; password: string }) => {
+      await apiRequest("POST", "/api/auth/login", { username, password });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
@@ -57,20 +47,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     },
   });
 
-  const login = useCallback(async (email: string, password: string) => {
-    await loginMutation.mutateAsync({ email, password });
+  const login = useCallback(async (username: string, password: string) => {
+    await loginMutation.mutateAsync({ username, password });
   }, [loginMutation]);
-
-  const register = useCallback(async (email: string, password: string, name: string, role: string) => {
-    await registerMutation.mutateAsync({ email, password, name, role });
-  }, [registerMutation]);
 
   const logout = useCallback(async () => {
     await logoutMutation.mutateAsync();
   }, [logoutMutation]);
 
   return (
-    <AuthContext.Provider value={{ user: user ?? null, isLoading, login, register, logout }}>
+    <AuthContext.Provider value={{ user: user ?? null, isLoading, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

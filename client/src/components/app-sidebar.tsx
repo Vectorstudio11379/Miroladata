@@ -13,7 +13,7 @@ import {
   SidebarHeader,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { FileSpreadsheet, Settings, LogOut, LayoutDashboard, Wrench, Table2 } from "lucide-react";
+import { FileSpreadsheet, Settings, LogOut, LayoutDashboard, Wrench, Table2, UserPlus } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +25,10 @@ export function AppSidebar() {
 
   const { data: sections } = useQuery<Section[]>({
     queryKey: ["/api/sections"],
+  });
+
+  const { data: stats } = useQuery<{ pendingRequests?: number }>({
+    queryKey: ["/api/stats"],
   });
 
   const dataSections = sections?.filter(s => s.sectionType === "DATA_SHEETS") || [];
@@ -118,6 +122,11 @@ export function AppSidebar() {
                     <Link href="/admin/users">
                       <Settings className="w-4 h-4" />
                       <span>Manage Team</span>
+                      {(stats?.pendingRequests ?? 0) > 0 && (
+                        <Badge variant="destructive" className="ml-auto h-5 min-w-5 p-0 flex items-center justify-center text-xs">
+                          {stats?.pendingRequests}
+                        </Badge>
+                      )}
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

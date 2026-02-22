@@ -9,14 +9,27 @@ export const duplicateModeEnum = pgEnum("duplicate_mode", ["STRICT", "STANDARD"]
 export const sectionTypeEnum = pgEnum("section_type", ["DATA_SHEETS", "CLEANING_OPS"]);
 export const sheetCategoryEnum = pgEnum("sheet_category", ["STATE_SHEET", "BUSINESS_SHEET"]);
 export const accessLevelEnum = pgEnum("access_level", ["NONE", "VIEW", "EDIT"]);
+export const requestStatusEnum = pgEnum("request_status", ["pending", "approved", "declined"]);
 
 export const users = pgTable("users", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-  email: text("email").notNull().unique(),
+  username: text("username").notNull().unique(),
   password: text("password").notNull(),
   name: text("name").notNull(),
   role: roleEnum("role").notNull().default("team_member"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const accountRequests = pgTable("account_requests", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  username: text("username").notNull(),
+  name: text("name").notNull(),
+  password: text("password").notNull(),
+  status: requestStatusEnum("status").notNull().default("pending"),
+  declineReason: text("decline_reason"),
+  reviewedBy: integer("reviewed_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  reviewedAt: timestamp("reviewed_at"),
 });
 
 export const sections = pgTable("sections", {
@@ -122,16 +135,17 @@ export const insertRowSchema = createInsertSchema(rows).omit({ id: true, created
 export const insertScreeningRuleSchema = createInsertSchema(screeningRules).omit({ id: true, createdAt: true });
 export const insertColumnMappingSchema = createInsertSchema(columnMappings).omit({ id: true, createdAt: true });
 export const insertPermissionSchema = createInsertSchema(permissions).omit({ id: true, createdAt: true });
+export const insertAccountRequestSchema = createInsertSchema(accountRequests).omit({ id: true, createdAt: true, reviewedAt: true });
 
 export const loginSchema = z.object({
-  email: z.string().email(),
+  username: z.string().min(1),
   password: z.string().min(6),
 });
 
-export const registerSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6),
-  name: z.string().min(1),
+export const accountRequestFormSchema = z.object({
+  username: z.string().min(3, "Username must be at least 3 characters"),
+  name: z.string().min(1, "Full name is required"),
+  password: z.string().min(6, "Password must be at least 6 characters"),
 });
 
 export type User = typeof users.$inferSelect;
@@ -148,3 +162,5 @@ export type ColumnMapping = typeof columnMappings.$inferSelect;
 export type InsertColumnMapping = z.infer<typeof insertColumnMappingSchema>;
 export type Permission = typeof permissions.$inferSelect;
 export type InsertPermission = z.infer<typeof insertPermissionSchema>;
+export type AccountRequest = typeof accountRequests.$inferSelect;
+export type InsertAccountRequest = z.infer<typeof insertAccountRequestSchema>;

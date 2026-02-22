@@ -6,17 +6,10 @@ export async function seedDatabase() {
   if (existingUsers.length > 0) return;
 
   const admin = await storage.createUser({
-    email: "admin@leadops.com",
-    password: "admin123",
-    name: "Sarah Mitchell",
+    username: "MIROLA",
+    password: "AppcantLose321$",
+    name: "Admin",
     role: "admin",
-  });
-
-  const teamMember = await storage.createUser({
-    email: "team@leadops.com",
-    password: "team123",
-    name: "James Rodriguez",
-    role: "team_member",
   });
 
   const dataSection = await storage.createSection({
@@ -86,7 +79,7 @@ export async function seedDatabase() {
       instagram: "@sunshinedaycare",
       facebook: "facebook.com/sunshinedaycare",
       linkedin: "",
-      curator_name: teamMember.name,
+      curator_name: "Admin",
     },
     {
       business_name: "Little Stars Academy",
@@ -100,7 +93,7 @@ export async function seedDatabase() {
       instagram: "@littlestars",
       facebook: "",
       linkedin: "linkedin.com/company/littlestarsacademy",
-      curator_name: teamMember.name,
+      curator_name: "Admin",
     },
     {
       business_name: "Happy Kids Learning Center",
@@ -114,7 +107,7 @@ export async function seedDatabase() {
       instagram: "",
       facebook: "facebook.com/happykidslearning",
       linkedin: "",
-      curator_name: teamMember.name,
+      curator_name: "Admin",
     },
     {
       business_name: "Bright Futures Daycare",
@@ -128,7 +121,7 @@ export async function seedDatabase() {
       instagram: "@brightfuturesdaycare",
       facebook: "",
       linkedin: "",
-      curator_name: teamMember.name,
+      curator_name: "Admin",
     },
     {
       business_name: "Rainbow Child Care",
@@ -142,7 +135,7 @@ export async function seedDatabase() {
       instagram: "@rainbowchildcare",
       facebook: "facebook.com/rainbowchildcare",
       linkedin: "linkedin.com/company/rainbowchildcare",
-      curator_name: teamMember.name,
+      curator_name: "Admin",
     },
   ];
 
@@ -152,46 +145,31 @@ export async function seedDatabase() {
       data: rowData,
       status: "clean",
       flagReasons: [],
-      curatorName: teamMember.name,
+      curatorName: "Admin",
     });
   }
 
-  const cleanersTable = await storage.createTable({
+  await storage.createTable({
     sectionId: cleaningSection.id,
     name: "Cleaners",
     columns: CLEANERS_COLUMNS,
     duplicateMode: "STANDARD",
   });
 
-  const complaintsTable = await storage.createTable({
+  await storage.createTable({
     sectionId: cleaningSection.id,
     name: "Complaints",
     columns: COMPLAINTS_COLUMNS,
     duplicateMode: "STANDARD",
   });
 
-  const accountsTable = await storage.createTable({
+  await storage.createTable({
     sectionId: cleaningSection.id,
     name: "Accounts/Buildings",
     columns: ACCOUNTS_COLUMNS,
     duplicateMode: "STANDARD",
   });
 
-  await storage.setPermission({
-    userId: teamMember.id,
-    sectionId: dataSection.id,
-    tableId: null,
-    accessLevel: "EDIT",
-  });
-
-  await storage.setPermission({
-    userId: teamMember.id,
-    sectionId: cleaningSection.id,
-    tableId: null,
-    accessLevel: "VIEW",
-  });
-
   console.log("Database seeded successfully");
-  console.log("  Admin: admin@leadops.com / admin123");
-  console.log("  Team Member: team@leadops.com / team123");
+  console.log("  Admin: MIROLA / AppcantLose321$");
 }

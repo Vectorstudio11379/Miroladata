@@ -91,30 +91,13 @@ export async function registerRoutes(
     })
   );
 
-  app.post("/api/auth/register", async (req: Request, res: Response) => {
-    try {
-      const { email, password, name } = req.body;
-      if (!email || !password || !name) {
-        return res.status(400).json({ message: "Email, password, and name are required" });
-      }
-      const existing = await storage.getUserByEmail(email);
-      if (existing) {
-        return res.status(400).json({ message: "Email already registered" });
-      }
-      const allUsers = await storage.getAllUsers();
-      const role = allUsers.length === 0 ? "admin" : "team_member";
-      const user = await storage.createUser({ email, password, name, role });
-      req.session.userId = user.id;
-      res.json({ id: user.id, email: user.email, name: user.name, role: user.role });
-    } catch (err: any) {
-      res.status(500).json({ message: err.message });
-    }
-  });
-
   app.post("/api/auth/login", async (req: Request, res: Response) => {
     try {
-      const { email, password } = req.body;
-      const user = await storage.getUserByEmail(email);
+      const { username, password } = req.body;
+      if (!username || !password) {
+        return res.status(400).json({ message: "Username and password are required" });
+      }
+      const user = await storage.getUserByUsername(username);
       if (!user) {
         return res.status(401).json({ message: "Invalid credentials" });
       }
@@ -123,7 +106,7 @@ export async function registerRoutes(
         return res.status(401).json({ message: "Invalid credentials" });
       }
       req.session.userId = user.id;
-      res.json({ id: user.id, email: user.email, name: user.name, role: user.role });
+      res.json({ id: user.id, username: user.username, name: user.name, role: user.role });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -137,7 +120,7 @@ export async function registerRoutes(
     if (!user) {
       return res.status(401).json({ message: "User not found" });
     }
-    res.json({ id: user.id, email: user.email, name: user.name, role: user.role, createdAt: user.createdAt });
+    res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt });
   });
 
   app.post("/api/auth/logout", (req: Request, res: Response) => {
@@ -145,9 +128,108 @@ export async function registerRoutes(
     res.json({ ok: true });
   });
 
+  app.post("/api/account-requests", async (req: Request, res: Response) => {
+    try {
+      const { username, name, password } = req.body;
+      if (!username || !name || !password) {
+        return res.status(400).json({ message: "Username, name, and password are required" });
+      }
+      if (password.length < 6) {
+        return res.status(400).json({ message: "Password must be at least 6 characters" });
+      }
+      const existingUser = await storage.getUserByUsername(username);
+      if (existingUser) {
+        return res.status(400).json({ message: "Username is already taken" });
+      }
+      const existingRequests = await storage.getAccountRequests("pending");
+      const alreadyRequested = existingRequests.find(r => r.username.toLowerCase() === username.toLowerCase());
+      if (alreadyRequested) {
+        return res.status(400).json({ message: "An account request with this username is already pending" });
+      }
+      const request = await storage.createAccountRequest({ username, name, password, status: "pending" });
+      res.json({ id: request.id, username: request.username, name: request.name, status: request.status, createdAt: request.createdAt });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/admin/account-requests", requireAdmin, async (req: Request, res: Response) => {
+    const status = req.query.status as string | undefined;
+    const requests = await storage.getAccountRequests(status);
+    res.json(requests.map(r => ({
+      id: r.id,
+      username: r.username,
+      name: r.name,
+      status: r.status,
+      declineReason: r.declineReason,
+      createdAt: r.createdAt,
+      reviewedAt: r.reviewedAt,
+    })));
+  });
+
+  app.post("/api/admin/account-requests/:id/approve", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const request = await storage.getAccountRequest(Number(req.params.id));
+      if (!request) return res.status(404).json({ message: "Request not found" });
+      if (request.status !== "pending") return res.status(400).json({ message: "Request already reviewed" });
+
+      const existingUser = await storage.getUserByUsername(request.username);
+      if (existingUser) {
+        return res.status(400).json({ message: "Username is already taken by another user" });
+      }
+
+      const newUser = await db_createUserWithHashedPassword(request.username, request.password, request.name);
+
+      const { permissions: permList } = req.body;
+      if (permList && Array.isArray(permList)) {
+        for (const p of permList) {
+          await storage.setPermission({
+            userId: newUser.id,
+            sectionId: p.sectionId || null,
+            tableId: p.tableId || null,
+            accessLevel: p.accessLevel,
+          });
+        }
+      }
+
+      await storage.updateAccountRequest(request.id, {
+        status: "approved" as any,
+        reviewedBy: req.session.userId!,
+        reviewedAt: new Date(),
+      });
+
+      res.json({ user: { id: newUser.id, username: newUser.username, name: newUser.name, role: newUser.role } });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/admin/account-requests/:id/decline", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const request = await storage.getAccountRequest(Number(req.params.id));
+      if (!request) return res.status(404).json({ message: "Request not found" });
+      if (request.status !== "pending") return res.status(400).json({ message: "Request already reviewed" });
+
+      await storage.updateAccountRequest(request.id, {
+        status: "declined" as any,
+        declineReason: req.body.reason || null,
+        reviewedBy: req.session.userId!,
+        reviewedAt: new Date(),
+      });
+
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/stats", requireAuth, async (req: Request, res: Response) => {
     const user = await storage.getUser(req.session.userId!);
     const stats = await storage.getStats(req.session.userId!, user?.role === "admin");
+    if (user?.role === "admin") {
+      const pendingRequests = await storage.getAccountRequests("pending");
+      (stats as any).pendingRequests = pendingRequests.length;
+    }
     res.json(stats);
   });
 
@@ -580,7 +662,7 @@ export async function registerRoutes(
 
   app.get("/api/admin/users", requireAdmin, async (_req: Request, res: Response) => {
     const userList = await storage.getAllUsers();
-    res.json(userList.map((u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, createdAt: u.createdAt })));
+    res.json(userList.map((u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt })));
   });
 
   app.get("/api/admin/users/:userId/permissions", requireAdmin, async (req: Request, res: Response) => {
@@ -616,11 +698,24 @@ export async function registerRoutes(
     try {
       const updated = await storage.updateUserRole(Number(req.params.userId), req.body.role);
       if (!updated) return res.status(404).json({ message: "User not found" });
-      res.json({ id: updated.id, email: updated.email, name: updated.name, role: updated.role });
+      res.json({ id: updated.id, username: updated.username, name: updated.name, role: updated.role });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
   });
 
   return httpServer;
+}
+
+import { db } from "./db";
+import { users } from "@shared/schema";
+
+async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string) {
+  const [created] = await db.insert(users).values({
+    username,
+    password: hashedPassword,
+    name,
+    role: "team_member",
+  }).returning();
+  return created;
 }

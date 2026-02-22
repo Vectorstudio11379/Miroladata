@@ -1,7 +1,7 @@
 import { db } from "./db";
 import { eq, and, sql, desc, count, or } from "drizzle-orm";
 import {
-  users, sections, tables, rows, screeningRules, columnMappings, permissions,
+  users, sections, tables, rows, screeningRules, columnMappings, permissions, accountRequests,
   type User, type InsertUser,
   type Section, type InsertSection,
   type Table, type InsertTable,
@@ -9,16 +9,22 @@ import {
   type ScreeningRule, type InsertScreeningRule,
   type ColumnMapping, type InsertColumnMapping,
   type Permission, type InsertPermission,
+  type AccountRequest, type InsertAccountRequest,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
 export interface IStorage {
   getUser(id: number): Promise<User | undefined>;
-  getUserByEmail(email: string): Promise<User | undefined>;
+  getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
   getAllUsers(): Promise<User[]>;
   updateUserRole(id: number, role: string): Promise<User | undefined>;
+
+  createAccountRequest(req: InsertAccountRequest): Promise<AccountRequest>;
+  getAccountRequests(status?: string): Promise<AccountRequest[]>;
+  getAccountRequest(id: number): Promise<AccountRequest | undefined>;
+  updateAccountRequest(id: number, data: Partial<AccountRequest>): Promise<AccountRequest | undefined>;
 
   getSections(): Promise<Section[]>;
   getSectionsByType(sectionType: string): Promise<Section[]>;
@@ -71,8 +77,8 @@ export class DatabaseStorage implements IStorage {
     return user;
   }
 
-  async getUserByEmail(email: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.email, email));
+  async getUserByUsername(username: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.username, username));
     return user;
   }
 
@@ -88,6 +94,29 @@ export class DatabaseStorage implements IStorage {
 
   async updateUserRole(id: number, role: string): Promise<User | undefined> {
     const [updated] = await db.update(users).set({ role: role as any }).where(eq(users.id, id)).returning();
+    return updated;
+  }
+
+  async createAccountRequest(req: InsertAccountRequest): Promise<AccountRequest> {
+    const hashedPassword = await bcrypt.hash(req.password, 10);
+    const [created] = await db.insert(accountRequests).values({ ...req, password: hashedPassword }).returning();
+    return created;
+  }
+
+  async getAccountRequests(status?: string): Promise<AccountRequest[]> {
+    if (status) {
+      return db.select().from(accountRequests).where(eq(accountRequests.status, status as any)).orderBy(desc(accountRequests.createdAt));
+    }
+    return db.select().from(accountRequests).orderBy(desc(accountRequests.createdAt));
+  }
+
+  async getAccountRequest(id: number): Promise<AccountRequest | undefined> {
+    const [req] = await db.select().from(accountRequests).where(eq(accountRequests.id, id));
+    return req;
+  }
+
+  async updateAccountRequest(id: number, data: Partial<AccountRequest>): Promise<AccountRequest | undefined> {
+    const [updated] = await db.update(accountRequests).set(data as any).where(eq(accountRequests.id, id)).returning();
     return updated;
   }
 
