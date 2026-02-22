@@ -96,6 +96,7 @@ export interface IStorage {
   deleteCleaningJob(id: number): Promise<void>;
   createCleaningJobRowsBatch(rowsData: InsertCleaningJobRow[]): Promise<CleaningJobRow[]>;
   getCleaningJobRows(jobId: number, options: { status?: string; bucket?: string; page: number; pageSize: number }): Promise<{ rows: CleaningJobRow[]; total: number }>;
+  getCleaningJobBucketCounts(jobId: number): Promise<{ clean: number; flagged: number; wrongState: number; duplicates: number; wrongBusiness: number }>;
   getAllCleaningJobRows(jobId: number): Promise<CleaningJobRow[]>;
   updateCleaningJobRow(id: number, data: Partial<CleaningJobRow>): Promise<CleaningJobRow | undefined>;
   deleteCleaningJobRows(jobId: number): Promise<void>;
@@ -466,7 +467,12 @@ export class DatabaseStorage implements IStorage {
     let countQuery = db.select({ count: count() }).from(cleaningJobRows).where(and(...conditions));
 
     if (options.bucket) {
-      const bucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE ${options.bucket + '%'})`;
+      let bucketFilter;
+      if (options.bucket === "wrong_business_type") {
+        bucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' IN ('wrong_business_type', 'needs_review_business_type'))`;
+      } else {
+        bucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE ${options.bucket + '%'})`;
+      }
       baseQuery = db.select().from(cleaningJobRows).where(and(...conditions, bucketFilter));
       countQuery = db.select({ count: count() }).from(cleaningJobRows).where(and(...conditions, bucketFilter));
     }
@@ -475,13 +481,39 @@ export class DatabaseStorage implements IStorage {
     const total = Number(totalResult?.count || 0);
 
     const offset = (options.page - 1) * options.pageSize;
+    let rowBucketFilter;
+    if (options.bucket === "wrong_business_type") {
+      rowBucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' IN ('wrong_business_type', 'needs_review_business_type'))`;
+    } else if (options.bucket) {
+      rowBucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE ${options.bucket + '%'})`;
+    }
     const resultRows = await db.select().from(cleaningJobRows)
-      .where(options.bucket
-        ? and(...conditions, sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE ${options.bucket + '%'})`)
+      .where(rowBucketFilter
+        ? and(...conditions, rowBucketFilter)
         : and(...conditions))
       .limit(options.pageSize).offset(offset).orderBy(cleaningJobRows.id);
 
     return { rows: resultRows, total };
+  }
+
+  async getCleaningJobBucketCounts(jobId: number): Promise<{ clean: number; flagged: number; wrongState: number; duplicates: number; wrongBusiness: number }> {
+    const allRows = await db.select({
+      resultStatus: cleaningJobRows.resultStatus,
+      reasons: cleaningJobRows.reasons,
+    }).from(cleaningJobRows).where(eq(cleaningJobRows.jobId, jobId));
+
+    let clean = 0, flagged = 0, wrongState = 0, duplicates = 0, wrongBusiness = 0;
+    for (const row of allRows) {
+      if (row.resultStatus === "clean") { clean++; continue; }
+      flagged++;
+      const reasons = (row.reasons as any[]) || [];
+      for (const r of reasons) {
+        if (r.type === "wrong_state") wrongState++;
+        else if (r.type?.includes("duplicate")) duplicates++;
+        else if (r.type === "wrong_business_type" || r.type === "needs_review_business_type") wrongBusiness++;
+      }
+    }
+    return { clean, flagged, wrongState, duplicates, wrongBusiness };
   }
 
   async getAllCleaningJobRows(jobId: number): Promise<CleaningJobRow[]> {

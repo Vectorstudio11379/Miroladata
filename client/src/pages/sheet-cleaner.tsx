@@ -472,10 +472,12 @@ function RunningStep({ jobId, onComplete }: { jobId: number; onComplete: () => v
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/cleaner/jobs", jobId] });
       queryClient.invalidateQueries({ queryKey: ["/api/cleaner/jobs"] });
+      queryClient.invalidateQueries({ queryKey: [`/api/cleaner/jobs/${jobId}/counts`] });
       onComplete();
     },
     onError: (err: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/cleaner/jobs", jobId] });
+      queryClient.invalidateQueries({ queryKey: [`/api/cleaner/jobs/${jobId}/counts`] });
       onComplete();
     },
   });
@@ -502,6 +504,10 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
   const { toast } = useToast();
   const [, setLocation] = useLocation();
   const { data: job, isLoading: jobLoading } = useQuery<CleaningJob>({ queryKey: ["/api/cleaner/jobs", jobId] });
+  const { data: liveCounts } = useQuery<{ clean: number; flagged: number; wrongState: number; duplicates: number; wrongBusiness: number }>({
+    queryKey: [`/api/cleaner/jobs/${jobId}/counts`],
+    enabled: !!job && job.status === "completed",
+  });
   const [viewFilter, setViewFilter] = useState<string>("all");
   const [bucketFilter, setBucketFilter] = useState<string>("");
   const [page, setPage] = useState(1);
@@ -601,10 +607,10 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <StatCard label="Total Rows" value={job.totalRows ?? 0} icon={<FileSpreadsheet className="w-4 h-4" />} />
-        <StatCard label="Clean" value={job.cleanRows ?? 0} icon={<CheckCircle2 className="w-4 h-4 text-green-500" />} color="text-green-500" />
-        <StatCard label="Wrong State" value={job.wrongStateCount ?? 0} icon={<MapPin className="w-4 h-4 text-orange-500" />} color="text-orange-500" />
-        <StatCard label="Duplicates" value={job.duplicatesCount ?? 0} icon={<Copy className="w-4 h-4 text-blue-500" />} color="text-blue-500" />
-        <StatCard label="Wrong Business" value={job.wrongBusinessCount ?? 0} icon={<Building2 className="w-4 h-4 text-purple-500" />} color="text-purple-500" />
+        <StatCard label="Clean" value={liveCounts?.clean ?? job.cleanRows ?? 0} icon={<CheckCircle2 className="w-4 h-4 text-green-500" />} color="text-green-500" />
+        <StatCard label="Wrong State" value={liveCounts?.wrongState ?? job.wrongStateCount ?? 0} icon={<MapPin className="w-4 h-4 text-orange-500" />} color="text-orange-500" />
+        <StatCard label="Duplicates" value={liveCounts?.duplicates ?? job.duplicatesCount ?? 0} icon={<Copy className="w-4 h-4 text-blue-500" />} color="text-blue-500" />
+        <StatCard label="Wrong Business" value={liveCounts?.wrongBusiness ?? job.wrongBusinessCount ?? 0} icon={<Building2 className="w-4 h-4 text-purple-500" />} color="text-purple-500" />
       </div>
 
       <div className="flex items-center gap-2 flex-wrap">
@@ -623,7 +629,7 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
           data-testid="filter-clean"
         >
           <CheckCircle2 className="w-3 h-3 mr-1" />
-          Clean ({job.cleanRows ?? 0})
+          Clean ({liveCounts?.clean ?? job.cleanRows ?? 0})
         </Button>
         <Button
           size="sm"
@@ -632,7 +638,7 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
           data-testid="filter-flagged"
         >
           <AlertTriangle className="w-3 h-3 mr-1" />
-          Flagged ({job.flaggedRows ?? 0})
+          Flagged ({liveCounts?.flagged ?? job.flaggedRows ?? 0})
         </Button>
 
         <span className="text-muted-foreground px-1">|</span>
@@ -644,7 +650,7 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
           data-testid="filter-wrong-state"
         >
           <MapPin className="w-3 h-3 mr-1 text-orange-500" />
-          Wrong State
+          Wrong State ({liveCounts?.wrongState ?? 0})
         </Button>
         <Button
           size="sm"
@@ -653,21 +659,41 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
           data-testid="filter-duplicates"
         >
           <Copy className="w-3 h-3 mr-1 text-blue-500" />
-          Duplicates
+          Duplicates ({liveCounts?.duplicates ?? 0})
         </Button>
         <Button
           size="sm"
-          variant={bucketFilter.startsWith("wrong_business") || bucketFilter.startsWith("needs_review") ? "default" : "outline"}
-          onClick={() => { setViewFilter("flagged"); setBucketFilter("wrong_business"); setPage(1); }}
+          variant={bucketFilter === "wrong_business_type" ? "default" : "outline"}
+          onClick={() => { setViewFilter("flagged"); setBucketFilter("wrong_business_type"); setPage(1); }}
           data-testid="filter-wrong-business"
         >
           <Building2 className="w-3 h-3 mr-1 text-purple-500" />
-          Wrong Business
+          Wrong Business ({liveCounts?.wrongBusiness ?? 0})
         </Button>
       </div>
 
       <Card className="overflow-hidden">
-        <div className="overflow-x-auto" style={{ maxWidth: "100%", WebkitOverflowScrolling: "touch" }}>
+        <div
+          className="overflow-x-auto"
+          style={{ maxWidth: "100%" }}
+          onScroll={(e) => {
+            const target = e.currentTarget;
+            const sibling = target.nextElementSibling as HTMLElement | null;
+            if (sibling) sibling.scrollLeft = target.scrollLeft;
+          }}
+          data-testid="top-scrollbar"
+        >
+          <div style={{ height: "1px", minWidth: `${columns.length * 200 + 300}px` }} />
+        </div>
+        <div
+          className="overflow-x-auto"
+          style={{ maxWidth: "100%", WebkitOverflowScrolling: "touch" }}
+          onScroll={(e) => {
+            const target = e.currentTarget;
+            const sibling = target.previousElementSibling as HTMLElement | null;
+            if (sibling) sibling.scrollLeft = target.scrollLeft;
+          }}
+        >
           <table className="text-sm" style={{ minWidth: `${columns.length * 200 + 300}px` }} data-testid="table-cleaner-results">
             <thead>
               <tr className="border-b bg-muted/50">

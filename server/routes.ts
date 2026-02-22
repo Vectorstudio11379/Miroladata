@@ -955,6 +955,13 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/cleaner/jobs/:id/counts", requireAuth, async (req: Request, res: Response) => {
+    const job = await storage.getCleaningJob(Number(req.params.id));
+    if (!job) return res.status(404).json({ message: "Job not found" });
+    const counts = await storage.getCleaningJobBucketCounts(job.id);
+    res.json(counts);
+  });
+
   app.get("/api/cleaner/jobs/:id/rows", requireAuth, async (req: Request, res: Response) => {
     const job = await storage.getCleaningJob(Number(req.params.id));
     if (!job) return res.status(404).json({ message: "Job not found" });
