@@ -573,7 +573,7 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
   const columns = (job.columns as string[]) || [];
 
   return (
-    <div className="p-6 max-w-[90rem] mx-auto space-y-6">
+    <div className="p-6 space-y-6" style={{ maxWidth: "100%", width: "100%" }}>
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-results">
@@ -666,16 +666,16 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
         </Button>
       </div>
 
-      <Card>
-        <div className="overflow-x-auto">
-          <table className="text-sm min-w-max" data-testid="table-cleaner-results">
+      <Card className="overflow-hidden">
+        <div className="overflow-x-auto" style={{ maxWidth: "100%", WebkitOverflowScrolling: "touch" }}>
+          <table className="text-sm" style={{ minWidth: `${columns.length * 200 + 300}px` }} data-testid="table-cleaner-results">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="text-left p-3 font-medium w-10">#</th>
-                <th className="text-left p-3 font-medium w-24">Status</th>
-                <th className="text-left p-3 font-medium min-w-[140px]">Issues</th>
-                {columns.slice(0, 8).map(col => (
-                  <th key={col} className="text-left p-3 font-medium whitespace-nowrap min-w-[180px]">{col}</th>
+                <th className="text-left p-3 font-medium" style={{ minWidth: "50px", width: "50px" }}>#</th>
+                <th className="text-left p-3 font-medium" style={{ minWidth: "90px", width: "90px" }}>Status</th>
+                <th className="text-left p-3 font-medium" style={{ minWidth: "130px", width: "130px" }}>Issues</th>
+                {columns.map(col => (
+                  <th key={col} className="text-left p-3 font-medium whitespace-nowrap" style={{ minWidth: "200px" }}>{col}</th>
                 ))}
               </tr>
             </thead>
@@ -695,15 +695,15 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
               ) : (
                 rowsData.rows.map((row, idx) => (
                   <tr key={row.id} className="border-b hover:bg-muted/30" data-testid={`row-cleaner-${row.id}`}>
-                    <td className="p-3 text-muted-foreground">{(page - 1) * pageSize + idx + 1}</td>
-                    <td className="p-3">
+                    <td className="p-3 text-muted-foreground" style={{ minWidth: "50px" }}>{(page - 1) * pageSize + idx + 1}</td>
+                    <td className="p-3" style={{ minWidth: "90px" }}>
                       {row.resultStatus === "clean" ? (
                         <Badge variant="outline" className="text-green-500 border-green-500/30">Clean</Badge>
                       ) : (
                         <Badge variant="destructive">Flagged</Badge>
                       )}
                     </td>
-                    <td className="p-3">
+                    <td className="p-3" style={{ minWidth: "130px" }}>
                       {(row.reasons as any[])?.map((r: any, i: number) => (
                         <div key={i} className="text-xs mb-1">
                           <Badge variant="outline" className={
@@ -718,10 +718,10 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
                         </div>
                       )) || null}
                     </td>
-                    {columns.slice(0, 8).map(col => {
+                    {columns.map(col => {
                       const cellValue = (row.data as Record<string, string>)?.[col] || "";
                       return (
-                        <td key={col} className="p-3 min-w-[180px]" title={cellValue}>
+                        <td key={col} className="p-3" style={{ minWidth: "200px" }} title={cellValue}>
                           <span className="block whitespace-nowrap">{cellValue}</span>
                         </td>
                       );

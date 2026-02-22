@@ -260,20 +260,24 @@ const DEFAULT_BUSINESS_KEYWORDS: Record<string, string[]> = {
   "ADULT DAYCARE": [
     "adult daycare", "adult day care", "adult day", "adult medical day",
     "adult day health", "adult day program", "adult day service",
+    "adult training", "adult social", "adult med ", "adult med day",
+    "adult health", "adult care", "adult center", "adult centre",
+    "adult community", "adult service", "adult medical",
     "senior day", "senior daycare", "senior day care", "senior care",
     "elder care", "eldercare", "elder day",
-    "adult care", "adult health day", "medical day care", "medical daycare",
-    "adult medical", "day program", "day health",
+    "adult health day", "medical day care", "medical daycare",
+    "day program", "day health",
     "assisted living", "senior living", "senior center", "senior centre",
     "aging", "aged care", "geriatric", "dementia", "alzheimer",
-    "respite care", "respite", "adult service",
-    "adult community", "adult center", "adult centre",
+    "respite care", "respite",
     "companion care", "home care", "homecare",
     "active day", "prestige", "paradise",
     "communicare", "town square",
     "rising star", "stars adult", "elite caring",
     "love and care", "happiness", "sarahcare",
     "bright moment", "princeton adult", "caring",
+    "sweet home", "happy days", "new life adult", "xanadu",
+    "buckingham", "passaic county elks", "camden adult",
   ],
   RESTAURANT: [
     "restaurant", "cafe", "diner", "bistro", "grill", "pizza", "sushi",
@@ -410,6 +414,13 @@ export function checkWrongBusinessType(
   if (matchesTarget) return null;
 
   if (combined.includes(targetBusinessType.toLowerCase().trim())) return null;
+
+  const combinedNoSpaces = combined.replace(/[\s_-]+/g, "");
+  const targetNoSpaces = targetBusinessType.toLowerCase().trim().replace(/[\s_-]+/g, "");
+  if (combinedNoSpaces.includes(targetNoSpaces)) return null;
+
+  const targetWords = targetBusinessType.toLowerCase().trim().split(/[\s_-]+/).filter(w => w.length > 2);
+  if (targetWords.length > 0 && targetWords.every(tw => combined.includes(tw))) return null;
 
   let bestMatch: { type: string; score: number } | null = null;
   for (const [type, keywords] of Object.entries(keywordMap)) {
