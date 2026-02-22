@@ -80,9 +80,7 @@ export default function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const dailyMessage = useMemo(() => {
-    const today = new Date();
-    const seed = today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate();
-    return LOGIN_MESSAGES[seed % LOGIN_MESSAGES.length];
+    return LOGIN_MESSAGES[Math.floor(Math.random() * LOGIN_MESSAGES.length)];
   }, []);
   const [reqUsername, setReqUsername] = useState("");
   const [reqName, setReqName] = useState("");

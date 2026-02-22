@@ -59,9 +59,7 @@ export default function Dashboard() {
   });
 
   const dailyMessage = useMemo(() => {
-    const today = new Date();
-    const seed = today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate();
-    return MOTIVATIONAL_MESSAGES[seed % MOTIVATIONAL_MESSAGES.length];
+    return MOTIVATIONAL_MESSAGES[Math.floor(Math.random() * MOTIVATIONAL_MESSAGES.length)];
   }, []);
 
   const dataSections = sections?.filter(s => s.sectionType === "DATA_SHEETS") || [];
