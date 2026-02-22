@@ -18,6 +18,14 @@ import {
 } from "lucide-react";
 import type { CleaningAccount, CleaningScheduleEntry } from "@shared/schema";
 
+const BUILDING_TYPES = [
+  "Office", "Daycare", "Gym", "Car Dealership", "Medical Office", "Dental Office",
+  "Church", "School", "Warehouse", "Retail Store", "Restaurant", "Bank",
+  "Salon / Spa", "Auto Shop", "Veterinary Clinic", "Law Office",
+  "Real Estate Office", "Community Center", "Government Building",
+  "Industrial", "Other",
+];
+
 const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const CADENCE_OPTIONS: { value: CleaningScheduleEntry["cadence"]; label: string }[] = [
   { value: "every", label: "Every week" },
@@ -356,6 +364,9 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
                       <div className="min-w-0">
                         <h3 className="font-semibold truncate" data-testid={`text-account-name-${account.id}`}>{account.name}</h3>
                         <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
+                          {account.buildingType && (
+                            <Badge variant="outline" className="text-[10px] px-1.5 py-0">{account.buildingType}</Badge>
+                          )}
                           {account.city && account.state && (
                             <span className="flex items-center gap-1">
                               <MapPin className="w-3 h-3" />
@@ -410,7 +421,7 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
   const [form, setForm] = useState({
     name: "", address: "", city: "", state: "", zip: "",
     startDate: "", grossRevenue: "", laborCost: "",
-    frequency: "", scopeNotes: "",
+    frequency: "", scopeNotes: "", buildingType: "",
     contactName: "", contactEmail: "", contactPhone: "",
     pointOfContact: "", notes: "", status: "active",
   });
@@ -477,6 +488,17 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Building Type</Label>
+              <Select value={form.buildingType} onValueChange={v => update("buildingType", v)}>
+                <SelectTrigger data-testid="select-building-type"><SelectValue placeholder="Select type..." /></SelectTrigger>
+                <SelectContent>
+                  {BUILDING_TYPES.map(type => (
+                    <SelectItem key={type} value={type}>{type}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label>Address</Label>
@@ -649,6 +671,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
       laborCost: account.laborCost || "0",
       frequency: account.frequency || "",
       scopeNotes: account.scopeNotes || "",
+      buildingType: account.buildingType || "",
       contactName: account.contactName || "",
       contactEmail: account.contactEmail || "",
       contactPhone: account.contactPhone || "",
@@ -677,6 +700,9 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
             <h1 className="text-xl font-bold" data-testid="text-detail-name">{account.name}</h1>
             <div className="flex items-center gap-2 mt-0.5">
               <Badge variant={account.status === "active" ? "default" : "secondary"}>{account.status}</Badge>
+              {account.buildingType && (
+                <Badge variant="outline" data-testid="text-detail-building-type">{account.buildingType}</Badge>
+              )}
               {schedule.length > 0 && (
                 <Badge variant="outline" className="flex items-center gap-1">
                   <Clock className="w-3 h-3" />
@@ -850,6 +876,17 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                     </SelectContent>
                   </Select>
                 </div>
+              </div>
+              <div className="space-y-2">
+                <Label>Building Type</Label>
+                <Select value={editForm.buildingType} onValueChange={v => editUpdate("buildingType", v)}>
+                  <SelectTrigger data-testid="edit-building-type"><SelectValue placeholder="Select type..." /></SelectTrigger>
+                  <SelectContent>
+                    {BUILDING_TYPES.map(type => (
+                      <SelectItem key={type} value={type}>{type}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
                 <Label>Address</Label>

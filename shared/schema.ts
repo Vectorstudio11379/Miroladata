@@ -184,6 +184,7 @@ export const cleaningAccounts = pgTable("cleaning_accounts", {
   contactEmail: text("contact_email"),
   contactPhone: text("contact_phone"),
   pointOfContact: text("point_of_contact"),
+  buildingType: text("building_type"),
   status: text("account_status").notNull().default("active"),
   notes: text("notes"),
   createdById: integer("created_by_id").references(() => users.id),

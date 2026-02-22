@@ -1211,7 +1211,7 @@ export async function registerRoutes(
     if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     const allowedFields = ["name", "address", "city", "state", "zip", "startDate", "grossRevenue",
       "laborCost", "frequency", "cleaningSchedule", "scopeNotes", "scopeOfWorkFile", "contactName", "contactEmail", "contactPhone",
-      "pointOfContact", "status", "notes"];
+      "pointOfContact", "buildingType", "status", "notes"];
     const updates: Record<string, any> = {};
     for (const key of allowedFields) {
       if (key in req.body) updates[key] = req.body[key];
