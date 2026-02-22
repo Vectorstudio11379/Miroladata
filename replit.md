@@ -109,6 +109,16 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 - Frontend: `/sales/appointments` with tabs (Daily Entry, Weekly Summary, Cumulative Summary, Charts)
 - Physical Sales: `/sales/physical` full walkthrough management module
 
+## Sales Calendar Module
+- Booking management for appointment setters to log booked meetings
+- Schema: `sales_bookings` (id, appSetterName, facilityName, facilityAddress, facilityType, facilityPhone, facilityEmail, walkthroughDate, walkthroughTime, pocName, pocPosition, reasonForBooking, notes, status, createdBy) + `sales_booking_recordings` (id, bookingId, filename, originalName)
+- Booking statuses: scheduled, completed, cancelled, rescheduled
+- Multi-file MP3 recording attachments per booking (stored in uploads/recordings/)
+- Calendar UI with month navigation, booking form with all facility/POC details
+- Dashboard integration: meetings today count in KPI strip, booked meetings today in Sales panel
+- Routes: `/api/sales/bookings` CRUD, `/api/sales/bookings/:id/recordings` for upload/download/delete
+- Frontend: `/sales/calendar` with calendar view and booking management
+
 ## Home Dashboard
 - Route: / (default landing page after login)
 - API: GET /api/dashboard returns permission-aware aggregated data
@@ -123,7 +133,7 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 - Dashboard
 - Data Sheets (State Data Sheets, Business Data Sheets with sub-items)
 - Cleaning Ops (Accounts / Buildings, Complaints, Partners)
-- Sales (Appointment Setting, Physical Sales, Sales Team)
+- Sales (Appointment Setting, Physical Sales, Sales Calendar, Sales Team)
 - Tools (Sheet Cleaner)
 - Admin (Manage Team)
 

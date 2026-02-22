@@ -29,7 +29,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -308,6 +308,14 @@ export function AppSidebar() {
                   <Link href="/sales/physical" data-testid="link-physical-sales">
                     <ShoppingBag className="w-4 h-4" />
                     <span>Physical Sales</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/sales/calendar"}>
+                  <Link href="/sales/calendar" data-testid="link-sales-calendar">
+                    <Calendar className="w-4 h-4" />
+                    <span>Sales Calendar</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

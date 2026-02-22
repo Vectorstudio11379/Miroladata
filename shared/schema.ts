@@ -438,3 +438,37 @@ export type InsertBusinessTypeKeyword = z.infer<typeof insertBusinessTypeKeyword
 
 export const insertSalespersonProfileSchemaValidation = createInsertSchema(salespersonProfiles).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertWalkthroughSchemaValidation = createInsertSchema(physicalSalesWalkthroughs).omit({ id: true, createdAt: true, updatedAt: true, proposalGeneratedAt: true });
+
+export const salesBookings = pgTable("sales_bookings", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  createdById: integer("created_by_id").references(() => users.id).notNull(),
+  appSetterName: text("app_setter_name").notNull(),
+  facilityName: text("facility_name").notNull(),
+  facilityAddress: text("facility_address"),
+  facilityType: text("facility_type"),
+  facilityPhone: text("facility_phone"),
+  facilityEmail: text("facility_email"),
+  walkthroughDate: text("walkthrough_date").notNull(),
+  walkthroughTime: text("walkthrough_time"),
+  pocName: text("poc_name"),
+  pocPosition: text("poc_position"),
+  reasonForBooking: text("reason_for_booking"),
+  notes: text("notes"),
+  status: text("booking_status").notNull().default("scheduled"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertSalesBookingSchema = createInsertSchema(salesBookings).omit({ id: true, createdAt: true, updatedAt: true });
+export type SalesBooking = typeof salesBookings.$inferSelect;
+export type InsertSalesBooking = z.infer<typeof insertSalesBookingSchema>;
+
+export const salesBookingRecordings = pgTable("sales_booking_recordings", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  bookingId: integer("booking_id").references(() => salesBookings.id, { onDelete: "cascade" }).notNull(),
+  filename: text("filename").notNull(),
+  originalName: text("original_name").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type SalesBookingRecording = typeof salesBookingRecordings.$inferSelect;

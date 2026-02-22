@@ -53,6 +53,8 @@ type DashboardData = {
     recentComplaints: number;
     bookingsYesterday: number;
     walkthroughsThisWeek: number;
+    meetingsThisWeek: number;
+    meetingsToday: number;
     flaggedRows7d: number;
     activeAccounts: number;
   };
@@ -81,6 +83,9 @@ type DashboardData = {
     sentAwaitingCount: number;
     draftsCount: number;
     totalWalkthroughs: number;
+    meetingsToday: Array<{ id: number; facilityName: string; walkthroughTime: string; appSetterName: string }>;
+    meetingsTodayCount: number;
+    meetingsThisWeekCount: number;
   } | null;
   dataPanel: {
     recentJobs: Array<{ id: number; filename: string; targetState: string; targetBusinessType: string; cleanRows: number; flaggedRows: number }>;
@@ -160,8 +165,8 @@ export default function Dashboard() {
               </Link>
             )}
             {perms?.hasSales && (
-              <Link href="/sales/physical">
-                <KpiTile label="Meetings This Week" value={kpis?.walkthroughsThisWeek ?? 0} icon={Briefcase} color="text-indigo-500" testId="kpi-walkthroughs" />
+              <Link href="/sales/calendar">
+                <KpiTile label="Meetings This Week" value={(kpis?.walkthroughsThisWeek ?? 0) + (kpis?.meetingsThisWeek ?? 0)} icon={Calendar} color="text-indigo-500" testId="kpi-walkthroughs" />
               </Link>
             )}
             {perms?.hasDataSheets && (
@@ -363,6 +368,23 @@ function SalesPanel({ data }: { data: NonNullable<DashboardData["salesPanel"]> }
           <StatBox label="Sent / Awaiting" value={data.sentAwaitingCount} color="text-green-500" />
           <StatBox label="Drafts" value={data.draftsCount} color="text-muted-foreground" />
         </div>
+        {data.meetingsToday && data.meetingsToday.length > 0 && (
+          <div className="border-t pt-3">
+            <p className="text-xs font-medium text-indigo-500 mb-2 flex items-center gap-1">
+              <Calendar className="w-3 h-3" /> Booked Meetings Today ({data.meetingsTodayCount})
+            </p>
+            <div className="space-y-1">
+              {data.meetingsToday.map(b => (
+                <Link key={b.id} href="/sales/calendar">
+                  <div className="flex items-center justify-between text-sm p-1.5 rounded hover:bg-muted/50 cursor-pointer" data-testid={`meeting-today-${b.id}`}>
+                    <span className="truncate">{b.facilityName}</span>
+                    <span className="text-xs text-muted-foreground shrink-0 ml-2">{b.walkthroughTime || "TBD"} · {b.appSetterName}</span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
         {data.scheduledThisWeek.length > 0 && (
           <div className="border-t pt-3">
             <p className="text-xs font-medium text-muted-foreground mb-2 flex items-center gap-1">

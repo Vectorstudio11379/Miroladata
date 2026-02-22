@@ -5,6 +5,7 @@ import {
   collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords, cleaningAccounts,
   partners, complaints, salesAppointmentMembers, salesAppointmentDailyStats,
   salespersonProfiles, physicalSalesWalkthroughs, physicalSalesSowAreas, physicalSalesSowTasks,
+  salesBookings, salesBookingRecordings,
   type User, type InsertUser,
   type Section, type InsertSection,
   type Table, type InsertTable,
@@ -27,6 +28,8 @@ import {
   type Walkthrough, type InsertWalkthrough,
   type SowArea, type InsertSowArea,
   type SowTask, type InsertSowTask,
+  type SalesBooking, type InsertSalesBooking,
+  type SalesBookingRecording,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -168,6 +171,15 @@ export interface IStorage {
   createSowTask(data: InsertSowTask): Promise<SowTask>;
   updateSowTask(id: number, data: Partial<SowTask>): Promise<SowTask | undefined>;
   deleteSowTask(id: number): Promise<void>;
+
+  getSalesBookings(): Promise<SalesBooking[]>;
+  getSalesBooking(id: number): Promise<SalesBooking | undefined>;
+  createSalesBooking(data: InsertSalesBooking): Promise<SalesBooking>;
+  updateSalesBooking(id: number, data: Partial<SalesBooking>): Promise<SalesBooking | undefined>;
+  deleteSalesBooking(id: number): Promise<void>;
+  getSalesBookingRecordings(bookingId: number): Promise<SalesBookingRecording[]>;
+  createSalesBookingRecording(bookingId: number, filename: string, originalName: string): Promise<SalesBookingRecording>;
+  deleteSalesBookingRecording(id: number): Promise<SalesBookingRecording | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -890,6 +902,43 @@ export class DatabaseStorage implements IStorage {
 
   async deleteSowTask(id: number): Promise<void> {
     await db.delete(physicalSalesSowTasks).where(eq(physicalSalesSowTasks.id, id));
+  }
+
+  async getSalesBookings(): Promise<SalesBooking[]> {
+    return await db.select().from(salesBookings).orderBy(desc(salesBookings.walkthroughDate));
+  }
+
+  async getSalesBooking(id: number): Promise<SalesBooking | undefined> {
+    const [booking] = await db.select().from(salesBookings).where(eq(salesBookings.id, id));
+    return booking;
+  }
+
+  async createSalesBooking(data: InsertSalesBooking): Promise<SalesBooking> {
+    const [created] = await db.insert(salesBookings).values(data).returning();
+    return created;
+  }
+
+  async updateSalesBooking(id: number, data: Partial<SalesBooking>): Promise<SalesBooking | undefined> {
+    const [updated] = await db.update(salesBookings).set({ ...data as any, updatedAt: new Date() }).where(eq(salesBookings.id, id)).returning();
+    return updated;
+  }
+
+  async deleteSalesBooking(id: number): Promise<void> {
+    await db.delete(salesBookings).where(eq(salesBookings.id, id));
+  }
+
+  async getSalesBookingRecordings(bookingId: number): Promise<SalesBookingRecording[]> {
+    return await db.select().from(salesBookingRecordings).where(eq(salesBookingRecordings.bookingId, bookingId)).orderBy(salesBookingRecordings.createdAt);
+  }
+
+  async createSalesBookingRecording(bookingId: number, filename: string, originalName: string): Promise<SalesBookingRecording> {
+    const [created] = await db.insert(salesBookingRecordings).values({ bookingId, filename, originalName }).returning();
+    return created;
+  }
+
+  async deleteSalesBookingRecording(id: number): Promise<SalesBookingRecording | undefined> {
+    const [deleted] = await db.delete(salesBookingRecordings).where(eq(salesBookingRecordings.id, id)).returning();
+    return deleted;
   }
 }
 

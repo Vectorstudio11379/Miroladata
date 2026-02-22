@@ -338,6 +338,7 @@ export async function registerRoutes(
       }
 
       let salesPanel: any = null;
+      let meetingsToday: any[] = [];
       if (hasSales) {
         const allWalkthroughs = await storage.getWalkthroughs();
         const weekFromNow = new Date(now.getTime() + 7 * 86400000).toISOString().slice(0, 10);
@@ -345,6 +346,11 @@ export async function registerRoutes(
         const proposalNotSent = allWalkthroughs.filter(w => w.status === "proposal_generated");
         const sentAwaiting = allWalkthroughs.filter(w => w.status === "sent");
         const drafts = allWalkthroughs.filter(w => w.status === "draft");
+
+        const allBookings = await storage.getSalesBookings();
+        meetingsToday = allBookings.filter(b => b.walkthroughDate === todayStr && b.status === "scheduled");
+        const meetingsThisWeek = allBookings.filter(b => b.walkthroughDate >= todayStr && b.walkthroughDate <= weekFromNow);
+
         salesPanel = {
           scheduledThisWeek: scheduledThisWeek.slice(0, 5).map(w => ({ id: w.id, facilityName: w.facilityName, meetingDate: w.meetingDate, status: w.status })),
           scheduledThisWeekCount: scheduledThisWeek.length,
@@ -353,6 +359,9 @@ export async function registerRoutes(
           sentAwaitingCount: sentAwaiting.length,
           draftsCount: drafts.length,
           totalWalkthroughs: allWalkthroughs.length,
+          meetingsToday: meetingsToday.slice(0, 5).map(b => ({ id: b.id, facilityName: b.facilityName, walkthroughTime: b.walkthroughTime, appSetterName: b.appSetterName })),
+          meetingsTodayCount: meetingsToday.length,
+          meetingsThisWeekCount: meetingsThisWeek.length,
         };
       }
 
@@ -400,6 +409,8 @@ export async function registerRoutes(
           recentComplaints: operationsPanel?.recentComplaintsCount ?? 0,
           bookingsYesterday: appointmentPanel?.totalBookings ?? 0,
           walkthroughsThisWeek: salesPanel?.scheduledThisWeekCount ?? 0,
+          meetingsThisWeek: salesPanel?.meetingsThisWeekCount ?? 0,
+          meetingsToday: salesPanel?.meetingsTodayCount ?? 0,
           flaggedRows7d: dataPanel?.flaggedBreakdown?.totalFlagged ?? 0,
           activeAccounts: operationsPanel?.totalActiveAccounts ?? 0,
         },
@@ -1986,6 +1997,87 @@ ${signature}`;
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `inline; filename="Proposal_${walkthrough.facilityName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf"`);
     fs.createReadStream(filePath).pipe(res);
+  });
+
+  // =================== SALES BOOKINGS (Calendar) ===================
+
+  const recordingsDir = path.join(process.cwd(), "uploads", "recordings");
+  if (!fs.existsSync(recordingsDir)) fs.mkdirSync(recordingsDir, { recursive: true });
+
+  app.get("/api/sales/bookings", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW"))) return res.status(403).json({ message: "No access" });
+    const bookings = await storage.getSalesBookings();
+    res.json(bookings);
+  });
+
+  app.get("/api/sales/bookings/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW"))) return res.status(403).json({ message: "No access" });
+    const booking = await storage.getSalesBooking(Number(req.params.id));
+    if (!booking) return res.status(404).json({ message: "Booking not found" });
+    const recordings = await storage.getSalesBookingRecordings(booking.id);
+    res.json({ ...booking, recordings });
+  });
+
+  app.post("/api/sales/bookings", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    const { insertSalesBookingSchema } = await import("@shared/schema");
+    const parsed = insertSalesBookingSchema.safeParse({ ...req.body, createdById: req.session.userId });
+    if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
+    const booking = await storage.createSalesBooking(parsed.data);
+    res.status(201).json(booking);
+  });
+
+  app.patch("/api/sales/bookings/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    const booking = await storage.getSalesBooking(Number(req.params.id));
+    if (!booking) return res.status(404).json({ message: "Booking not found" });
+    const updated = await storage.updateSalesBooking(Number(req.params.id), req.body);
+    res.json(updated);
+  });
+
+  app.delete("/api/sales/bookings/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
+    const recordings = await storage.getSalesBookingRecordings(Number(req.params.id));
+    for (const rec of recordings) {
+      const fp = path.join(recordingsDir, rec.filename);
+      if (fs.existsSync(fp)) fs.unlinkSync(fp);
+    }
+    await storage.deleteSalesBooking(Number(req.params.id));
+    res.json({ success: true });
+  });
+
+  app.post("/api/sales/bookings/:id/recordings", requireAuth, upload.single("file"), async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+    const booking = await storage.getSalesBooking(Number(req.params.id));
+    if (!booking) return res.status(404).json({ message: "Booking not found" });
+    const filename = `recording_${booking.id}_${Date.now()}_${req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+    fs.writeFileSync(path.join(recordingsDir, filename), req.file.buffer);
+    const recording = await storage.createSalesBookingRecording(booking.id, filename, req.file.originalname);
+    res.status(201).json(recording);
+  });
+
+  app.get("/api/sales/bookings/:bookingId/recordings/:recId/download", requireAuth, async (req: Request, res: Response) => {
+    const recording = await storage.getSalesBookingRecordings(Number(req.params.bookingId));
+    const rec = recording.find(r => r.id === Number(req.params.recId));
+    if (!rec) return res.status(404).json({ message: "Recording not found" });
+    const filePath = path.join(recordingsDir, rec.filename);
+    if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Content-Disposition", `attachment; filename="${rec.originalName}"`);
+    fs.createReadStream(filePath).pipe(res);
+  });
+
+  app.delete("/api/sales/bookings/:bookingId/recordings/:recId", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    const deleted = await storage.deleteSalesBookingRecording(Number(req.params.recId));
+    if (deleted) {
+      const fp = path.join(recordingsDir, deleted.filename);
+      if (fs.existsSync(fp)) fs.unlinkSync(fp);
+    }
+    res.json({ success: true });
   });
 
   return httpServer;
