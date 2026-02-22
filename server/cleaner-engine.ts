@@ -26,6 +26,10 @@ function flexField(data: Record<string, string>, ...keys: string[]): string {
   for (const k of keys) {
     const val = data[k];
     if (val && val.trim()) return val.trim();
+    const upperK = k.toUpperCase();
+    const lowerK = k.toLowerCase();
+    if (data[upperK] && data[upperK].trim()) return data[upperK].trim();
+    if (data[lowerK] && data[lowerK].trim()) return data[lowerK].trim();
   }
   for (const [key, val] of Object.entries(data)) {
     const lk = key.toLowerCase().replace(/[\s_-]+/g, "");
@@ -47,7 +51,7 @@ export function checkWrongState(
   const rowTown = flexField(data, "town", "city", "municipality");
   const rowPhone = flexField(data, "phone", "phone_number", "phonenumber", "telephone");
   const rowZip = flexField(data, "zip_code", "zip", "zipcode", "zip_code_tracking", "postal_code");
-  const targetAbbr = resolveStateAbbreviation(targetState);
+  const targetAbbr = resolveStateAbbreviation(targetState.trim());
 
   if (rowState && statesMatch(rowState, targetState)) {
     return null;
@@ -372,11 +376,13 @@ export function checkWrongBusinessType(
   let keywordMap: Record<string, string[]> = { ...DEFAULT_BUSINESS_KEYWORDS };
   if (keywordOverrides && keywordOverrides.length > 0) {
     for (const kw of keywordOverrides) {
-      keywordMap[kw.businessType] = kw.keywords as string[];
+      const overrideKey = kw.businessType.toUpperCase();
+      const overrideKeywords = (kw.keywords as string[]).map(k => k.toLowerCase());
+      keywordMap[overrideKey] = overrideKeywords;
     }
   }
 
-  const targetKey = targetBusinessType.toUpperCase();
+  const targetKey = targetBusinessType.toUpperCase().trim();
   let targetKeywords = keywordMap[targetKey] || [];
 
   if (targetKeywords.length === 0) {
@@ -400,15 +406,15 @@ export function checkWrongBusinessType(
     }
   }
 
-  const matchesTarget = targetKeywords.some(kw => combined.includes(kw));
+  const matchesTarget = targetKeywords.some(kw => combined.includes(kw.toLowerCase()));
   if (matchesTarget) return null;
 
-  if (combined.includes(targetBusinessType.toLowerCase())) return null;
+  if (combined.includes(targetBusinessType.toLowerCase().trim())) return null;
 
   let bestMatch: { type: string; score: number } | null = null;
   for (const [type, keywords] of Object.entries(keywordMap)) {
-    if (type === targetKey) continue;
-    const matchCount = keywords.filter(kw => combined.includes(kw)).length;
+    if (type.toUpperCase() === targetKey) continue;
+    const matchCount = keywords.filter(kw => combined.includes(kw.toLowerCase())).length;
     if (matchCount > 0 && (!bestMatch || matchCount > bestMatch.score)) {
       bestMatch = { type, score: matchCount };
     }
