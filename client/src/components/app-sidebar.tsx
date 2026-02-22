@@ -35,7 +35,7 @@ export function AppSidebar() {
               <FileSpreadsheet className="w-4.5 h-4.5 text-primary-foreground" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold leading-none">LeadOps Sheets</h2>
+              <h2 className="text-sm font-semibold leading-none">MIRODATA</h2>
               <p className="text-xs text-muted-foreground mt-0.5">Lead Management</p>
             </div>
           </div>

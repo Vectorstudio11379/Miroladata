@@ -1,7 +1,10 @@
-# LeadOps Sheets
+# MIRODATA
 
 ## Overview
-LeadOps Sheets is a lead management web application that replaces Google Sheets for lead lists. It features spreadsheet-like editing, automatic CSV screening with custom rules, smart duplicate detection, and clean/flagged row separation.
+MIRODATA is a lead management web application that replaces Google Sheets for lead lists. It features spreadsheet-like editing, automatic CSV screening with custom rules, smart duplicate detection, and clean/flagged row separation.
+
+## Theme
+Black and red with white accents. Dark sidebar, red primary color (hsl 0 78% 50%), black/dark backgrounds.
 
 ## Architecture
 - **Frontend**: React + TypeScript with Vite, Wouter routing, TanStack Query, Shadcn UI

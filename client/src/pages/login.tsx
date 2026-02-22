@@ -41,15 +41,15 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-background flex">
-      <div className="hidden lg:flex flex-1 bg-primary/5 items-center justify-center p-12">
+      <div className="hidden lg:flex flex-1 bg-black items-center justify-center p-12">
         <div className="max-w-lg">
           <div className="flex items-center gap-3 mb-8">
-            <div className="w-12 h-12 rounded-md bg-primary flex items-center justify-center">
-              <FileSpreadsheet className="w-7 h-7 text-primary-foreground" />
+            <div className="w-12 h-12 rounded-md bg-red-600 flex items-center justify-center">
+              <FileSpreadsheet className="w-7 h-7 text-white" />
             </div>
-            <h1 className="text-3xl font-bold tracking-tight">LeadOps Sheets</h1>
+            <h1 className="text-3xl font-bold tracking-tight text-white">MIRODATA</h1>
           </div>
-          <p className="text-lg text-muted-foreground leading-relaxed mb-6">
+          <p className="text-lg text-gray-400 leading-relaxed mb-6">
             Replace Google Sheets for your lead lists. Upload CSVs, automatically screen data, detect duplicates, and export clean deliverables.
           </p>
           <div className="space-y-4">
@@ -60,8 +60,8 @@ export default function LoginPage() {
               "Clean vs Flagged row separation",
             ].map((feature, i) => (
               <div key={i} className="flex items-center gap-3">
-                <div className="w-2 h-2 rounded-full bg-primary shrink-0" />
-                <span className="text-sm text-muted-foreground">{feature}</span>
+                <div className="w-2 h-2 rounded-full bg-red-600 shrink-0" />
+                <span className="text-sm text-gray-400">{feature}</span>
               </div>
             ))}
           </div>
@@ -75,11 +75,11 @@ export default function LoginPage() {
               <div className="w-9 h-9 rounded-md bg-primary flex items-center justify-center">
                 <FileSpreadsheet className="w-5 h-5 text-primary-foreground" />
               </div>
-              <span className="text-xl font-bold">LeadOps Sheets</span>
+              <span className="text-xl font-bold">MIRODATA</span>
             </div>
             <CardTitle className="text-2xl">{isLogin ? "Welcome back" : "Create account"}</CardTitle>
             <CardDescription>
-              {isLogin ? "Sign in to your account to continue" : "Get started with LeadOps Sheets"}
+              {isLogin ? "Sign in to your account to continue" : "Get started with MIRODATA"}
             </CardDescription>
           </CardHeader>
           <CardContent>
