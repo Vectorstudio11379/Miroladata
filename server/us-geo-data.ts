@@ -95,6 +95,7 @@ export const TOWNS_BY_STATE: Record<string, string[]> = {
     "princeton", "princeton junction",
     "rahway", "ramsey", "randolph", "raritan", "red bank", "ridgefield",
     "ridgefield park", "ridgewood", "ringwood", "river edge", "river vale",
+    "robbinsville", "robinsville",
     "riverdale", "riverside", "riverton", "rochelle park", "rockaway",
     "roseland", "roselle", "roselle park", "rumson", "runnemede",
     "rutherford",
