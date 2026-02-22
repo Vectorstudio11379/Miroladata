@@ -16,6 +16,8 @@ import AdminUsers from "@/pages/admin-users";
 import CollectionView from "@/pages/collection-view";
 import SheetCleaner from "@/pages/sheet-cleaner";
 import AccountsPage from "@/pages/accounts";
+import PartnersPage from "@/pages/partners";
+import ComplaintsPage from "@/pages/complaints";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function AuthenticatedLayout() {
@@ -59,6 +61,8 @@ function AuthenticatedLayout() {
               <Route path="/cleaner" component={SheetCleaner} />
               <Route path="/cleaner/:id" component={SheetCleaner} />
               <Route path="/accounts" component={AccountsPage} />
+              <Route path="/partners" component={PartnersPage} />
+              <Route path="/complaints" component={ComplaintsPage} />
               <Route path="/admin/users" component={AdminUsers} />
               <Route component={NotFound} />
             </Switch>

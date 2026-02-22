@@ -27,8 +27,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  FileSpreadsheet, Settings, LogOut, LayoutDashboard, Wrench,
-  ChevronRight, Plus, Upload, Table2, Sparkles, Building2
+  FileSpreadsheet, Settings, LogOut, LayoutDashboard,
+  ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -72,7 +72,6 @@ export function AppSidebar() {
   });
 
   const dataSectionId = sections?.find(s => s.sectionType === "DATA_SHEETS")?.id;
-  const cleaningSections = sections?.filter(s => s.sectionType === "CLEANING_OPS") || [];
 
   const createSheetMutation = useMutation({
     mutationFn: async () => {
@@ -254,10 +253,6 @@ export function AppSidebar() {
         </SidebarGroup>
 
         <SidebarGroup>
-          <SidebarGroupLabel>
-            <Wrench className="w-3.5 h-3.5 mr-1.5" />
-            Cleaning Ops
-          </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
@@ -268,16 +263,22 @@ export function AppSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
-              {cleaningSections.map((section) => (
-                <SidebarMenuItem key={section.id}>
-                  <SidebarMenuButton asChild data-active={location === `/sections/${section.id}`}>
-                    <Link href={`/sections/${section.id}`}>
-                      <Wrench className="w-4 h-4" />
-                      <span className="truncate">{section.name}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/complaints" || location.startsWith("/complaints")}>
+                  <Link href="/complaints" data-testid="link-complaints">
+                    <AlertTriangle className="w-4 h-4" />
+                    <span>Complaints</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/partners" || location.startsWith("/partners")}>
+                  <Link href="/partners" data-testid="link-partners">
+                    <Users className="w-4 h-4" />
+                    <span>Partners</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

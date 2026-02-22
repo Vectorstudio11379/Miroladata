@@ -63,14 +63,33 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 - Sidebar: "Sheet Cleaner" under Tools section
 
 ## Accounts/Buildings Module
-- Dedicated account management system under Cleaning Ops
+- Dedicated account management system
 - Schema: `cleaning_accounts` table with name, address, financials, contact info, status
 - Financial tracking: gross revenue, labor cost, auto-calculated profit and margin
 - Dashboard shows totals across all accounts (revenue, labor, profit)
 - Routes: `/api/cleaning-accounts` for CRUD operations
 - Frontend: `/accounts` route with `client/src/pages/accounts.tsx`
-- Sidebar: "Accounts / Buildings" link under Cleaning Ops section
+
+## Partners Module
+- Partner management system for cleaning partners/team
+- Schema: `partners` table with name, phone, email, region, status, pay rate, notes
+- Routes: `/api/partners` for CRUD operations
+- Frontend: `/partners` route with `client/src/pages/partners.tsx`
+
+## Complaints Module
+- Complaint tracking linked to accounts and partners
+- Schema: `complaints` table with dateOfComplaint, accountId/accountName, partnerId/partnerName, complaintType, severity, description, status, resolutionNotes
+- Account dropdown with search/filter on complaint creation
+- Partner dropdown with search/filter on complaint creation
+- Routes: `/api/complaints` for CRUD operations
+- Frontend: `/complaints` route with `client/src/pages/complaints.tsx`
+
+## Sidebar Structure
+- Dashboard
+- Data Sheets (State Data Sheets, Business Data Sheets with sub-items)
+- Accounts / Buildings, Complaints, Partners (direct links, no section header)
+- Tools (Sheet Cleaner)
+- Admin (Manage Team)
 
 ## Sections
 - DATA_SHEETS: Lead data sheets with metadata (sheetCategory, state, businessType)
-- CLEANING_OPS: Operations management with Cleaners, Complaints tables
