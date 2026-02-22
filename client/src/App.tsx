@@ -14,6 +14,7 @@ import SectionView from "@/pages/section-view";
 import TableView from "@/pages/table-view";
 import AdminUsers from "@/pages/admin-users";
 import CollectionView from "@/pages/collection-view";
+import SheetCleaner from "@/pages/sheet-cleaner";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function AuthenticatedLayout() {
@@ -54,6 +55,8 @@ function AuthenticatedLayout() {
               <Route path="/sections/:id" component={SectionView} />
               <Route path="/sections/:sectionId/tables/:tableId" component={TableView} />
               <Route path="/collections/:id" component={CollectionView} />
+              <Route path="/cleaner" component={SheetCleaner} />
+              <Route path="/cleaner/:id" component={SheetCleaner} />
               <Route path="/admin/users" component={AdminUsers} />
               <Route component={NotFound} />
             </Switch>

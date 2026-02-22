@@ -6,6 +6,7 @@ import bcrypt from "bcryptjs";
 import multer from "multer";
 import Papa from "papaparse";
 import { screenRow, checkDuplicates } from "./rules-engine";
+import { checkWrongState, checkCleanerDuplicate, checkWrongBusinessType } from "./cleaner-engine";
 import { DEFAULT_LEAD_COLUMNS } from "@shared/schema";
 import { randomUUID } from "crypto";
 
@@ -731,6 +732,347 @@ export async function registerRoutes(
       res.status(500).json({ message: err.message });
     }
   });
+
+  // =================== SHEET CLEANER ROUTES ===================
+
+  app.get("/api/cleaner/jobs", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    const jobs = user?.role === "admin"
+      ? await storage.getCleaningJobs()
+      : await storage.getCleaningJobs(req.session.userId!);
+    res.json(jobs);
+  });
+
+  app.get("/api/cleaner/jobs/:id", requireAuth, async (req: Request, res: Response) => {
+    const job = await storage.getCleaningJob(Number(req.params.id));
+    if (!job) return res.status(404).json({ message: "Job not found" });
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin" && job.createdById !== req.session.userId) {
+      return res.status(403).json({ message: "Access denied" });
+    }
+    res.json(job);
+  });
+
+  app.post("/api/cleaner/jobs", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const job = await storage.createCleaningJob({
+        createdById: req.session.userId!,
+        originalFilename: req.body.originalFilename || "upload.csv",
+        targetState: req.body.targetState || "",
+        targetBusinessType: req.body.targetBusinessType || "",
+        status: "draft",
+      });
+      res.json(job);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/cleaner/jobs/:id/upload", requireAuth, upload.single("file"), async (req: Request, res: Response) => {
+    try {
+      const job = await storage.getCleaningJob(Number(req.params.id));
+      if (!job) return res.status(404).json({ message: "Job not found" });
+      if (job.createdById !== req.session.userId) {
+        const user = await storage.getUser(req.session.userId!);
+        if (user?.role !== "admin") return res.status(403).json({ message: "Access denied" });
+      }
+
+      const file = req.file;
+      if (!file) return res.status(400).json({ message: "No file uploaded" });
+
+      const csvText = file.buffer.toString("utf-8");
+      const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
+      const csvRows = parsed.data as Record<string, string>[];
+      const csvHeaders = parsed.meta.fields || [];
+
+      if (csvRows.length === 0) return res.status(400).json({ message: "CSV file is empty" });
+
+      const mapping = req.body.mapping ? JSON.parse(req.body.mapping) : null;
+
+      const jobRows = csvRows.map(csvRow => {
+        const data: Record<string, string> = {};
+        if (mapping) {
+          for (const [csvCol, dbCol] of Object.entries(mapping)) {
+            if (dbCol && dbCol !== "__skip__") {
+              data[dbCol as string] = csvRow[csvCol] || "";
+            }
+          }
+        } else {
+          for (const col of csvHeaders) {
+            const normalizedCol = col.toLowerCase().replace(/\s+/g, "_");
+            data[normalizedCol] = csvRow[col] || "";
+          }
+        }
+        return { jobId: job.id, data, resultStatus: "clean" as const, reasons: [] };
+      });
+
+      await storage.deleteCleaningJobRows(job.id);
+      await storage.createCleaningJobRowsBatch(jobRows);
+
+      const mappedColumns = mapping
+        ? Object.values(mapping).filter(v => v && v !== "__skip__") as string[]
+        : csvHeaders.map(h => h.toLowerCase().replace(/\s+/g, "_"));
+
+      await storage.updateCleaningJob(job.id, {
+        originalFilename: file.originalname || "upload.csv",
+        columns: mappedColumns,
+        totalRows: csvRows.length,
+        cleanRows: csvRows.length,
+        flaggedRows: 0,
+        status: "uploaded",
+      } as any);
+
+      const updated = await storage.getCleaningJob(job.id);
+      res.json({ job: updated, csvHeaders, rowCount: csvRows.length });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/cleaner/jobs/:id/configure", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const job = await storage.getCleaningJob(Number(req.params.id));
+      if (!job) return res.status(404).json({ message: "Job not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && job.createdById !== req.session.userId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      const { targetState, targetBusinessType, checksEnabled } = req.body;
+      await storage.updateCleaningJob(job.id, {
+        targetState: targetState || job.targetState,
+        targetBusinessType: targetBusinessType || job.targetBusinessType,
+        checksEnabled: checksEnabled || job.checksEnabled,
+        status: "configured",
+      } as any);
+
+      const updated = await storage.getCleaningJob(job.id);
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/cleaner/jobs/:id/run", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const job = await storage.getCleaningJob(Number(req.params.id));
+      if (!job) return res.status(404).json({ message: "Job not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && job.createdById !== req.session.userId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      await storage.updateCleaningJob(job.id, { status: "running" } as any);
+
+      const allRows = await storage.getAllCleaningJobRows(job.id);
+      const checks = (job.checksEnabled as any) || { wrongState: true, duplicates: true, wrongBusinessType: true };
+
+      let keywords: any[] = [];
+      if (checks.wrongBusinessType) {
+        keywords = await storage.getBusinessTypeKeywords();
+      }
+
+      let cleanCount = 0;
+      let flaggedCount = 0;
+      let duplicatesCount = 0;
+      let wrongStateCount = 0;
+      let wrongBusinessCount = 0;
+
+      const processedRows: { index: number; id: number; data: Record<string, string> }[] = [];
+
+      for (let i = 0; i < allRows.length; i++) {
+        const row = allRows[i];
+        const reasons: Array<{ type: string; message: string; metadata?: Record<string, any> }> = [];
+        let matchedRowId: number | null = null;
+
+        if (checks.wrongState && job.targetState) {
+          const stateResult = checkWrongState(row.data as Record<string, string>, job.targetState);
+          if (stateResult) {
+            reasons.push(stateResult);
+            wrongStateCount++;
+          }
+        }
+
+        if (checks.duplicates) {
+          const dupResult = checkCleanerDuplicate(
+            row.data as Record<string, string>,
+            i,
+            processedRows
+          );
+          if (dupResult.isDuplicate && dupResult.reason) {
+            reasons.push(dupResult.reason);
+            matchedRowId = dupResult.matchedRowId ?? null;
+            duplicatesCount++;
+          }
+        }
+
+        if (checks.wrongBusinessType && job.targetBusinessType) {
+          const bizResult = checkWrongBusinessType(
+            row.data as Record<string, string>,
+            job.targetBusinessType,
+            keywords
+          );
+          if (bizResult) {
+            reasons.push(bizResult);
+            wrongBusinessCount++;
+          }
+        }
+
+        const resultStatus = reasons.length > 0 ? "flagged" : "clean";
+        if (resultStatus === "clean") cleanCount++;
+        else flaggedCount++;
+
+        await storage.updateCleaningJobRow(row.id, {
+          resultStatus,
+          reasons,
+          matchedRowId,
+        } as any);
+
+        processedRows.push({ index: i, id: row.id, data: row.data as Record<string, string> });
+      }
+
+      await storage.updateCleaningJob(job.id, {
+        status: "completed",
+        cleanRows: cleanCount,
+        flaggedRows: flaggedCount,
+        duplicatesCount,
+        wrongStateCount,
+        wrongBusinessCount,
+        totalRows: allRows.length,
+        completedAt: new Date(),
+      } as any);
+
+      const updated = await storage.getCleaningJob(job.id);
+      res.json(updated);
+    } catch (err: any) {
+      await storage.updateCleaningJob(Number(req.params.id), { status: "failed" } as any);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/cleaner/jobs/:id/rows", requireAuth, async (req: Request, res: Response) => {
+    const job = await storage.getCleaningJob(Number(req.params.id));
+    if (!job) return res.status(404).json({ message: "Job not found" });
+
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin" && job.createdById !== req.session.userId) {
+      return res.status(403).json({ message: "Access denied" });
+    }
+
+    const page = Number(req.query.page) || 1;
+    const pageSize = Number(req.query.pageSize) || 50;
+    const status = req.query.status as string | undefined;
+    const bucket = req.query.bucket as string | undefined;
+
+    const result = await storage.getCleaningJobRows(job.id, { status, bucket, page, pageSize });
+    res.json({
+      rows: result.rows,
+      total: result.total,
+      page,
+      pageSize,
+      totalPages: Math.ceil(result.total / pageSize),
+    });
+  });
+
+  app.delete("/api/cleaner/jobs/:id", requireAuth, async (req: Request, res: Response) => {
+    const job = await storage.getCleaningJob(Number(req.params.id));
+    if (!job) return res.status(404).json({ message: "Job not found" });
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin" && job.createdById !== req.session.userId) {
+      return res.status(403).json({ message: "Access denied" });
+    }
+    await storage.deleteCleaningJob(job.id);
+    res.json({ ok: true });
+  });
+
+  app.post("/api/cleaner/jobs/:id/save", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const job = await storage.getCleaningJob(Number(req.params.id));
+      if (!job) return res.status(404).json({ message: "Job not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && job.createdById !== req.session.userId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+      if (job.status !== "completed") return res.status(400).json({ message: "Job must be completed first" });
+
+      const { action, sheetName, existingTableId, sheetCategory } = req.body;
+      const cleanRows = await storage.getCleaningJobRows(job.id, { status: "clean", page: 1, pageSize: 100000 });
+
+      if (cleanRows.rows.length === 0) {
+        return res.status(400).json({ message: "No clean rows to save" });
+      }
+
+      const dataSections = await storage.getSectionsByType("DATA_SHEETS");
+      if (dataSections.length === 0) {
+        return res.status(400).json({ message: "No DATA_SHEETS section found" });
+      }
+      const sectionId = dataSections[0].id;
+
+      if (action === "create") {
+        const table = await storage.createTable({
+          sectionId,
+          name: sheetName || `${job.originalFilename} - Clean`,
+          columns: (job.columns as string[]) || DEFAULT_LEAD_COLUMNS,
+          sheetCategory: sheetCategory || null,
+          state: job.targetState || null,
+          businessType: job.targetBusinessType || null,
+          duplicateMode: "STANDARD",
+        });
+
+        const rowsToInsert = cleanRows.rows.map(r => ({
+          tableId: table.id,
+          data: r.data as Record<string, string>,
+          status: "clean" as const,
+          flagReasons: [],
+        }));
+        await storage.createRowsBatch(rowsToInsert);
+
+        res.json({ table, rowsInserted: rowsToInsert.length });
+      } else if (action === "append") {
+        if (!existingTableId) return res.status(400).json({ message: "existingTableId is required" });
+        const existing = await storage.getTable(existingTableId);
+        if (!existing) return res.status(404).json({ message: "Target table not found" });
+
+        const rowsToInsert = cleanRows.rows.map(r => ({
+          tableId: existingTableId,
+          data: r.data as Record<string, string>,
+          status: "clean" as const,
+          flagReasons: [],
+        }));
+        await storage.createRowsBatch(rowsToInsert);
+
+        res.json({ table: existing, rowsInserted: rowsToInsert.length });
+      } else {
+        res.status(400).json({ message: "Invalid action. Use 'create' or 'append'" });
+      }
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // Business type keywords management
+  app.get("/api/cleaner/keywords", requireAuth, async (req: Request, res: Response) => {
+    const keywords = await storage.getBusinessTypeKeywords();
+    res.json(keywords);
+  });
+
+  app.post("/api/cleaner/keywords", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { businessType, keywords } = req.body;
+      if (!businessType || !keywords) return res.status(400).json({ message: "businessType and keywords required" });
+      const result = await storage.upsertBusinessTypeKeyword({ businessType, keywords });
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/cleaner/keywords/:id", requireAdmin, async (req: Request, res: Response) => {
+    await storage.deleteBusinessTypeKeyword(Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+  // =================== COLLECTIONS ROUTES ===================
 
   app.get("/api/collections", requireAuth, async (req: Request, res: Response) => {
     const type = req.query.type as string | undefined;

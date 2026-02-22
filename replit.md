@@ -51,6 +51,17 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 - Admin can create/delete collections and add/remove sheets from collections
 - When creating a new table, admin can optionally assign it to collections
 
+## Sheet Cleaner Module
+- CSV cleaning pipeline with multi-step workflow: Upload → Configure → Run → Review → Save
+- Schema: `cleaning_jobs`, `cleaning_job_rows`, `business_type_keywords` tables
+- Three cleaning checks: Wrong State, Duplicate Detection (multi-location aware), Wrong Business Type (keyword-based)
+- Results grouped into "mistake buckets" with filtering by status and bucket type
+- Clean rows can be saved to new or existing data sheets
+- Routes: `/api/cleaner/jobs/*` for job lifecycle, `/api/cleaner/keywords` for business type keyword management
+- Engine: `server/cleaner-engine.ts` with check functions
+- Frontend: `/cleaner` route with `client/src/pages/sheet-cleaner.tsx` multi-step UI
+- Sidebar: "Sheet Cleaner" under Tools section
+
 ## Sections
 - DATA_SHEETS: Lead data sheets with metadata (sheetCategory, state, businessType)
 - CLEANING_OPS: Operations management with default tables (Cleaners, Complaints, Accounts/Buildings)

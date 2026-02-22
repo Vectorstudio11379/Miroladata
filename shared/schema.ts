@@ -11,6 +11,8 @@ export const sheetCategoryEnum = pgEnum("sheet_category", ["STATE_SHEET", "BUSIN
 export const accessLevelEnum = pgEnum("access_level", ["NONE", "VIEW", "EDIT"]);
 export const requestStatusEnum = pgEnum("request_status", ["pending", "approved", "declined"]);
 export const collectionTypeEnum = pgEnum("collection_type", ["STATE_DATA_SHEETS", "BUSINESS_DATA_SHEETS"]);
+export const cleaningJobStatusEnum = pgEnum("cleaning_job_status", ["draft", "uploaded", "configured", "running", "completed", "failed"]);
+export const cleaningRowStatusEnum = pgEnum("cleaning_row_status", ["clean", "flagged"]);
 
 export const users = pgTable("users", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
@@ -121,6 +123,44 @@ export const collectionSheets = pgTable("collection_sheets", {
   unique("collection_sheets_unique").on(table.collectionId, table.tableId),
 ]);
 
+export const cleaningJobs = pgTable("cleaning_jobs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  createdById: integer("created_by_id").references(() => users.id).notNull(),
+  originalFilename: text("original_filename").notNull(),
+  targetState: text("target_state").notNull(),
+  targetBusinessType: text("target_business_type").notNull(),
+  checksEnabled: jsonb("checks_enabled").$type<{ wrongState: boolean; duplicates: boolean; wrongBusinessType: boolean }>().notNull().default(sql`'{"wrongState":true,"duplicates":true,"wrongBusinessType":true}'::jsonb`),
+  columns: jsonb("columns").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  totalRows: integer("total_rows").default(0),
+  cleanRows: integer("clean_rows").default(0),
+  flaggedRows: integer("flagged_rows").default(0),
+  duplicatesCount: integer("duplicates_count").default(0),
+  wrongStateCount: integer("wrong_state_count").default(0),
+  wrongBusinessCount: integer("wrong_business_count").default(0),
+  status: cleaningJobStatusEnum("status").notNull().default("draft"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+});
+
+export const cleaningJobRows = pgTable("cleaning_job_rows", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  jobId: integer("job_id").references(() => cleaningJobs.id, { onDelete: "cascade" }).notNull(),
+  data: jsonb("data").$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
+  resultStatus: cleaningRowStatusEnum("result_status").notNull().default("clean"),
+  reasons: jsonb("reasons").$type<Array<{ type: string; message: string; metadata?: Record<string, any> }>>().notNull().default(sql`'[]'::jsonb`),
+  matchedRowId: integer("matched_row_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const businessTypeKeywords = pgTable("business_type_keywords", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  businessType: text("business_type").notNull(),
+  keywords: jsonb("keywords").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  unique("business_type_keywords_type_unique").on(table.businessType),
+]);
+
 export const DEFAULT_LEAD_COLUMNS = [
   "business_name",
   "phone",
@@ -160,6 +200,9 @@ export const insertPermissionSchema = createInsertSchema(permissions).omit({ id:
 export const insertAccountRequestSchema = createInsertSchema(accountRequests).omit({ id: true, createdAt: true, reviewedAt: true });
 export const insertCollectionSchema = createInsertSchema(collections).omit({ id: true, createdAt: true });
 export const insertCollectionSheetSchema = createInsertSchema(collectionSheets).omit({ id: true, createdAt: true });
+export const insertCleaningJobSchema = createInsertSchema(cleaningJobs).omit({ id: true, createdAt: true, completedAt: true });
+export const insertCleaningJobRowSchema = createInsertSchema(cleaningJobRows).omit({ id: true, createdAt: true });
+export const insertBusinessTypeKeywordSchema = createInsertSchema(businessTypeKeywords).omit({ id: true, createdAt: true });
 
 export const loginSchema = z.object({
   username: z.string().min(1),
@@ -193,3 +236,9 @@ export type Collection = typeof collections.$inferSelect;
 export type InsertCollection = z.infer<typeof insertCollectionSchema>;
 export type CollectionSheet = typeof collectionSheets.$inferSelect;
 export type InsertCollectionSheet = z.infer<typeof insertCollectionSheetSchema>;
+export type CleaningJob = typeof cleaningJobs.$inferSelect;
+export type InsertCleaningJob = z.infer<typeof insertCleaningJobSchema>;
+export type CleaningJobRow = typeof cleaningJobRows.$inferSelect;
+export type InsertCleaningJobRow = z.infer<typeof insertCleaningJobRowSchema>;
+export type BusinessTypeKeyword = typeof businessTypeKeywords.$inferSelect;
+export type InsertBusinessTypeKeyword = z.infer<typeof insertBusinessTypeKeywordSchema>;

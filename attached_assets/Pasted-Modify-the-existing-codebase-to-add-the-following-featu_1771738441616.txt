@@ -1,0 +1,276 @@
+Modify the existing codebase to add the following features and behavior.
+
+1) Add a NEW module: SHEET CLEANER (separate from stored Sheets)
+
+Add a separate area in the UI navigation called SHEET CLEANER.
+This is not where final sheets live. It is a pipeline to upload CSVs, run cleaning checks, and then optionally save results into a stored Sheet.
+
+SHEET CLEANER must include:
+
+“New Cleaning Job” button
+
+A list/history of past cleaning jobs (timestamp, file name, target state/type, counts)
+
+Ability to open a job to view results
+
+Permissions:
+
+ADMIN can see all jobs
+
+TEAM_MEMBER can see only their own jobs unless admin grants broader access
+
+2) New Cleaning Job Flow (Upload → Configure → Clean → Review → Save)
+Step A: Upload CSV
+
+Upload CSV file
+
+Map columns (reuse existing column mapping logic if present)
+
+Step B: Cleaning Configuration (Required)
+
+After upload, show a configuration form that asks:
+
+Target State (required): e.g., “NJ”
+
+Target Business Type (required): e.g., “GYM”, “DAYCARE”, etc.
+
+Select checks to run (checkboxes):
+
+Wrong State
+
+Wrong Business Type (AI common sense)
+
+Duplicates (flag potential duplicates)
+
+Step C: Run Cleaner
+
+Run selected checks
+
+Every detected mistake results in FLAGGED status for the row (rows are not deleted in the cleaner)
+
+Store mistake reasons per row
+
+Step D: Review Results (MUST group mistakes into buckets)
+
+The Results UI must show:
+
+Summary
+
+Total rows uploaded
+
+Clean count
+
+Flagged count
+
+Breakdown counts by mistake type
+
+Mistake Buckets (separate lists/pages/tabs)
+Provide separate views for:
+
+All Duplicates (bucket = duplicates)
+
+All Wrong State (bucket = wrong_state)
+
+All Wrong Business Type (bucket = wrong_business_type)
+
+(Optional) All Flagged (everything flagged)
+
+Important: A row can appear in multiple mistake buckets if it has multiple issues. Example: a row can be both wrong_state and duplicate.
+
+Each bucket view must show a table of rows, and each row must show:
+
+the triggering reason(s) for that bucket
+
+for duplicates: matched_row_id and what matched (phone/website/name+location)
+
+Also provide the Clean Rows table view separately.
+
+Step E: Save to Stored Sheet
+
+Add actions:
+
+“Create New Sheet from Clean Results”
+
+“Append Clean Results to Existing Sheet”
+(Optional) “Save Flagged Results to a separate stored sheet” for auditing.
+
+Important: SHEET CLEANER results stay separate from stored sheets until the user chooses to save/append.
+
+3) Data Model Additions
+
+Add DB models (Prisma or your ORM):
+
+cleaning_jobs
+
+id
+
+created_by_user_id
+
+original_filename
+
+target_state
+
+target_business_type
+
+checks_enabled (json or boolean fields)
+
+total_rows, clean_rows, flagged_rows
+
+duplicates_count, wrong_state_count, wrong_business_count
+
+created_at, completed_at
+
+status (pending/running/done/failed)
+
+cleaning_job_rows
+
+id
+
+cleaning_job_id
+
+row_json (mapped row data)
+
+result_status: clean | flagged
+
+reasons: json array of objects like:
+
+{ type: "duplicate_possible" | "wrong_state" | "wrong_business_type" | "needs_review_business_type", message, metadata }
+
+matched_row_id (nullable; for duplicates)
+
+created_at
+
+Add indexes to efficiently filter by:
+
+cleaning_job_id + result_status
+
+cleaning_job_id + reason type (so mistake buckets load fast)
+
+4) Cleaning Checks Implementation
+4.1 Wrong State Check
+
+Flag wrong_state if:
+
+row.state is missing OR row.state != target_state (case-insensitive)
+
+(Optionally add a toggle to auto-fill missing state with target_state, default OFF.)
+
+4.2 Duplicate Check (flag any potential duplicates)
+
+Flag duplicates as duplicate_possible (do not delete).
+
+Normalization:
+
+business_name/town/state: trim + lowercase
+
+phone: digits only
+
+website: normalized domain (strip protocol/www/trailing slash)
+
+zip_code: trim
+
+Potential duplicate rules (within the same cleaning job):
+
+If phone matches an earlier row AND (zip matches OR town+state matches) → duplicate_possible
+
+If website domain matches an earlier row AND (zip matches OR town+state matches) → duplicate_possible
+
+If business_name + town + state + zip all match → duplicate_possible
+
+Store:
+
+matched_row_id (the earlier row)
+
+metadata explaining which fields matched
+
+Multi-location protection:
+
+Do NOT flag solely because business_name matches.
+
+If business_name matches but phone differs AND (zip differs OR town differs) treat as likely different location unless website+same location or phone+same location also match.
+
+4.3 Wrong Business Type Check (AI + rules-based)
+
+Add a business type classifier to flag wrong_business_type based on “common sense” from the business name (and website if present).
+
+Hybrid approach:
+
+Keyword rules per business type (Admin-editable dictionary)
+
+AI fallback for unclear cases:
+
+classify business_name (+ website if present) into one of your supported business types
+
+return predicted_type + confidence + short rationale
+
+If predicted_type != target_business_type and confidence high → flag wrong_business_type
+
+If confidence medium/low and not matching → flag needs_review_business_type (still flagged)
+
+Example:
+
+Target = DAYCARE
+
+“Fitness Factory” should be flagged wrong_business_type
+
+Store classification outputs inside reasons metadata for transparency.
+
+Admin must be able to manage:
+
+supported business types
+
+keyword lists per type
+
+confidence thresholds
+
+5) Integration with Stored Sheets (existing system)
+
+When user chooses “Create New Sheet from Clean Results”:
+
+Create a new stored Sheet in DATA SHEETS
+
+Insert clean rows
+
+Optionally auto-link the sheet into the appropriate Collections (state collection + business collection) based on target_state and target_business_type.
+
+When user chooses “Append Clean Results to Existing Sheet”:
+
+Insert clean rows into chosen stored sheet
+
+Re-run the sheet’s existing validation/duplicate rules if applicable
+
+6) UI Placement
+
+Add SHEET CLEANER as a new sidebar item
+
+Keep existing DATA SHEETS storage/collections unchanged
+
+SHEET CLEANER is a separate pipeline
+
+7) Acceptance Test
+
+Start a cleaning job, upload a “Gym” CSV.
+
+Set target_state = NJ and target_business_type = GYM.
+
+Cleaner flags:
+
+wrong_state rows
+
+wrong_business_type rows (AI/common sense)
+
+duplicate_possible rows (with matched_row_id)
+
+Results screen shows separate mistake buckets:
+
+All Duplicates in one place
+
+All Wrong State in one place
+
+All Wrong Business Type in one place
+
+Save clean results to a new stored sheet and link it to NJ collection + GYM collection.
+
+Confirm stored sheet edits reflect everywhere it appears (single source of truth).
+
+Implement all of the above inside the existing app codebase, including DB migrations, API/server logic, UI screens, and enforcement of permissions.

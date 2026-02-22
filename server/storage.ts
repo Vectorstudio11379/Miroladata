@@ -2,7 +2,7 @@ import { db } from "./db";
 import { eq, and, sql, desc, count, or } from "drizzle-orm";
 import {
   users, sections, tables, rows, screeningRules, columnMappings, permissions, accountRequests,
-  collections, collectionSheets,
+  collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords,
   type User, type InsertUser,
   type Section, type InsertSection,
   type Table, type InsertTable,
@@ -13,6 +13,9 @@ import {
   type AccountRequest, type InsertAccountRequest,
   type Collection, type InsertCollection,
   type CollectionSheet, type InsertCollectionSheet,
+  type CleaningJob, type InsertCleaningJob,
+  type CleaningJobRow, type InsertCleaningJobRow,
+  type BusinessTypeKeyword, type InsertBusinessTypeKeyword,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -85,6 +88,22 @@ export interface IStorage {
     cleanRows: number;
     flaggedRows: number;
   }>;
+
+  createCleaningJob(job: InsertCleaningJob): Promise<CleaningJob>;
+  getCleaningJobs(userId?: number): Promise<CleaningJob[]>;
+  getCleaningJob(id: number): Promise<CleaningJob | undefined>;
+  updateCleaningJob(id: number, data: Partial<CleaningJob>): Promise<CleaningJob | undefined>;
+  deleteCleaningJob(id: number): Promise<void>;
+  createCleaningJobRowsBatch(rowsData: InsertCleaningJobRow[]): Promise<CleaningJobRow[]>;
+  getCleaningJobRows(jobId: number, options: { status?: string; bucket?: string; page: number; pageSize: number }): Promise<{ rows: CleaningJobRow[]; total: number }>;
+  getAllCleaningJobRows(jobId: number): Promise<CleaningJobRow[]>;
+  updateCleaningJobRow(id: number, data: Partial<CleaningJobRow>): Promise<CleaningJobRow | undefined>;
+  deleteCleaningJobRows(jobId: number): Promise<void>;
+
+  getBusinessTypeKeywords(): Promise<BusinessTypeKeyword[]>;
+  getBusinessTypeKeyword(businessType: string): Promise<BusinessTypeKeyword | undefined>;
+  upsertBusinessTypeKeyword(data: InsertBusinessTypeKeyword): Promise<BusinessTypeKeyword>;
+  deleteBusinessTypeKeyword(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -397,6 +416,108 @@ export class DatabaseStorage implements IStorage {
       cleanRows: Number(cleanCount?.count || 0),
       flaggedRows: Number(flaggedCount?.count || 0),
     };
+  }
+  async createCleaningJob(job: InsertCleaningJob): Promise<CleaningJob> {
+    const [created] = await db.insert(cleaningJobs).values(job as any).returning();
+    return created;
+  }
+
+  async getCleaningJobs(userId?: number): Promise<CleaningJob[]> {
+    if (userId) {
+      return db.select().from(cleaningJobs).where(eq(cleaningJobs.createdById, userId)).orderBy(desc(cleaningJobs.createdAt));
+    }
+    return db.select().from(cleaningJobs).orderBy(desc(cleaningJobs.createdAt));
+  }
+
+  async getCleaningJob(id: number): Promise<CleaningJob | undefined> {
+    const [job] = await db.select().from(cleaningJobs).where(eq(cleaningJobs.id, id));
+    return job;
+  }
+
+  async updateCleaningJob(id: number, data: Partial<CleaningJob>): Promise<CleaningJob | undefined> {
+    const [updated] = await db.update(cleaningJobs).set(data as any).where(eq(cleaningJobs.id, id)).returning();
+    return updated;
+  }
+
+  async deleteCleaningJob(id: number): Promise<void> {
+    await db.delete(cleaningJobRows).where(eq(cleaningJobRows.jobId, id));
+    await db.delete(cleaningJobs).where(eq(cleaningJobs.id, id));
+  }
+
+  async createCleaningJobRowsBatch(rowsData: InsertCleaningJobRow[]): Promise<CleaningJobRow[]> {
+    if (rowsData.length === 0) return [];
+    const BATCH_SIZE = 500;
+    const allCreated: CleaningJobRow[] = [];
+    for (let i = 0; i < rowsData.length; i += BATCH_SIZE) {
+      const batch = rowsData.slice(i, i + BATCH_SIZE);
+      const created = await db.insert(cleaningJobRows).values(batch as any[]).returning();
+      allCreated.push(...created);
+    }
+    return allCreated;
+  }
+
+  async getCleaningJobRows(jobId: number, options: { status?: string; bucket?: string; page: number; pageSize: number }): Promise<{ rows: CleaningJobRow[]; total: number }> {
+    const conditions = [eq(cleaningJobRows.jobId, jobId)];
+    if (options.status) {
+      conditions.push(eq(cleaningJobRows.resultStatus, options.status as any));
+    }
+
+    let baseQuery = db.select().from(cleaningJobRows).where(and(...conditions));
+    let countQuery = db.select({ count: count() }).from(cleaningJobRows).where(and(...conditions));
+
+    if (options.bucket) {
+      const bucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE ${options.bucket + '%'})`;
+      baseQuery = db.select().from(cleaningJobRows).where(and(...conditions, bucketFilter));
+      countQuery = db.select({ count: count() }).from(cleaningJobRows).where(and(...conditions, bucketFilter));
+    }
+
+    const [totalResult] = await countQuery;
+    const total = Number(totalResult?.count || 0);
+
+    const offset = (options.page - 1) * options.pageSize;
+    const resultRows = await db.select().from(cleaningJobRows)
+      .where(options.bucket
+        ? and(...conditions, sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE ${options.bucket + '%'})`)
+        : and(...conditions))
+      .limit(options.pageSize).offset(offset).orderBy(cleaningJobRows.id);
+
+    return { rows: resultRows, total };
+  }
+
+  async getAllCleaningJobRows(jobId: number): Promise<CleaningJobRow[]> {
+    return db.select().from(cleaningJobRows).where(eq(cleaningJobRows.jobId, jobId)).orderBy(cleaningJobRows.id);
+  }
+
+  async updateCleaningJobRow(id: number, data: Partial<CleaningJobRow>): Promise<CleaningJobRow | undefined> {
+    const [updated] = await db.update(cleaningJobRows).set(data as any).where(eq(cleaningJobRows.id, id)).returning();
+    return updated;
+  }
+
+  async deleteCleaningJobRows(jobId: number): Promise<void> {
+    await db.delete(cleaningJobRows).where(eq(cleaningJobRows.jobId, jobId));
+  }
+
+  async getBusinessTypeKeywords(): Promise<BusinessTypeKeyword[]> {
+    return db.select().from(businessTypeKeywords).orderBy(businessTypeKeywords.businessType);
+  }
+
+  async getBusinessTypeKeyword(businessType: string): Promise<BusinessTypeKeyword | undefined> {
+    const [kw] = await db.select().from(businessTypeKeywords).where(eq(businessTypeKeywords.businessType, businessType));
+    return kw;
+  }
+
+  async upsertBusinessTypeKeyword(data: InsertBusinessTypeKeyword): Promise<BusinessTypeKeyword> {
+    const existing = await this.getBusinessTypeKeyword(data.businessType);
+    if (existing) {
+      const [updated] = await db.update(businessTypeKeywords).set({ keywords: data.keywords } as any).where(eq(businessTypeKeywords.id, existing.id)).returning();
+      return updated;
+    }
+    const [created] = await db.insert(businessTypeKeywords).values(data as any).returning();
+    return created;
+  }
+
+  async deleteBusinessTypeKeyword(id: number): Promise<void> {
+    await db.delete(businessTypeKeywords).where(eq(businessTypeKeywords.id, id));
   }
 }
 

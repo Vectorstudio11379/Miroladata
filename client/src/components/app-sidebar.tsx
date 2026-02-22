@@ -28,7 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard, Wrench,
-  ChevronRight, Plus, Upload, Table2
+  ChevronRight, Plus, Upload, Table2, Sparkles
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -273,6 +273,25 @@ export function AppSidebar() {
               {cleaningSections.length === 0 && (
                 <p className="text-xs text-muted-foreground px-3 py-2">No cleaning ops</p>
               )}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>
+            <Sparkles className="w-3.5 h-3.5 mr-1.5" />
+            Tools
+          </SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location.startsWith("/cleaner")}>
+                  <Link href="/cleaner" data-testid="link-sheet-cleaner">
+                    <Sparkles className="w-4 h-4" />
+                    <span>Sheet Cleaner</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
