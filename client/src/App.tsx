@@ -9,8 +9,8 @@ import { AppSidebar } from "@/components/app-sidebar";
 import NotFound from "@/pages/not-found";
 import LoginPage from "@/pages/login";
 import Dashboard from "@/pages/dashboard";
-import NewProject from "@/pages/new-project";
-import ProjectView from "@/pages/project-view";
+import NewSection from "@/pages/new-section";
+import SectionView from "@/pages/section-view";
 import TableView from "@/pages/table-view";
 import AdminUsers from "@/pages/admin-users";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -49,9 +49,9 @@ function AuthenticatedLayout() {
           <main className="flex-1 overflow-auto">
             <Switch>
               <Route path="/" component={Dashboard} />
-              <Route path="/projects/new" component={NewProject} />
-              <Route path="/projects/:id" component={ProjectView} />
-              <Route path="/projects/:projectId/tables/:tableId" component={TableView} />
+              <Route path="/sections/new" component={NewSection} />
+              <Route path="/sections/:id" component={SectionView} />
+              <Route path="/sections/:sectionId/tables/:tableId" component={TableView} />
               <Route path="/admin/users" component={AdminUsers} />
               <Route component={NotFound} />
             </Switch>

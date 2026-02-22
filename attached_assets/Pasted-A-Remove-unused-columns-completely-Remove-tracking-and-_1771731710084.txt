@@ -1,0 +1,242 @@
+A) Remove unused columns completely
+
+Remove tracking and last_audit_date everywhere:
+
+Remove from database schema (Prisma models / migrations)
+
+Remove from any CSV column mapping logic
+
+Remove from UI tables/grids (no columns)
+
+Remove from validation rules UI (no rules referencing them)
+
+Remove from export output (do not include)
+
+B) Add role-based auth + granular permissions
+
+Implement two login types/roles:
+
+ADMIN
+
+TEAM_MEMBER
+
+Admin has access to all sections and all sheets/tables.
+
+Add a permissions system so Admin can choose, for each team member, exactly which:
+
+Sections they can access (ex: DATA_SHEETS, CLEANING_OPS)
+
+Sheets/Tables within those sections they can access
+
+Permission level per table: NONE, VIEW, EDIT
+
+Add an Admin → Team Members management page:
+
+List all team members
+
+Click a team member → show:
+
+section access checkboxes
+
+all tables grouped by section
+
+for each table choose NONE/VIEW/EDIT
+
+Save permissions and enforce them.
+
+Enforce permissions everywhere:
+
+Hide unauthorized sections/tables in navigation and search results
+
+Backend/server actions must verify permissions (not just frontend)
+
+C) Add “Sections” and organize tables by section
+
+Ensure the app has distinct top-level sections:
+
+DATA_SHEETS
+
+CLEANING_OPS
+(Use a sidebar/module selector.)
+
+Every table/sheet must belong to exactly one section.
+
+D) DATA SHEETS enhancements
+
+Inside DATA_SHEETS, implement two categories of sheets:
+
+STATE_SHEET: one sheet per state, multiple business types inside
+
+BUSINESS_SHEET: one sheet per business type, multiple states inside
+
+Add sheet metadata fields and store them in DB:
+
+sheet_category (STATE_SHEET or BUSINESS_SHEET)
+
+state (nullable)
+
+business_type (nullable)
+
+supported_states (optional array)
+
+supported_business_types (optional array)
+
+tags (optional)
+
+Add a DATA_SHEETS landing page with search/filter UI:
+
+Filter by State
+
+Filter by Business Type
+
+Filter by sheet_category
+
+Results show only sheets the logged-in user has access to
+
+Clicking a result opens that sheet/table
+
+E) Ensure lead table default columns (without tracking/audit date)
+
+For lead/data sheets, the default column set must be:
+
+business_name
+
+phone
+
+town
+
+state (must be directly next to town)
+
+zip_code
+
+email
+
+dm_name
+
+website
+
+instagram
+
+facebook
+
+linkedin
+
+curator_name (auto-fill from logged-in user)
+
+No tracking. No last audit date.
+
+F) CSV upload + screening behavior
+
+CSV upload should:
+
+Use column mapping (if already exists keep it)
+
+Import rows into the selected sheet/table
+
+Immediately run screening rules
+
+Categorize each row:
+
+clean
+
+flagged
+
+Flagged rows must be categorized separately (a “Flagged” tab/view)
+
+G) Duplicate flagging (multi-location aware)
+
+Add/upgrade duplicate detection so duplicates are flagged, but multi-location businesses aren’t falsely flagged.
+
+Normalization:
+
+business_name/town/state: trim + lowercase
+
+phone: digits only
+
+website: domain only (strip protocol/www/trailing slash)
+
+zip_code: trim
+
+Store on duplicate flag:
+
+duplicate_type: TRUE_DUPLICATE or POSSIBLE_DUPLICATE
+
+matched_row_id
+
+message
+
+Duplicate modes (Admin selectable per sheet):
+
+STRICT: only TRUE_DUPLICATE
+
+STANDARD (default): TRUE_DUPLICATE + POSSIBLE_DUPLICATE
+
+TRUE_DUPLICATE rules:
+
+phone matches an existing row AND (zip_code matches OR (town AND state match))
+
+OR exact match of: business_name + phone + town + state + zip_code
+
+POSSIBLE_DUPLICATE rule:
+
+website domain matches AND (zip_code matches OR (town AND state match))
+
+Multi-location protection (do NOT flag):
+
+business_name matches BUT phone differs AND (zip_code differs OR town differs)
+
+Duplicate detection should run:
+
+on CSV import
+
+and when editing a row (re-check)
+
+H) Clean vs Flagged UX (no team lead)
+
+Each sheet/table must have built-in views:
+
+Clean (status=clean)
+
+Flagged (status=flagged)
+
+Flagged rows must display:
+
+reasons/rules triggered
+
+duplicate matched_row_id if applicable
+
+When a team member edits a flagged row:
+
+re-run validation automatically (or via “Re-check row” button)
+
+if it passes → move to Clean
+
+I) CLEANING OPS section
+
+Ensure CLEANING_OPS section exists and uses the same spreadsheet engine and permissions system.
+
+Add default tables if not already present:
+
+Cleaners: name, phone, email, region, status(active/inactive), start_date, pay_rate, notes
+
+Complaints: date, account/building, cleaner, complaint_type, severity, description, status(open/resolved), resolution_notes
+
+Accounts/Buildings: name, address, city, state, zip, frequency, scope_notes, price, start_date, status
+
+Admin must be able to create more tables and control team member access table-by-table.
+
+J) Final requirement
+
+Make all changes within the current app and update:
+
+Prisma schema + migrations
+
+API routes/server actions
+
+UI pages/components
+
+Permission enforcement
+
+CSV mapping/import/export logic
+
+Do not leave broken references to removed fields.

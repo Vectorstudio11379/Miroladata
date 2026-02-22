@@ -1,14 +1,15 @@
 import { db } from "./db";
-import { eq, and, sql, ilike, or, desc, count } from "drizzle-orm";
+import { eq, and, sql, desc, count, or } from "drizzle-orm";
 import {
-  users, projects, tables, rows, screeningRules, columnMappings,
+  users, sections, tables, rows, screeningRules, columnMappings, permissions,
   type User, type InsertUser,
-  type Project, type InsertProject,
+  type Section, type InsertSection,
   type Table, type InsertTable,
   type Row, type InsertRow,
   type ScreeningRule, type InsertScreeningRule,
   type ColumnMapping, type InsertColumnMapping,
-  DEFAULT_COLUMNS,
+  type Permission, type InsertPermission,
+  DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -17,15 +18,19 @@ export interface IStorage {
   getUserByEmail(email: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
   getAllUsers(): Promise<User[]>;
+  updateUserRole(id: number, role: string): Promise<User | undefined>;
 
-  getProjects(): Promise<Project[]>;
-  getProject(id: number): Promise<Project | undefined>;
-  createProject(project: InsertProject): Promise<Project>;
-  updateProject(id: number, data: Partial<InsertProject>): Promise<Project | undefined>;
+  getSections(): Promise<Section[]>;
+  getSectionsByType(sectionType: string): Promise<Section[]>;
+  getSection(id: number): Promise<Section | undefined>;
+  createSection(section: InsertSection): Promise<Section>;
+  updateSection(id: number, data: Partial<InsertSection>): Promise<Section | undefined>;
 
-  getTablesByProject(projectId: number): Promise<Table[]>;
+  getTablesBySection(sectionId: number): Promise<Table[]>;
   getTable(id: number): Promise<Table | undefined>;
   createTable(table: InsertTable): Promise<Table>;
+  updateTable(id: number, data: Partial<InsertTable>): Promise<Table | undefined>;
+  getAllDataSheetTables(): Promise<Table[]>;
 
   getRows(tableId: number, options: {
     page: number;
@@ -39,15 +44,20 @@ export interface IStorage {
   createRowsBatch(rowsData: InsertRow[]): Promise<Row[]>;
   updateRow(id: number, data: Partial<InsertRow>): Promise<Row | undefined>;
 
-  getRulesByProject(projectId: number): Promise<ScreeningRule[]>;
+  getRulesByTable(tableId: number): Promise<ScreeningRule[]>;
   createRule(rule: InsertScreeningRule): Promise<ScreeningRule>;
   deleteRule(id: number): Promise<void>;
 
   getColumnMapping(tableId: number): Promise<ColumnMapping | undefined>;
   saveColumnMapping(mapping: InsertColumnMapping): Promise<ColumnMapping>;
 
-  getStats(): Promise<{
-    totalProjects: number;
+  getPermissionsByUser(userId: number): Promise<Permission[]>;
+  getPermission(userId: number, sectionId?: number, tableId?: number): Promise<Permission | undefined>;
+  setPermission(perm: InsertPermission): Promise<Permission>;
+  deletePermissionsByUser(userId: number): Promise<void>;
+
+  getStats(userId?: number, isAdmin?: boolean): Promise<{
+    totalSections: number;
     totalTables: number;
     totalRows: number;
     cleanRows: number;
@@ -76,27 +86,36 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(users).orderBy(users.createdAt);
   }
 
-  async getProjects(): Promise<Project[]> {
-    return db.select().from(projects).orderBy(desc(projects.createdAt));
-  }
-
-  async getProject(id: number): Promise<Project | undefined> {
-    const [project] = await db.select().from(projects).where(eq(projects.id, id));
-    return project;
-  }
-
-  async createProject(project: InsertProject): Promise<Project> {
-    const [created] = await db.insert(projects).values(project).returning();
-    return created;
-  }
-
-  async updateProject(id: number, data: Partial<InsertProject>): Promise<Project | undefined> {
-    const [updated] = await db.update(projects).set(data).where(eq(projects.id, id)).returning();
+  async updateUserRole(id: number, role: string): Promise<User | undefined> {
+    const [updated] = await db.update(users).set({ role: role as any }).where(eq(users.id, id)).returning();
     return updated;
   }
 
-  async getTablesByProject(projectId: number): Promise<Table[]> {
-    return db.select().from(tables).where(eq(tables.projectId, projectId)).orderBy(tables.createdAt);
+  async getSections(): Promise<Section[]> {
+    return db.select().from(sections).orderBy(sections.createdAt);
+  }
+
+  async getSectionsByType(sectionType: string): Promise<Section[]> {
+    return db.select().from(sections).where(eq(sections.sectionType, sectionType as any)).orderBy(sections.createdAt);
+  }
+
+  async getSection(id: number): Promise<Section | undefined> {
+    const [section] = await db.select().from(sections).where(eq(sections.id, id));
+    return section;
+  }
+
+  async createSection(section: InsertSection): Promise<Section> {
+    const [created] = await db.insert(sections).values(section).returning();
+    return created;
+  }
+
+  async updateSection(id: number, data: Partial<InsertSection>): Promise<Section | undefined> {
+    const [updated] = await db.update(sections).set(data).where(eq(sections.id, id)).returning();
+    return updated;
+  }
+
+  async getTablesBySection(sectionId: number): Promise<Table[]> {
+    return db.select().from(tables).where(eq(tables.sectionId, sectionId)).orderBy(tables.createdAt);
   }
 
   async getTable(id: number): Promise<Table | undefined> {
@@ -107,9 +126,26 @@ export class DatabaseStorage implements IStorage {
   async createTable(table: InsertTable): Promise<Table> {
     const [created] = await db.insert(tables).values({
       ...table,
-      columns: table.columns || DEFAULT_COLUMNS,
+      columns: table.columns || DEFAULT_LEAD_COLUMNS,
     }).returning();
     return created;
+  }
+
+  async updateTable(id: number, data: Partial<InsertTable>): Promise<Table | undefined> {
+    const [updated] = await db.update(tables).set(data).where(eq(tables.id, id)).returning();
+    return updated;
+  }
+
+  async getAllDataSheetTables(): Promise<Table[]> {
+    const dataSections = await this.getSectionsByType("DATA_SHEETS");
+    if (dataSections.length === 0) return [];
+    const sectionIds = dataSections.map(s => s.id);
+    const allTables: Table[] = [];
+    for (const sid of sectionIds) {
+      const t = await this.getTablesBySection(sid);
+      allTables.push(...t);
+    }
+    return allTables;
   }
 
   async getRows(tableId: number, options: {
@@ -124,32 +160,17 @@ export class DatabaseStorage implements IStorage {
       conditions.push(eq(rows.status, options.status as any));
     }
 
-    const where = conditions.length === 1 ? conditions[0] : and(...conditions);
-    let query = db.select().from(rows).where(where!);
-
     if (options.search) {
-      query = db.select().from(rows).where(
-        and(
-          ...conditions,
-          sql`${rows.data}::text ILIKE ${'%' + options.search + '%'}`
-        )
-      ) as any;
+      conditions.push(sql`${rows.data}::text ILIKE ${'%' + options.search + '%'}`);
     }
 
-    const [countResult] = await db.select({ count: count() }).from(rows).where(
-      options.search
-        ? and(...conditions, sql`${rows.data}::text ILIKE ${'%' + options.search + '%'}`)
-        : where!
-    );
+    const where = conditions.length === 1 ? conditions[0] : and(...conditions);
 
+    const [countResult] = await db.select({ count: count() }).from(rows).where(where!);
     const total = countResult?.count || 0;
     const offset = (options.page - 1) * options.pageSize;
 
-    const result = options.search
-      ? await db.select().from(rows).where(
-          and(...conditions, sql`${rows.data}::text ILIKE ${'%' + options.search + '%'}`)
-        ).orderBy(rows.id).limit(options.pageSize).offset(offset)
-      : await db.select().from(rows).where(where!).orderBy(rows.id).limit(options.pageSize).offset(offset);
+    const result = await db.select().from(rows).where(where!).orderBy(rows.id).limit(options.pageSize).offset(offset);
 
     return { rows: result, total: Number(total) };
   }
@@ -182,8 +203,8 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async getRulesByProject(projectId: number): Promise<ScreeningRule[]> {
-    return db.select().from(screeningRules).where(eq(screeningRules.projectId, projectId)).orderBy(screeningRules.createdAt);
+  async getRulesByTable(tableId: number): Promise<ScreeningRule[]> {
+    return db.select().from(screeningRules).where(eq(screeningRules.tableId, tableId)).orderBy(screeningRules.createdAt);
   }
 
   async createRule(rule: InsertScreeningRule): Promise<ScreeningRule> {
@@ -210,21 +231,63 @@ export class DatabaseStorage implements IStorage {
     return created;
   }
 
-  async getStats(): Promise<{
-    totalProjects: number;
+  async getPermissionsByUser(userId: number): Promise<Permission[]> {
+    return db.select().from(permissions).where(eq(permissions.userId, userId));
+  }
+
+  async getPermission(userId: number, sectionId?: number, tableId?: number): Promise<Permission | undefined> {
+    if (tableId) {
+      const [perm] = await db.select().from(permissions).where(
+        and(eq(permissions.userId, userId), eq(permissions.tableId, tableId))
+      );
+      return perm;
+    }
+    if (sectionId) {
+      const [perm] = await db.select().from(permissions).where(
+        and(eq(permissions.userId, userId), eq(permissions.sectionId, sectionId), sql`${permissions.tableId} IS NULL`)
+      );
+      return perm;
+    }
+    return undefined;
+  }
+
+  async setPermission(perm: InsertPermission): Promise<Permission> {
+    if (perm.tableId) {
+      const existing = await this.getPermission(perm.userId, undefined, perm.tableId);
+      if (existing) {
+        const [updated] = await db.update(permissions).set({ accessLevel: perm.accessLevel }).where(eq(permissions.id, existing.id)).returning();
+        return updated;
+      }
+    } else if (perm.sectionId) {
+      const existing = await this.getPermission(perm.userId, perm.sectionId);
+      if (existing) {
+        const [updated] = await db.update(permissions).set({ accessLevel: perm.accessLevel }).where(eq(permissions.id, existing.id)).returning();
+        return updated;
+      }
+    }
+    const [created] = await db.insert(permissions).values(perm).returning();
+    return created;
+  }
+
+  async deletePermissionsByUser(userId: number): Promise<void> {
+    await db.delete(permissions).where(eq(permissions.userId, userId));
+  }
+
+  async getStats(userId?: number, isAdmin?: boolean): Promise<{
+    totalSections: number;
     totalTables: number;
     totalRows: number;
     cleanRows: number;
     flaggedRows: number;
   }> {
-    const [projectCount] = await db.select({ count: count() }).from(projects);
+    const [sectionCount] = await db.select({ count: count() }).from(sections);
     const [tableCount] = await db.select({ count: count() }).from(tables);
     const [totalRowCount] = await db.select({ count: count() }).from(rows);
     const [cleanCount] = await db.select({ count: count() }).from(rows).where(eq(rows.status, "clean"));
     const [flaggedCount] = await db.select({ count: count() }).from(rows).where(eq(rows.status, "flagged"));
 
     return {
-      totalProjects: Number(projectCount?.count || 0),
+      totalSections: Number(sectionCount?.count || 0),
       totalTables: Number(tableCount?.count || 0),
       totalRows: Number(totalRowCount?.count || 0),
       cleanRows: Number(cleanCount?.count || 0),

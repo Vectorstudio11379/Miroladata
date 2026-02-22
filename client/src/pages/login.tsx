@@ -26,7 +26,7 @@ export default function LoginPage() {
       if (isLogin) {
         await login(email, password);
       } else {
-        await register(email, password, name, "curator");
+        await register(email, password, name, "team_member");
       }
       navigate("/");
     } catch (err: any) {

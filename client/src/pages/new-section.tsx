@@ -9,29 +9,29 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, FolderPlus } from "lucide-react";
+import { ArrowLeft, Layers } from "lucide-react";
 
-export default function NewProject() {
+export default function NewSection() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [duplicateMode, setDuplicateMode] = useState("STANDARD");
+  const [sectionType, setSectionType] = useState("DATA_SHEETS");
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/projects", {
+      const res = await apiRequest("POST", "/api/sections", {
         name,
         description,
-        duplicateMode,
+        sectionType,
       });
       return res.json();
     },
     onSuccess: (data: any) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sections"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
-      toast({ title: "Project created successfully" });
-      navigate(`/projects/${data.id}`);
+      toast({ title: "Section created successfully" });
+      navigate(`/sections/${data.id}`);
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -48,11 +48,11 @@ export default function NewProject() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <FolderPlus className="w-5 h-5" />
-            Create New Project
+            <Layers className="w-5 h-5" />
+            Create New Section
           </CardTitle>
           <CardDescription>
-            A project represents a campaign. You can create tables inside it for different lead lists.
+            Sections organize your tables. Use Data Sheets for lead lists and Cleaning Ops for operations management.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -64,49 +64,46 @@ export default function NewProject() {
             className="space-y-5"
           >
             <div className="space-y-2">
-              <Label htmlFor="project-name">Project Name</Label>
+              <Label htmlFor="section-name">Section Name</Label>
               <Input
-                id="project-name"
-                data-testid="input-project-name"
+                id="section-name"
+                data-testid="input-section-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., NJ Daycares"
+                placeholder="e.g., NJ Leads"
                 required
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="project-desc">Description (optional)</Label>
+              <Label htmlFor="section-desc">Description (optional)</Label>
               <Textarea
-                id="project-desc"
-                data-testid="input-project-description"
+                id="section-desc"
+                data-testid="input-section-description"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Brief description of this campaign..."
+                placeholder="Brief description of this section..."
                 className="resize-none"
               />
             </div>
             <div className="space-y-2">
-              <Label>Duplicate Detection Mode</Label>
-              <Select value={duplicateMode} onValueChange={setDuplicateMode}>
-                <SelectTrigger data-testid="select-duplicate-mode">
+              <Label>Section Type</Label>
+              <Select value={sectionType} onValueChange={setSectionType}>
+                <SelectTrigger data-testid="select-section-type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="STANDARD">Standard (True + Possible Duplicates)</SelectItem>
-                  <SelectItem value="STRICT">Strict (True Duplicates Only)</SelectItem>
+                  <SelectItem value="DATA_SHEETS">Data Sheets</SelectItem>
+                  <SelectItem value="CLEANING_OPS">Cleaning Ops</SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">
-                Standard mode flags both confirmed and possible duplicates. Strict mode only flags confirmed duplicates.
-              </p>
             </div>
             <div className="flex gap-3 pt-2">
               <Button
                 type="submit"
                 disabled={createMutation.isPending || !name.trim()}
-                data-testid="button-create-project"
+                data-testid="button-create-section"
               >
-                {createMutation.isPending ? "Creating..." : "Create Project"}
+                {createMutation.isPending ? "Creating..." : "Create Section"}
               </Button>
               <Button type="button" variant="secondary" onClick={() => navigate("/")}>
                 Cancel

@@ -1,4 +1,5 @@
 import { storage } from "./storage";
+import { DEFAULT_LEAD_COLUMNS, CLEANERS_COLUMNS, COMPLAINTS_COLUMNS, ACCOUNTS_COLUMNS } from "@shared/schema";
 
 export async function seedDatabase() {
   const existingUsers = await storage.getAllUsers();
@@ -11,22 +12,39 @@ export async function seedDatabase() {
     role: "admin",
   });
 
-  const curator = await storage.createUser({
-    email: "curator@leadops.com",
-    password: "curator123",
+  const teamMember = await storage.createUser({
+    email: "team@leadops.com",
+    password: "team123",
     name: "James Rodriguez",
-    role: "curator",
+    role: "team_member",
   });
 
-  const project = await storage.createProject({
-    name: "NJ Daycares",
-    description: "New Jersey daycare centers lead list for outreach campaign",
-    duplicateMode: "STANDARD",
+  const dataSection = await storage.createSection({
+    name: "Data Sheets",
+    description: "Lead data sheets for outreach campaigns",
+    sectionType: "DATA_SHEETS",
     createdById: admin.id,
   });
 
+  const cleaningSection = await storage.createSection({
+    name: "Cleaning Ops",
+    description: "Cleaning operations management",
+    sectionType: "CLEANING_OPS",
+    createdById: admin.id,
+  });
+
+  const leadsTable = await storage.createTable({
+    sectionId: dataSection.id,
+    name: "NJ Daycares",
+    columns: DEFAULT_LEAD_COLUMNS,
+    sheetCategory: "BUSINESS_SHEET",
+    state: "NJ",
+    businessType: "Daycare",
+    duplicateMode: "STANDARD",
+  });
+
   await storage.createRule({
-    projectId: project.id,
+    tableId: leadsTable.id,
     fieldName: "state",
     ruleType: "equals",
     ruleValue: "NJ",
@@ -36,7 +54,7 @@ export async function seedDatabase() {
   });
 
   await storage.createRule({
-    projectId: project.id,
+    tableId: leadsTable.id,
     fieldName: "zip_code",
     ruleType: "regex_match",
     ruleValue: "^\\d{5}$",
@@ -46,18 +64,13 @@ export async function seedDatabase() {
   });
 
   await storage.createRule({
-    projectId: project.id,
+    tableId: leadsTable.id,
     fieldName: "phone",
     ruleType: "min_digits",
     ruleValue: "10",
     action: "FLAG",
     message: "Phone must contain at least 10 digits",
     isActive: true,
-  });
-
-  const table = await storage.createTable({
-    projectId: project.id,
-    name: "Daycare Leads",
   });
 
   const sampleRows = [
@@ -73,9 +86,7 @@ export async function seedDatabase() {
       instagram: "@sunshinedaycare",
       facebook: "facebook.com/sunshinedaycare",
       linkedin: "",
-      tracking: "",
-      last_audit_date: "",
-      curator_name: curator.name,
+      curator_name: teamMember.name,
     },
     {
       business_name: "Little Stars Academy",
@@ -89,9 +100,7 @@ export async function seedDatabase() {
       instagram: "@littlestars",
       facebook: "",
       linkedin: "linkedin.com/company/littlestarsacademy",
-      tracking: "active",
-      last_audit_date: "2025-01-15",
-      curator_name: curator.name,
+      curator_name: teamMember.name,
     },
     {
       business_name: "Happy Kids Learning Center",
@@ -105,9 +114,7 @@ export async function seedDatabase() {
       instagram: "",
       facebook: "facebook.com/happykidslearning",
       linkedin: "",
-      tracking: "",
-      last_audit_date: "",
-      curator_name: curator.name,
+      curator_name: teamMember.name,
     },
     {
       business_name: "Bright Futures Daycare",
@@ -121,9 +128,7 @@ export async function seedDatabase() {
       instagram: "@brightfuturesdaycare",
       facebook: "",
       linkedin: "",
-      tracking: "pending",
-      last_audit_date: "2025-02-01",
-      curator_name: curator.name,
+      curator_name: teamMember.name,
     },
     {
       business_name: "Rainbow Child Care",
@@ -137,30 +142,56 @@ export async function seedDatabase() {
       instagram: "@rainbowchildcare",
       facebook: "facebook.com/rainbowchildcare",
       linkedin: "linkedin.com/company/rainbowchildcare",
-      tracking: "active",
-      last_audit_date: "2025-01-20",
-      curator_name: curator.name,
+      curator_name: teamMember.name,
     },
   ];
 
   for (const rowData of sampleRows) {
     await storage.createRow({
-      tableId: table.id,
+      tableId: leadsTable.id,
       data: rowData,
       status: "clean",
       flagReasons: [],
-      curatorName: curator.name,
+      curatorName: teamMember.name,
     });
   }
 
-  const project2 = await storage.createProject({
-    name: "NY Restaurants",
-    description: "New York restaurant leads for marketing campaign",
-    duplicateMode: "STRICT",
-    createdById: admin.id,
+  const cleanersTable = await storage.createTable({
+    sectionId: cleaningSection.id,
+    name: "Cleaners",
+    columns: CLEANERS_COLUMNS,
+    duplicateMode: "STANDARD",
+  });
+
+  const complaintsTable = await storage.createTable({
+    sectionId: cleaningSection.id,
+    name: "Complaints",
+    columns: COMPLAINTS_COLUMNS,
+    duplicateMode: "STANDARD",
+  });
+
+  const accountsTable = await storage.createTable({
+    sectionId: cleaningSection.id,
+    name: "Accounts/Buildings",
+    columns: ACCOUNTS_COLUMNS,
+    duplicateMode: "STANDARD",
+  });
+
+  await storage.setPermission({
+    userId: teamMember.id,
+    sectionId: dataSection.id,
+    tableId: null,
+    accessLevel: "EDIT",
+  });
+
+  await storage.setPermission({
+    userId: teamMember.id,
+    sectionId: cleaningSection.id,
+    tableId: null,
+    accessLevel: "VIEW",
   });
 
   console.log("Database seeded successfully");
   console.log("  Admin: admin@leadops.com / admin123");
-  console.log("  Curator: curator@leadops.com / curator123");
+  console.log("  Team Member: team@leadops.com / team123");
 }

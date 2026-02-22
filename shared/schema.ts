@@ -3,33 +3,43 @@ import { pgTable, text, varchar, integer, timestamp, boolean, jsonb, pgEnum } fr
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-export const roleEnum = pgEnum("role", ["admin", "curator"]);
+export const roleEnum = pgEnum("role", ["admin", "team_member"]);
 export const rowStatusEnum = pgEnum("row_status", ["clean", "flagged"]);
 export const duplicateModeEnum = pgEnum("duplicate_mode", ["STRICT", "STANDARD"]);
+export const sectionTypeEnum = pgEnum("section_type", ["DATA_SHEETS", "CLEANING_OPS"]);
+export const sheetCategoryEnum = pgEnum("sheet_category", ["STATE_SHEET", "BUSINESS_SHEET"]);
+export const accessLevelEnum = pgEnum("access_level", ["NONE", "VIEW", "EDIT"]);
 
 export const users = pgTable("users", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   email: text("email").notNull().unique(),
   password: text("password").notNull(),
   name: text("name").notNull(),
-  role: roleEnum("role").notNull().default("curator"),
+  role: roleEnum("role").notNull().default("team_member"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export const projects = pgTable("projects", {
+export const sections = pgTable("sections", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   name: text("name").notNull(),
   description: text("description"),
-  duplicateMode: duplicateModeEnum("duplicate_mode").notNull().default("STANDARD"),
+  sectionType: sectionTypeEnum("section_type").notNull(),
   createdById: integer("created_by_id").references(() => users.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
 export const tables = pgTable("tables", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-  projectId: integer("project_id").references(() => projects.id).notNull(),
+  sectionId: integer("section_id").references(() => sections.id).notNull(),
   name: text("name").notNull(),
   columns: jsonb("columns").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  sheetCategory: sheetCategoryEnum("sheet_category"),
+  state: text("state"),
+  businessType: text("business_type"),
+  supportedStates: jsonb("supported_states").$type<string[]>(),
+  supportedBusinessTypes: jsonb("supported_business_types").$type<string[]>(),
+  tags: jsonb("tags").$type<string[]>(),
+  duplicateMode: duplicateModeEnum("duplicate_mode").notNull().default("STANDARD"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -49,7 +59,7 @@ export const rows = pgTable("rows", {
 
 export const screeningRules = pgTable("screening_rules", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-  projectId: integer("project_id").references(() => projects.id).notNull(),
+  tableId: integer("table_id").references(() => tables.id).notNull(),
   fieldName: text("field_name").notNull(),
   ruleType: text("rule_type").notNull(),
   ruleValue: text("rule_value"),
@@ -67,7 +77,16 @@ export const columnMappings = pgTable("column_mappings", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export const DEFAULT_COLUMNS = [
+export const permissions = pgTable("permissions", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  sectionId: integer("section_id").references(() => sections.id),
+  tableId: integer("table_id").references(() => tables.id),
+  accessLevel: accessLevelEnum("access_level").notNull().default("NONE"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const DEFAULT_LEAD_COLUMNS = [
   "business_name",
   "phone",
   "town",
@@ -79,17 +98,30 @@ export const DEFAULT_COLUMNS = [
   "instagram",
   "facebook",
   "linkedin",
-  "tracking",
-  "last_audit_date",
   "curator_name",
 ];
 
+export const CLEANERS_COLUMNS = [
+  "name", "phone", "email", "region", "status", "start_date", "pay_rate", "notes",
+];
+
+export const COMPLAINTS_COLUMNS = [
+  "date", "account_building", "cleaner", "complaint_type", "severity",
+  "description", "status", "resolution_notes",
+];
+
+export const ACCOUNTS_COLUMNS = [
+  "name", "address", "city", "state", "zip", "frequency",
+  "scope_notes", "price", "start_date", "status",
+];
+
 export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true });
-export const insertProjectSchema = createInsertSchema(projects).omit({ id: true, createdAt: true });
+export const insertSectionSchema = createInsertSchema(sections).omit({ id: true, createdAt: true });
 export const insertTableSchema = createInsertSchema(tables).omit({ id: true, createdAt: true });
 export const insertRowSchema = createInsertSchema(rows).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertScreeningRuleSchema = createInsertSchema(screeningRules).omit({ id: true, createdAt: true });
 export const insertColumnMappingSchema = createInsertSchema(columnMappings).omit({ id: true, createdAt: true });
+export const insertPermissionSchema = createInsertSchema(permissions).omit({ id: true, createdAt: true });
 
 export const loginSchema = z.object({
   email: z.string().email(),
@@ -100,13 +132,12 @@ export const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6),
   name: z.string().min(1),
-  role: z.enum(["admin", "curator"]).default("curator"),
 });
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;
-export type Project = typeof projects.$inferSelect;
-export type InsertProject = z.infer<typeof insertProjectSchema>;
+export type Section = typeof sections.$inferSelect;
+export type InsertSection = z.infer<typeof insertSectionSchema>;
 export type Table = typeof tables.$inferSelect;
 export type InsertTable = z.infer<typeof insertTableSchema>;
 export type Row = typeof rows.$inferSelect;
@@ -115,3 +146,5 @@ export type ScreeningRule = typeof screeningRules.$inferSelect;
 export type InsertScreeningRule = z.infer<typeof insertScreeningRuleSchema>;
 export type ColumnMapping = typeof columnMappings.$inferSelect;
 export type InsertColumnMapping = z.infer<typeof insertColumnMappingSchema>;
+export type Permission = typeof permissions.$inferSelect;
+export type InsertPermission = z.infer<typeof insertPermissionSchema>;

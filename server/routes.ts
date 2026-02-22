@@ -6,7 +6,7 @@ import bcrypt from "bcryptjs";
 import multer from "multer";
 import Papa from "papaparse";
 import { screenRow, checkDuplicates } from "./rules-engine";
-import { DEFAULT_COLUMNS } from "@shared/schema";
+import { DEFAULT_LEAD_COLUMNS } from "@shared/schema";
 import { randomUUID } from "crypto";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
@@ -35,13 +35,53 @@ async function requireAdmin(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
+async function checkTableAccess(userId: number, tableId: number, requiredLevel: "VIEW" | "EDIT"): Promise<boolean> {
+  const user = await storage.getUser(userId);
+  if (!user) return false;
+  if (user.role === "admin") return true;
+
+  const table = await storage.getTable(tableId);
+  if (!table) return false;
+
+  const tablePerm = await storage.getPermission(userId, undefined, tableId);
+  if (tablePerm) {
+    if (requiredLevel === "VIEW") return tablePerm.accessLevel === "VIEW" || tablePerm.accessLevel === "EDIT";
+    return tablePerm.accessLevel === "EDIT";
+  }
+
+  const sectionPerm = await storage.getPermission(userId, table.sectionId);
+  if (sectionPerm) {
+    if (requiredLevel === "VIEW") return sectionPerm.accessLevel === "VIEW" || sectionPerm.accessLevel === "EDIT";
+    return sectionPerm.accessLevel === "EDIT";
+  }
+
+  return false;
+}
+
+async function checkSectionAccess(userId: number, sectionId: number): Promise<boolean> {
+  const user = await storage.getUser(userId);
+  if (!user) return false;
+  if (user.role === "admin") return true;
+
+  const sectionPerm = await storage.getPermission(userId, sectionId);
+  if (sectionPerm && sectionPerm.accessLevel !== "NONE") return true;
+
+  const sectionTables = await storage.getTablesBySection(sectionId);
+  for (const t of sectionTables) {
+    const tablePerm = await storage.getPermission(userId, undefined, t.id);
+    if (tablePerm && tablePerm.accessLevel !== "NONE") return true;
+  }
+
+  return false;
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
   app.use(
     session({
-      secret: process.env.SESSION_SECRET || "leadops-secret-key",
+      secret: process.env.SESSION_SECRET || "mirodata-secret-key",
       resave: false,
       saveUninitialized: false,
       cookie: {
@@ -51,7 +91,6 @@ export async function registerRoutes(
     })
   );
 
-  // Auth routes
   app.post("/api/auth/register", async (req: Request, res: Response) => {
     try {
       const { email, password, name } = req.body;
@@ -63,7 +102,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Email already registered" });
       }
       const allUsers = await storage.getAllUsers();
-      const role = allUsers.length === 0 ? "admin" : "curator";
+      const role = allUsers.length === 0 ? "admin" : "team_member";
       const user = await storage.createUser({ email, password, name, role });
       req.session.userId = user.id;
       res.json({ id: user.id, email: user.email, name: user.name, role: user.role });
@@ -106,62 +145,146 @@ export async function registerRoutes(
     res.json({ ok: true });
   });
 
-  // Stats
-  app.get("/api/stats", requireAuth, async (_req: Request, res: Response) => {
-    const stats = await storage.getStats();
+  app.get("/api/stats", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    const stats = await storage.getStats(req.session.userId!, user?.role === "admin");
     res.json(stats);
   });
 
-  // Projects
-  app.get("/api/projects", requireAuth, async (_req: Request, res: Response) => {
-    const projectList = await storage.getProjects();
-    res.json(projectList);
+  app.get("/api/sections", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    const allSections = await storage.getSections();
+
+    if (user?.role === "admin") {
+      return res.json(allSections);
+    }
+
+    const accessible = [];
+    for (const s of allSections) {
+      if (await checkSectionAccess(req.session.userId!, s.id)) {
+        accessible.push(s);
+      }
+    }
+    res.json(accessible);
   });
 
-  app.get("/api/projects/:id", requireAuth, async (req: Request, res: Response) => {
-    const project = await storage.getProject(Number(req.params.id));
-    if (!project) return res.status(404).json({ message: "Project not found" });
-    res.json(project);
+  app.get("/api/sections/by-type/:type", requireAuth, async (req: Request, res: Response) => {
+    const sectionList = await storage.getSectionsByType(req.params.type);
+    const user = await storage.getUser(req.session.userId!);
+
+    if (user?.role === "admin") {
+      return res.json(sectionList);
+    }
+
+    const accessible = [];
+    for (const s of sectionList) {
+      if (await checkSectionAccess(req.session.userId!, s.id)) {
+        accessible.push(s);
+      }
+    }
+    res.json(accessible);
   });
 
-  app.post("/api/projects", requireAdmin, async (req: Request, res: Response) => {
+  app.get("/api/sections/:id", requireAuth, async (req: Request, res: Response) => {
+    const section = await storage.getSection(Number(req.params.id));
+    if (!section) return res.status(404).json({ message: "Section not found" });
+    res.json(section);
+  });
+
+  app.post("/api/sections", requireAdmin, async (req: Request, res: Response) => {
     try {
-      const project = await storage.createProject({
+      const section = await storage.createSection({
         name: req.body.name,
         description: req.body.description || null,
-        duplicateMode: req.body.duplicateMode || "STANDARD",
+        sectionType: req.body.sectionType,
         createdById: req.session.userId,
       });
-      res.json(project);
+      res.json(section);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
   });
 
-  app.patch("/api/projects/:id", requireAdmin, async (req: Request, res: Response) => {
-    const updated = await storage.updateProject(Number(req.params.id), req.body);
-    if (!updated) return res.status(404).json({ message: "Project not found" });
+  app.patch("/api/sections/:id", requireAdmin, async (req: Request, res: Response) => {
+    const updated = await storage.updateSection(Number(req.params.id), req.body);
+    if (!updated) return res.status(404).json({ message: "Section not found" });
     res.json(updated);
   });
 
-  // Tables
-  app.get("/api/projects/:projectId/tables", requireAuth, async (req: Request, res: Response) => {
-    const tableList = await storage.getTablesByProject(Number(req.params.projectId));
-    res.json(tableList);
+  app.get("/api/sections/:sectionId/tables", requireAuth, async (req: Request, res: Response) => {
+    const sectionId = Number(req.params.sectionId);
+    const user = await storage.getUser(req.session.userId!);
+    const tableList = await storage.getTablesBySection(sectionId);
+
+    if (user?.role === "admin") {
+      return res.json(tableList);
+    }
+
+    const accessible = [];
+    for (const t of tableList) {
+      if (await checkTableAccess(req.session.userId!, t.id, "VIEW")) {
+        accessible.push(t);
+      }
+    }
+    res.json(accessible);
+  });
+
+  app.get("/api/data-sheets/tables", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    let allTables = await storage.getAllDataSheetTables();
+
+    if (user?.role !== "admin") {
+      const accessible = [];
+      for (const t of allTables) {
+        if (await checkTableAccess(req.session.userId!, t.id, "VIEW")) {
+          accessible.push(t);
+        }
+      }
+      allTables = accessible;
+    }
+
+    const { state, businessType, category } = req.query;
+    if (state) allTables = allTables.filter(t => t.state?.toLowerCase() === (state as string).toLowerCase());
+    if (businessType) allTables = allTables.filter(t => t.businessType?.toLowerCase() === (businessType as string).toLowerCase());
+    if (category) allTables = allTables.filter(t => t.sheetCategory === category);
+
+    res.json(allTables);
   });
 
   app.get("/api/tables/:id", requireAuth, async (req: Request, res: Response) => {
     const table = await storage.getTable(Number(req.params.id));
     if (!table) return res.status(404).json({ message: "Table not found" });
+
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") {
+      const hasAccess = await checkTableAccess(req.session.userId!, table.id, "VIEW");
+      if (!hasAccess) return res.status(403).json({ message: "Access denied" });
+    }
+
     res.json(table);
   });
 
-  app.post("/api/projects/:projectId/tables", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/sections/:sectionId/tables", requireAuth, async (req: Request, res: Response) => {
     try {
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin") {
+        return res.status(403).json({ message: "Admin access required" });
+      }
+
+      const section = await storage.getSection(Number(req.params.sectionId));
+      if (!section) return res.status(404).json({ message: "Section not found" });
+
       const table = await storage.createTable({
-        projectId: Number(req.params.projectId),
+        sectionId: Number(req.params.sectionId),
         name: req.body.name,
-        columns: DEFAULT_COLUMNS,
+        columns: req.body.columns || DEFAULT_LEAD_COLUMNS,
+        sheetCategory: req.body.sheetCategory || null,
+        state: req.body.state || null,
+        businessType: req.body.businessType || null,
+        supportedStates: req.body.supportedStates || null,
+        supportedBusinessTypes: req.body.supportedBusinessTypes || null,
+        tags: req.body.tags || null,
+        duplicateMode: req.body.duplicateMode || "STANDARD",
       });
       res.json(table);
     } catch (err: any) {
@@ -169,9 +292,21 @@ export async function registerRoutes(
     }
   });
 
-  // Rows
+  app.patch("/api/tables/:id", requireAdmin, async (req: Request, res: Response) => {
+    const updated = await storage.updateTable(Number(req.params.id), req.body);
+    if (!updated) return res.status(404).json({ message: "Table not found" });
+    res.json(updated);
+  });
+
   app.get("/api/tables/:tableId/rows", requireAuth, async (req: Request, res: Response) => {
     const tableId = Number(req.params.tableId);
+
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") {
+      const hasAccess = await checkTableAccess(req.session.userId!, tableId, "VIEW");
+      if (!hasAccess) return res.status(403).json({ message: "Access denied" });
+    }
+
     const page = Number(req.query.page) || 1;
     const pageSize = Number(req.query.pageSize) || 50;
     const status = (req.query.status as string) || "all";
@@ -192,21 +327,24 @@ export async function registerRoutes(
       const row = await storage.getRow(Number(req.params.id));
       if (!row) return res.status(404).json({ message: "Row not found" });
 
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin") {
+        const hasAccess = await checkTableAccess(req.session.userId!, row.tableId, "EDIT");
+        if (!hasAccess) return res.status(403).json({ message: "Edit access required" });
+      }
+
       const { field, value } = req.body;
       const updatedData = { ...(row.data as Record<string, string>), [field]: value };
 
       const table = await storage.getTable(row.tableId);
       if (!table) return res.status(404).json({ message: "Table not found" });
 
-      const project = await storage.getProject(table.projectId);
-      if (!project) return res.status(404).json({ message: "Project not found" });
-
-      const rules = await storage.getRulesByProject(project.id);
+      const rules = await storage.getRulesByTable(table.id);
       const screenResult = screenRow(updatedData, rules);
 
       const allRows = await storage.getAllRowsForTable(row.tableId);
       const otherRows = allRows.filter((r) => r.id !== row.id).map((r) => ({ id: r.id, data: r.data as Record<string, string> }));
-      const dupResult = checkDuplicates(updatedData, otherRows, project.duplicateMode as any);
+      const dupResult = checkDuplicates(updatedData, otherRows, table.duplicateMode as any);
 
       const flagReasons = [...screenResult.flagReasons];
       let status = screenResult.status;
@@ -241,16 +379,13 @@ export async function registerRoutes(
       const table = await storage.getTable(row.tableId);
       if (!table) return res.status(404).json({ message: "Table not found" });
 
-      const project = await storage.getProject(table.projectId);
-      if (!project) return res.status(404).json({ message: "Project not found" });
-
       const data = row.data as Record<string, string>;
-      const rules = await storage.getRulesByProject(project.id);
+      const rules = await storage.getRulesByTable(table.id);
       const screenResult = screenRow(data, rules);
 
       const allRows = await storage.getAllRowsForTable(row.tableId);
       const otherRows = allRows.filter((r) => r.id !== row.id).map((r) => ({ id: r.id, data: r.data as Record<string, string> }));
-      const dupResult = checkDuplicates(data, otherRows, project.duplicateMode as any);
+      const dupResult = checkDuplicates(data, otherRows, table.duplicateMode as any);
 
       const flagReasons = [...screenResult.flagReasons];
       let status = screenResult.status;
@@ -276,19 +411,20 @@ export async function registerRoutes(
     }
   });
 
-  // CSV Import
   app.post("/api/tables/:tableId/import", requireAuth, upload.single("file"), async (req: Request, res: Response) => {
     try {
       const tableId = Number(req.params.tableId);
-      const projectId = Number(req.query.projectId);
       const file = req.file;
       if (!file) return res.status(400).json({ message: "No file uploaded" });
 
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin") {
+        const hasAccess = await checkTableAccess(req.session.userId!, tableId, "EDIT");
+        if (!hasAccess) return res.status(403).json({ message: "Edit access required" });
+      }
+
       const table = await storage.getTable(tableId);
       if (!table) return res.status(404).json({ message: "Table not found" });
-
-      const project = await storage.getProject(projectId);
-      if (!project) return res.status(404).json({ message: "Project not found" });
 
       const mappingStr = req.body.mapping;
       const mapping: Record<string, string> = JSON.parse(mappingStr || "{}");
@@ -299,12 +435,11 @@ export async function registerRoutes(
       const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
       const csvRows = parsed.data as Record<string, string>[];
 
-      const rules = await storage.getRulesByProject(projectId);
+      const rules = await storage.getRulesByTable(tableId);
       const existingRows = await storage.getAllRowsForTable(tableId);
       const existingRowData = existingRows.map((r) => ({ id: r.id, data: r.data as Record<string, string> }));
 
       const batchId = randomUUID();
-      const user = await storage.getUser(req.session.userId!);
       const curatorName = user?.name || "";
 
       let cleanCount = 0;
@@ -324,7 +459,7 @@ export async function registerRoutes(
         data.curator_name = curatorName;
 
         const screenResult = screenRow(data, rules);
-        const dupResult = checkDuplicates(data, allInsertedData, project.duplicateMode as any);
+        const dupResult = checkDuplicates(data, allInsertedData, table.duplicateMode as any);
 
         const flagReasons = [...screenResult.flagReasons];
         let status = screenResult.status;
@@ -380,13 +515,11 @@ export async function registerRoutes(
     }
   });
 
-  // Column mapping
   app.get("/api/tables/:tableId/mapping", requireAuth, async (req: Request, res: Response) => {
     const mapping = await storage.getColumnMapping(Number(req.params.tableId));
     res.json(mapping || null);
   });
 
-  // Export
   app.get("/api/tables/:tableId/export", requireAuth, async (req: Request, res: Response) => {
     try {
       const tableId = Number(req.params.tableId);
@@ -397,7 +530,7 @@ export async function registerRoutes(
 
       const allRows = await storage.getAllRowsForTable(tableId);
       const filteredRows = status === "all" ? allRows : allRows.filter((r) => r.status === status);
-      const columns = (table.columns as string[]) || DEFAULT_COLUMNS;
+      const columns = (table.columns as string[]) || DEFAULT_LEAD_COLUMNS;
 
       const csvData = filteredRows.map((row) => {
         const data = row.data as Record<string, string>;
@@ -417,16 +550,15 @@ export async function registerRoutes(
     }
   });
 
-  // Screening Rules
-  app.get("/api/projects/:projectId/rules", requireAuth, async (req: Request, res: Response) => {
-    const rules = await storage.getRulesByProject(Number(req.params.projectId));
+  app.get("/api/tables/:tableId/rules", requireAuth, async (req: Request, res: Response) => {
+    const rules = await storage.getRulesByTable(Number(req.params.tableId));
     res.json(rules);
   });
 
-  app.post("/api/projects/:projectId/rules", requireAdmin, async (req: Request, res: Response) => {
+  app.post("/api/tables/:tableId/rules", requireAdmin, async (req: Request, res: Response) => {
     try {
       const rule = await storage.createRule({
-        projectId: Number(req.params.projectId),
+        tableId: Number(req.params.tableId),
         fieldName: req.body.fieldName,
         ruleType: req.body.ruleType,
         ruleValue: req.body.ruleValue || null,
@@ -441,15 +573,53 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/projects/:projectId/rules/:ruleId", requireAdmin, async (req: Request, res: Response) => {
+  app.delete("/api/tables/:tableId/rules/:ruleId", requireAdmin, async (req: Request, res: Response) => {
     await storage.deleteRule(Number(req.params.ruleId));
     res.json({ ok: true });
   });
 
-  // Admin users
   app.get("/api/admin/users", requireAdmin, async (_req: Request, res: Response) => {
     const userList = await storage.getAllUsers();
     res.json(userList.map((u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, createdAt: u.createdAt })));
+  });
+
+  app.get("/api/admin/users/:userId/permissions", requireAdmin, async (req: Request, res: Response) => {
+    const perms = await storage.getPermissionsByUser(Number(req.params.userId));
+    res.json(perms);
+  });
+
+  app.post("/api/admin/users/:userId/permissions", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const userId = Number(req.params.userId);
+      const { permissions: permList } = req.body;
+
+      await storage.deletePermissionsByUser(userId);
+
+      const results = [];
+      for (const p of permList) {
+        const perm = await storage.setPermission({
+          userId,
+          sectionId: p.sectionId || null,
+          tableId: p.tableId || null,
+          accessLevel: p.accessLevel,
+        });
+        results.push(perm);
+      }
+
+      res.json(results);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/admin/users/:userId/role", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const updated = await storage.updateUserRole(Number(req.params.userId), req.body.role);
+      if (!updated) return res.status(404).json({ message: "User not found" });
+      res.json({ id: updated.id, email: updated.email, name: updated.name, role: updated.role });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
   });
 
   return httpServer;

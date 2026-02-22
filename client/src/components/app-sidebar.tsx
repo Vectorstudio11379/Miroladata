@@ -13,19 +13,22 @@ import {
   SidebarHeader,
   SidebarFooter,
 } from "@/components/ui/sidebar";
-import { FolderOpen, Settings, LogOut, Plus, LayoutDashboard } from "lucide-react";
+import { FileSpreadsheet, Settings, LogOut, LayoutDashboard, Wrench, Table2 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import type { Project } from "@shared/schema";
+import type { Section } from "@shared/schema";
 
 export function AppSidebar() {
   const { user, logout } = useAuth();
   const [location] = useLocation();
 
-  const { data: projects } = useQuery<Project[]>({
-    queryKey: ["/api/projects"],
+  const { data: sections } = useQuery<Section[]>({
+    queryKey: ["/api/sections"],
   });
+
+  const dataSections = sections?.filter(s => s.sectionType === "DATA_SHEETS") || [];
+  const cleaningSections = sections?.filter(s => s.sectionType === "CLEANING_OPS") || [];
 
   return (
     <Sidebar>
@@ -58,30 +61,48 @@ export function AppSidebar() {
         </SidebarGroup>
 
         <SidebarGroup>
-          <SidebarGroupLabel className="flex items-center justify-between gap-1">
-            <span>Projects</span>
-            {user?.role === "admin" && (
-              <Link href="/projects/new">
-                <Button size="icon" variant="ghost" className="h-5 w-5" data-testid="button-new-project-sidebar">
-                  <Plus className="w-3 h-3" />
-                </Button>
-              </Link>
-            )}
+          <SidebarGroupLabel>
+            <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" />
+            Data Sheets
           </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {projects?.map((project) => (
-                <SidebarMenuItem key={project.id}>
-                  <SidebarMenuButton asChild data-active={location === `/projects/${project.id}`}>
-                    <Link href={`/projects/${project.id}`}>
-                      <FolderOpen className="w-4 h-4" />
-                      <span className="truncate">{project.name}</span>
+              {dataSections.map((section) => (
+                <SidebarMenuItem key={section.id}>
+                  <SidebarMenuButton asChild data-active={location === `/sections/${section.id}`}>
+                    <Link href={`/sections/${section.id}`}>
+                      <Table2 className="w-4 h-4" />
+                      <span className="truncate">{section.name}</span>
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               ))}
-              {(!projects || projects.length === 0) && (
-                <p className="text-xs text-muted-foreground px-3 py-2">No projects yet</p>
+              {dataSections.length === 0 && (
+                <p className="text-xs text-muted-foreground px-3 py-2">No data sheets</p>
+              )}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>
+            <Wrench className="w-3.5 h-3.5 mr-1.5" />
+            Cleaning Ops
+          </SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {cleaningSections.map((section) => (
+                <SidebarMenuItem key={section.id}>
+                  <SidebarMenuButton asChild data-active={location === `/sections/${section.id}`}>
+                    <Link href={`/sections/${section.id}`}>
+                      <Wrench className="w-4 h-4" />
+                      <span className="truncate">{section.name}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+              {cleaningSections.length === 0 && (
+                <p className="text-xs text-muted-foreground px-3 py-2">No cleaning ops</p>
               )}
             </SidebarMenu>
           </SidebarGroupContent>
@@ -96,7 +117,7 @@ export function AppSidebar() {
                   <SidebarMenuButton asChild data-active={location === "/admin/users"}>
                     <Link href="/admin/users">
                       <Settings className="w-4 h-4" />
-                      <span>Manage Users</span>
+                      <span>Manage Team</span>
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
@@ -115,7 +136,7 @@ export function AppSidebar() {
             <p className="text-sm font-medium truncate">{user?.name}</p>
             <div className="flex items-center gap-1.5">
               <Badge variant="secondary" className="text-[10px] h-4 px-1.5">
-                {user?.role === "admin" ? "Admin" : "Curator"}
+                {user?.role === "admin" ? "Admin" : "Team Member"}
               </Badge>
             </div>
           </div>

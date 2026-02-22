@@ -16,9 +16,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Upload, Download, CheckCircle2, AlertTriangle,
-  Search, ChevronLeft, ChevronRight, RefreshCw, X, Info, Loader2
+  Search, ChevronLeft, ChevronRight, RefreshCw, X, Info, Loader2, Shield, Plus
 } from "lucide-react";
-import type { Table as TableType, Row } from "@shared/schema";
+import type { Table as TableType, Row, ScreeningRule } from "@shared/schema";
 
 type RowsResponse = {
   rows: Row[];
@@ -36,12 +36,12 @@ type ImportResult = {
 };
 
 export default function TableView() {
-  const [, params] = useRoute("/projects/:projectId/tables/:tableId");
+  const [, params] = useRoute("/sections/:sectionId/tables/:tableId");
   const [, navigate] = useLocation();
   const { user } = useAuth();
   const { toast } = useToast();
 
-  const projectId = Number(params?.projectId);
+  const sectionId = Number(params?.sectionId);
   const tableId = Number(params?.tableId);
 
   const [statusFilter, setStatusFilter] = useState<"all" | "clean" | "flagged">("all");
@@ -49,6 +49,7 @@ export default function TableView() {
   const [page, setPage] = useState(1);
   const [pageSize] = useState(50);
   const [showUpload, setShowUpload] = useState(false);
+  const [showRules, setShowRules] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
 
   const { data: table, isLoading: tableLoading } = useQuery<TableType>({
@@ -89,7 +90,7 @@ export default function TableView() {
     return (
       <div className="p-6 text-center py-20">
         <h2 className="text-xl font-semibold mb-2">Table not found</h2>
-        <Button variant="secondary" onClick={() => navigate(`/projects/${projectId}`)}>Back to Project</Button>
+        <Button variant="secondary" onClick={() => navigate(`/sections/${sectionId}`)}>Back to Section</Button>
       </div>
     );
   }
@@ -105,7 +106,7 @@ export default function TableView() {
     <div className="h-full flex flex-col">
       <div className="flex items-center justify-between gap-4 p-4 border-b flex-wrap">
         <div className="flex items-center gap-3 min-w-0">
-          <Button variant="ghost" size="icon" onClick={() => navigate(`/projects/${projectId}`)} data-testid="button-back-project">
+          <Button variant="ghost" size="icon" onClick={() => navigate(`/sections/${sectionId}`)} data-testid="button-back-section">
             <ArrowLeft className="w-4 h-4" />
           </Button>
           <div className="min-w-0">
@@ -116,6 +117,12 @@ export default function TableView() {
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          {user?.role === "admin" && (
+            <Button variant="secondary" onClick={() => setShowRules(true)} data-testid="button-manage-rules">
+              <Shield className="w-4 h-4 mr-2" />
+              Rules
+            </Button>
+          )}
           <Button variant="secondary" onClick={() => setShowUpload(true)} data-testid="button-upload-csv">
             <Upload className="w-4 h-4 mr-2" />
             Upload CSV
@@ -229,11 +236,17 @@ export default function TableView() {
         </div>
       </div>
 
+      <RulesDialog
+        open={showRules}
+        onClose={() => setShowRules(false)}
+        tableId={tableId}
+      />
+
       <CSVUploadDialog
         open={showUpload}
         onClose={() => setShowUpload(false)}
         tableId={tableId}
-        projectId={projectId}
+        sectionId={sectionId}
         columns={columns}
         onImportComplete={(result) => {
           setImportResult(result);
@@ -454,18 +467,203 @@ function SpreadsheetGrid({
   );
 }
 
+function RulesDialog({ open, onClose, tableId }: { open: boolean; onClose: () => void; tableId: number }) {
+  const { toast } = useToast();
+  const [showAdd, setShowAdd] = useState(false);
+  const [fieldName, setFieldName] = useState("state");
+  const [ruleType, setRuleType] = useState("equals");
+  const [ruleValue, setRuleValue] = useState("");
+  const [message, setMessage] = useState("");
+
+  const { data: rules } = useQuery<ScreeningRule[]>({
+    queryKey: ["/api/tables", tableId, "rules"],
+    enabled: open,
+  });
+
+  const addRuleMutation = useMutation({
+    mutationFn: async () => {
+      const payload: any = {
+        fieldName,
+        ruleType,
+        ruleValue: ruleType === "in_list" ? undefined : ruleValue,
+        ruleValues: ruleType === "in_list" ? ruleValue.split(",").map((v: string) => v.trim()) : undefined,
+        message: message || `${fieldName} failed ${ruleType} check`,
+      };
+      await apiRequest("POST", `/api/tables/${tableId}/rules`, payload);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tables", tableId, "rules"] });
+      setShowAdd(false);
+      setFieldName("state");
+      setRuleType("equals");
+      setRuleValue("");
+      setMessage("");
+      toast({ title: "Rule added" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteRuleMutation = useMutation({
+    mutationFn: async (ruleId: number) => {
+      await apiRequest("DELETE", `/api/tables/${tableId}/rules/${ruleId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tables", tableId, "rules"] });
+      toast({ title: "Rule deleted" });
+    },
+  });
+
+  const FIELDS = ["business_name", "phone", "town", "state", "zip_code", "email", "website", "dm_name"];
+  const RULE_TYPES = [
+    { value: "equals", label: "Equals" },
+    { value: "in_list", label: "In List (comma separated)" },
+    { value: "not_empty", label: "Not Empty" },
+    { value: "regex_match", label: "Regex Match" },
+    { value: "min_digits", label: "Min Digits" },
+    { value: "contains", label: "Contains" },
+  ];
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+      <DialogContent className="max-w-2xl max-h-[80vh] overflow-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Shield className="w-5 h-5" />
+            Screening Rules
+          </DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-sm text-muted-foreground">Rules are checked against every imported and edited row.</p>
+            <Button size="sm" onClick={() => setShowAdd(!showAdd)} data-testid="button-add-rule">
+              <Plus className="w-4 h-4 mr-1" />
+              Add Rule
+            </Button>
+          </div>
+
+          {showAdd && (
+            <Card>
+              <CardContent className="p-4">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    addRuleMutation.mutate();
+                  }}
+                  className="space-y-3"
+                >
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Field</Label>
+                      <select
+                        className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm"
+                        value={fieldName}
+                        onChange={(e) => setFieldName(e.target.value)}
+                        data-testid="select-field-name"
+                      >
+                        {FIELDS.map((f) => (
+                          <option key={f} value={f}>{f}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Rule Type</Label>
+                      <select
+                        className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm"
+                        value={ruleType}
+                        onChange={(e) => setRuleType(e.target.value)}
+                        data-testid="select-rule-type"
+                      >
+                        {RULE_TYPES.map((rt) => (
+                          <option key={rt.value} value={rt.value}>{rt.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  {ruleType !== "not_empty" && (
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Value(s)</Label>
+                      <Input
+                        data-testid="input-rule-value"
+                        value={ruleValue}
+                        onChange={(e) => setRuleValue(e.target.value)}
+                        placeholder={ruleType === "in_list" ? "NJ, NY, PA" : ruleType === "regex_match" ? "^\\d{5}$" : "value"}
+                        required
+                      />
+                    </div>
+                  )}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Flag Message</Label>
+                    <Input
+                      data-testid="input-rule-message"
+                      value={message}
+                      onChange={(e) => setMessage(e.target.value)}
+                      placeholder="e.g., State must be NJ"
+                    />
+                  </div>
+                  <Button type="submit" size="sm" disabled={addRuleMutation.isPending} data-testid="button-save-rule">
+                    {addRuleMutation.isPending ? "Saving..." : "Save Rule"}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+
+          {rules && rules.length > 0 ? (
+            <div className="space-y-2">
+              {rules.map((rule) => (
+                <div key={rule.id} className="flex items-center justify-between gap-3 p-3 rounded-md border bg-muted/30">
+                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    <Badge variant="secondary" className="text-[10px]">{rule.fieldName}</Badge>
+                    <span className="text-xs font-medium">{rule.ruleType}</span>
+                    {rule.ruleValue && (
+                      <span className="text-xs text-muted-foreground truncate max-w-[150px]">= {rule.ruleValue}</span>
+                    )}
+                    {rule.ruleValues && (
+                      <span className="text-xs text-muted-foreground truncate max-w-[150px]">
+                        in [{(rule.ruleValues as string[]).join(", ")}]
+                      </span>
+                    )}
+                    <span className="text-xs text-muted-foreground">— {rule.message}</span>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive shrink-0 h-7 text-xs"
+                    onClick={() => deleteRuleMutation.mutate(rule.id)}
+                    data-testid={`button-delete-rule-${rule.id}`}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-center py-6 text-sm text-muted-foreground">
+              <Shield className="w-8 h-8 mx-auto text-muted-foreground/40 mb-2" />
+              No rules configured yet.
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function CSVUploadDialog({
   open,
   onClose,
   tableId,
-  projectId,
+  sectionId,
   columns,
   onImportComplete,
 }: {
   open: boolean;
   onClose: () => void;
   tableId: number;
-  projectId: number;
+  sectionId: number;
   columns: string[];
   onImportComplete: (result: ImportResult) => void;
 }) {
@@ -517,7 +715,7 @@ function CSVUploadDialog({
       formData.append("file", file);
       formData.append("mapping", JSON.stringify(mapping));
 
-      const res = await fetch(`/api/tables/${tableId}/import?projectId=${projectId}`, {
+      const res = await fetch(`/api/tables/${tableId}/import`, {
         method: "POST",
         body: formData,
         credentials: "include",
