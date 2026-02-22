@@ -238,14 +238,67 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
     notes: booking?.notes || "",
   });
 
+  const [stagedFiles, setStagedFiles] = useState<File[]>([]);
+  const [uploading, setUploading] = useState(false);
+
+  const { data: bookingDetail } = useQuery<BookingWithRecordings>({
+    queryKey: ["/api/sales/bookings", booking?.id],
+    enabled: isEdit && !!booking?.id,
+  });
+  const existingRecordings = bookingDetail?.recordings || [];
+
   const update = (field: string, value: string) => setForm(p => ({ ...p, [field]: value }));
+
+  const addFiles = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "audio/*,.mp3,.m4a,.wav";
+    input.multiple = true;
+    input.onchange = (e) => {
+      const files = Array.from((e.target as HTMLInputElement).files || []);
+      if (files.length) setStagedFiles(prev => [...prev, ...files]);
+    };
+    input.click();
+  };
+
+  const removeStaged = (idx: number) => setStagedFiles(prev => prev.filter((_, i) => i !== idx));
+
+  const uploadFilesToBooking = async (bookingId: number) => {
+    for (const file of stagedFiles) {
+      const formData = new FormData();
+      formData.append("file", file);
+      await fetch(`/api/sales/bookings/${bookingId}/recordings`, {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+    }
+  };
+
+  const deleteRecMutation = useMutation({
+    mutationFn: async (recId: number) => {
+      await apiRequest("DELETE", `/api/sales/bookings/${booking!.id}/recordings/${recId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/bookings", booking?.id] });
+      toast({ title: "Recording deleted" });
+    },
+  });
 
   const saveMutation = useMutation({
     mutationFn: async (data: typeof form) => {
+      let savedId: number;
       if (isEdit) {
         await apiRequest("PATCH", `/api/sales/bookings/${booking!.id}`, data);
+        savedId = booking!.id;
       } else {
-        await apiRequest("POST", "/api/sales/bookings", data);
+        const res = await apiRequest("POST", "/api/sales/bookings", data);
+        const created = await res.json();
+        savedId = created.id;
+      }
+      if (stagedFiles.length > 0) {
+        setUploading(true);
+        await uploadFilesToBooking(savedId);
       }
     },
     onSuccess: () => {
@@ -341,10 +394,63 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
             <Textarea value={form.notes} onChange={e => update("notes", e.target.value)} rows={2} data-testid="input-booking-notes" />
           </div>
 
+          <div className="border-t pt-4">
+            <div className="flex items-center justify-between mb-2">
+              <Label className="flex items-center gap-1.5">
+                <FileAudio className="w-4 h-4 text-muted-foreground" />
+                Call Recordings
+              </Label>
+              <Button type="button" variant="outline" size="sm" onClick={addFiles} data-testid="button-add-recording">
+                <Upload className="w-3 h-3 mr-1" /> Attach MP3
+              </Button>
+            </div>
+            {isEdit && existingRecordings.length > 0 && (
+              <div className="space-y-1 mb-2">
+                {existingRecordings.map(rec => (
+                  <div key={rec.id} className="flex items-center justify-between text-sm bg-muted/50 rounded px-3 py-1.5" data-testid={`existing-recording-${rec.id}`}>
+                    <span className="flex items-center gap-2 truncate">
+                      <FileAudio className="w-3.5 h-3.5 text-primary shrink-0" />
+                      {rec.originalName}
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <a href={`/api/sales/bookings/${booking!.id}/recordings/${rec.id}/download`} target="_blank" rel="noreferrer">
+                        <Button type="button" variant="ghost" size="sm" className="h-7 w-7 p-0" data-testid={`button-download-rec-${rec.id}`}>
+                          <Download className="w-3 h-3" />
+                        </Button>
+                      </a>
+                      <Button type="button" variant="ghost" size="sm" className="h-7 w-7 p-0 text-destructive" onClick={() => deleteRecMutation.mutate(rec.id)} data-testid={`button-delete-rec-${rec.id}`}>
+                        <Trash2 className="w-3 h-3" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {stagedFiles.length > 0 && (
+              <div className="space-y-1">
+                {stagedFiles.map((f, i) => (
+                  <div key={i} className="flex items-center justify-between text-sm bg-primary/5 border border-primary/20 rounded px-3 py-1.5" data-testid={`staged-file-${i}`}>
+                    <span className="flex items-center gap-2 truncate">
+                      <FileAudio className="w-3.5 h-3.5 text-primary shrink-0" />
+                      {f.name}
+                      <Badge variant="outline" className="text-[10px] px-1.5 py-0">New</Badge>
+                    </span>
+                    <Button type="button" variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => removeStaged(i)} data-testid={`button-remove-staged-${i}`}>
+                      <X className="w-3 h-3" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {existingRecordings.length === 0 && stagedFiles.length === 0 && (
+              <p className="text-xs text-muted-foreground">No recordings attached. Click "Attach MP3" to add call recordings.</p>
+            )}
+          </div>
+
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={onClose} data-testid="button-cancel-booking">Cancel</Button>
-            <Button type="submit" disabled={saveMutation.isPending || !form.facilityName.trim() || !form.walkthroughDate || !form.appSetterName.trim()} data-testid="button-save-booking">
-              {saveMutation.isPending ? "Saving..." : isEdit ? "Update Booking" : "Book Meeting"}
+            <Button type="submit" disabled={saveMutation.isPending || uploading || !form.facilityName.trim() || !form.walkthroughDate || !form.appSetterName.trim()} data-testid="button-save-booking">
+              {uploading ? "Uploading recordings..." : saveMutation.isPending ? "Saving..." : isEdit ? "Update Booking" : "Book Meeting"}
             </Button>
           </div>
         </form>
