@@ -130,7 +130,7 @@ export async function registerRoutes(
 
   app.post("/api/account-requests", async (req: Request, res: Response) => {
     try {
-      const { username, name, password } = req.body;
+      const { username, name, password, position } = req.body;
       if (!username || !name || !password) {
         return res.status(400).json({ message: "Username, name, and password are required" });
       }
@@ -146,8 +146,8 @@ export async function registerRoutes(
       if (alreadyRequested) {
         return res.status(400).json({ message: "An account request with this username is already pending" });
       }
-      const request = await storage.createAccountRequest({ username, name, password, status: "pending" });
-      res.json({ id: request.id, username: request.username, name: request.name, status: request.status, createdAt: request.createdAt });
+      const request = await storage.createAccountRequest({ username, name, password, position: position || "", status: "pending" });
+      res.json({ id: request.id, username: request.username, name: request.name, position: request.position, status: request.status, createdAt: request.createdAt });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -160,6 +160,7 @@ export async function registerRoutes(
       id: r.id,
       username: r.username,
       name: r.name,
+      position: r.position,
       status: r.status,
       declineReason: r.declineReason,
       createdAt: r.createdAt,

@@ -19,6 +19,7 @@ type AccountRequest = {
   id: number;
   username: string;
   name: string;
+  position?: string;
   status: string;
   declineReason?: string;
   createdAt: string;
@@ -195,6 +196,9 @@ export default function AdminUsers() {
                       <div className="min-w-0">
                         <p className="font-medium truncate">{req.name}</p>
                         <p className="text-sm text-muted-foreground truncate">Username: {req.username}</p>
+                        {req.position && (
+                          <p className="text-sm text-muted-foreground truncate">Position: {req.position}</p>
+                        )}
                         <p className="text-xs text-muted-foreground">
                           Requested {new Date(req.createdAt).toLocaleDateString()}
                         </p>
@@ -390,6 +394,9 @@ export default function AdminUsers() {
               <div className="bg-muted/50 rounded-lg p-4 space-y-1">
                 <p className="text-sm"><span className="font-medium">Name:</span> {approveRequest.name}</p>
                 <p className="text-sm"><span className="font-medium">Username:</span> {approveRequest.username}</p>
+                {approveRequest.position && (
+                  <p className="text-sm"><span className="font-medium">Position:</span> {approveRequest.position}</p>
+                )}
                 <p className="text-sm"><span className="font-medium">Requested:</span> {new Date(approveRequest.createdAt).toLocaleDateString()}</p>
               </div>
 

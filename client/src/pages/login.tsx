@@ -6,11 +6,47 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowRight, Shield, Users, UserPlus, CheckCircle } from "lucide-react";
+import { ArrowRight, Shield, Users, UserPlus, CheckCircle, Eye, EyeOff } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 
 type LoginMode = "select" | "admin" | "team_member" | "request_account" | "request_submitted";
+
+function PasswordInput({ id, value, onChange, placeholder, required, minLength, "data-testid": testId }: {
+  id: string;
+  value: string;
+  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  placeholder?: string;
+  required?: boolean;
+  minLength?: number;
+  "data-testid"?: string;
+}) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative">
+      <Input
+        id={id}
+        type={show ? "text" : "password"}
+        data-testid={testId}
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        required={required}
+        minLength={minLength}
+        className="pr-10"
+      />
+      <button
+        type="button"
+        className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1"
+        onClick={() => setShow(!show)}
+        tabIndex={-1}
+        data-testid={`${testId}-toggle`}
+      >
+        {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+      </button>
+    </div>
+  );
+}
 
 export default function LoginPage() {
   const [mode, setMode] = useState<LoginMode>("select");
@@ -18,6 +54,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [reqUsername, setReqUsername] = useState("");
   const [reqName, setReqName] = useState("");
+  const [reqPosition, setReqPosition] = useState("");
   const [reqPassword, setReqPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { login } = useAuth();
@@ -48,6 +85,7 @@ export default function LoginPage() {
       await apiRequest("POST", "/api/account-requests", {
         username: reqUsername,
         name: reqName,
+        position: reqPosition,
         password: reqPassword,
       });
       setMode("request_submitted");
@@ -67,6 +105,7 @@ export default function LoginPage() {
     setPassword("");
     setReqUsername("");
     setReqName("");
+    setReqPosition("");
     setReqPassword("");
     setMode("select");
   };
@@ -185,9 +224,8 @@ export default function LoginPage() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="password">Password</Label>
-                  <Input
+                  <PasswordInput
                     id="password"
-                    type="password"
                     data-testid="input-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -265,6 +303,17 @@ export default function LoginPage() {
                   />
                 </div>
                 <div className="space-y-2">
+                  <Label htmlFor="req-position">Position in Company</Label>
+                  <Input
+                    id="req-position"
+                    data-testid="input-req-position"
+                    value={reqPosition}
+                    onChange={(e) => setReqPosition(e.target.value)}
+                    placeholder="e.g. Sales Manager, Data Entry, etc."
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
                   <Label htmlFor="req-username">Username</Label>
                   <Input
                     id="req-username"
@@ -278,9 +327,8 @@ export default function LoginPage() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="req-password">Password</Label>
-                  <Input
+                  <PasswordInput
                     id="req-password"
-                    type="password"
                     data-testid="input-req-password"
                     value={reqPassword}
                     onChange={(e) => setReqPassword(e.target.value)}

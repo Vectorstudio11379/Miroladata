@@ -25,6 +25,7 @@ export const accountRequests = pgTable("account_requests", {
   username: text("username").notNull(),
   name: text("name").notNull(),
   password: text("password").notNull(),
+  position: text("position").notNull().default(""),
   status: requestStatusEnum("status").notNull().default("pending"),
   declineReason: text("decline_reason"),
   reviewedBy: integer("reviewed_by").references(() => users.id),
@@ -145,6 +146,7 @@ export const loginSchema = z.object({
 export const accountRequestFormSchema = z.object({
   username: z.string().min(3, "Username must be at least 3 characters"),
   name: z.string().min(1, "Full name is required"),
+  position: z.string().min(1, "Position is required"),
   password: z.string().min(6, "Password must be at least 6 characters"),
 });
 
