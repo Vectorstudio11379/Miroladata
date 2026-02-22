@@ -343,7 +343,7 @@ export default function AdminUsers() {
                 <div className="min-w-0">
                   <p className="text-sm font-medium">{section.name}</p>
                   <p className="text-xs text-muted-foreground">
-                    {section.sectionType === "DATA_SHEETS" ? "Data Sheets" : "Cleaning Ops"}
+                    {section.sectionType === "DATA_SHEETS" ? "Data Sheets" : section.sectionType === "SALES" ? "Sales" : "Cleaning Ops"}
                   </p>
                 </div>
                 <Select
@@ -407,7 +407,7 @@ export default function AdminUsers() {
                     <div className="min-w-0">
                       <p className="text-sm font-medium">{section.name}</p>
                       <p className="text-xs text-muted-foreground">
-                        {section.sectionType === "DATA_SHEETS" ? "Data Sheets" : "Cleaning Ops"}
+                        {section.sectionType === "DATA_SHEETS" ? "Data Sheets" : section.sectionType === "SALES" ? "Sales" : "Cleaning Ops"}
                       </p>
                     </div>
                     <Select

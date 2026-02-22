@@ -28,7 +28,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
-  ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle
+  ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
+  TrendingUp, CalendarCheck, ShoppingBag
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -280,6 +281,33 @@ export function AppSidebar() {
                   <Link href="/partners" data-testid="link-partners">
                     <Users className="w-4 h-4" />
                     <span>Partners</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>
+            <TrendingUp className="w-3.5 h-3.5 mr-1.5" />
+            Sales
+          </SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/sales/appointments" || location.startsWith("/sales/appointments")}>
+                  <Link href="/sales/appointments" data-testid="link-appointment-setting">
+                    <CalendarCheck className="w-4 h-4" />
+                    <span>Appointment Setting</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/sales/physical" || location.startsWith("/sales/physical")}>
+                  <Link href="/sales/physical" data-testid="link-physical-sales">
+                    <ShoppingBag className="w-4 h-4" />
+                    <span>Physical Sales</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

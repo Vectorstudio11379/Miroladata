@@ -1,0 +1,252 @@
+Modify the existing codebase to add the following.
+
+1) Add a new top-level Section: SALES
+
+In the sidebar/nav, add SALES with two subsections:
+
+Appointment Setting
+
+Physical Sales (placeholder page for now)
+
+Permissions:
+
+Admin can grant TEAM_MEMBER access to SALES section and specifically to Appointment Setting subsection.
+
+2) Appointment Setting Subsection: Build a Tracker Like My Google Sheet (But in-App)
+
+Create an Appointment Setting module that lets us input daily stats per team member and automatically computes:
+
+daily totals (per person)
+
+daily team totals
+
+weekly totals (per person + team)
+
+cumulative totals (Week 1, Week 1&2, Week 1–3, etc.) for team AND for each individual
+
+The system must support both:
+
+manual data entry (forms/grid)
+
+CSV import (optional but preferred), based on the structure of the spreadsheet we use (daily blocks with team totals and week totals rows).
+
+3) Data Model (Normalize the Spreadsheet Into Real Tables)
+
+Add DB models (Prisma or your ORM) like:
+
+sales_appointment_members
+
+id
+
+name (e.g., Samuel, Faith, Austin)
+
+active (bool)
+
+sales_appointment_daily_stats
+
+id
+
+member_id
+
+date (YYYY-MM-DD)
+
+bookings
+
+dms
+
+emails
+
+people_spoken_to
+
+dials
+
+dm_names
+
+callbacks
+
+avg_call_time_seconds (store numeric seconds; display mm:ss)
+
+created_at, updated_at
+
+Uniqueness:
+
+unique(member_id, date)
+
+(Do NOT store derived percentages as input; calculate them.)
+
+4) Metrics & Calculations (Match Sheet Behavior)
+
+For each daily record, compute derived fields:
+
+Total Deliverables
+
+Define total_deliverables as:
+
+bookings + emails + dm_names + callbacks
+
+Percentages (guard against divide-by-zero)
+
+pct_speaking_with_dm = dms / people_spoken_to
+
+pct_getting_email = emails / people_spoken_to
+
+pct_getting_dm_name = dm_names / people_spoken_to
+
+pct_getting_callback = callbacks / people_spoken_to
+
+Display as % with 2 decimals.
+If people_spoken_to = 0, display as blank or “—” (avoid #DIV/0).
+
+5) Weekly + Cumulative Totals (This is the key addition)
+
+Weeks are defined Monday–Sunday (or configurable), aligned to the same “week checkpoints” as the sheet.
+
+Weekly Totals
+
+For each week:
+
+Team weekly totals = sum across all members and dates in that week
+
+Individual weekly totals = sum for each member for that week
+
+Cumulative Totals (required)
+
+Compute and display cumulative totals at these checkpoints:
+
+Week 1 total
+
+Week 1&2 total
+
+Week 1–3 total
+
+Week 1–4 total
+…etc (depending on how many weeks exist in the selected month/time range)
+
+Important: Do this in two ways:
+
+Team cumulative totals (already exists in your sheet concept)
+
+Individual cumulative totals for each member at the same checkpoints (the missing piece)
+
+Implementation detail:
+
+cumulative totals for member = sum of all that member’s daily stats from start_of_period through end_of_week_N
+
+cumulative totals for team = sum across all members for same date range
+
+Also compute cumulative percentages using cumulative sums:
+
+cumulative_pct = cumulative_numerator / cumulative_people_spoken_to (not averaging daily %s)
+
+6) UI Requirements
+Appointment Setting Dashboard
+
+Add tabs/pages:
+
+A) Daily Entry
+
+Choose date
+
+Grid entry for all members (rows = members, columns = metrics)
+
+Auto-calculate deliverables and % fields
+
+Auto-save
+
+B) Weekly Summary
+
+Select a week (or auto “current week”)
+
+Table showing:
+
+per-member weekly totals
+
+team weekly totals row at bottom
+
+Include derived totals and %s
+
+C) Cumulative Summary (NEW)
+
+Select a month or date range (default: current month)
+
+Show cumulative checkpoints:
+
+Week 1, Week 1&2, Week 1–3, Week 1–4…
+
+For each checkpoint, show:
+
+Team cumulative totals
+
+Per-member cumulative totals (this is required)
+UI format options:
+
+Either a table per member (member selector dropdown) + a Team table
+
+Or one big table with grouped rows (Team + each member)
+
+D) Mistake-proofing / Validation
+
+Prevent duplicate entries for same member+date
+
+Allow editing existing entries
+
+Charts (optional but preferred)
+
+Add simple charts:
+
+Bookings per week (team + per member)
+
+Deliverables per week
+
+People spoken to per week
+(Use any chart library you already use; keep it lightweight.)
+
+7) CSV Import (optional but preferred)
+
+Add “Import CSV” button:
+
+Upload CSV
+
+Map CSV columns to fields
+
+Parse daily blocks and create daily records per member/date
+
+Ignore/skip “TEAM TOTALS” rows and precomputed % rows in the CSV (recalculate inside app)
+
+After import, show a report of created/updated records
+
+8) Permissions
+
+Admin: full access
+
+Team member:
+
+View or Edit access for Appointment Setting module
+
+If View-only, cannot edit daily stats
+
+9) Acceptance Test
+
+Add members: Samuel, Faith, Austin
+
+Enter daily stats for Week 1 (Mon–Fri)
+
+Weekly Summary shows team totals + per person totals for Week 1
+
+Cumulative Summary shows:
+
+Team Week 1 totals
+
+Each individual’s Week 1 totals
+
+Enter Week 2 data
+
+Cumulative Summary shows:
+
+Team Week 1&2 totals
+
+Each individual’s Week 1&2 totals
+
+Percentages do not show #DIV/0 — they show blank/— when denominator is 0
+
+Implement all of this as additions to the existing codebase (DB migrations, API/server actions, UI pages/components), without breaking existing modules.

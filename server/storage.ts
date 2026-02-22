@@ -3,7 +3,7 @@ import { eq, and, sql, desc, count, or } from "drizzle-orm";
 import {
   users, sections, tables, rows, screeningRules, columnMappings, permissions, accountRequests,
   collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords, cleaningAccounts,
-  partners, complaints,
+  partners, complaints, salesAppointmentMembers, salesAppointmentDailyStats,
   type User, type InsertUser,
   type Section, type InsertSection,
   type Table, type InsertTable,
@@ -20,6 +20,8 @@ import {
   type CleaningAccount, type InsertCleaningAccount,
   type Partner, type InsertPartner,
   type Complaint, type InsertComplaint,
+  type SalesAppointmentMember, type InsertSalesAppointmentMember,
+  type SalesAppointmentDailyStats, type InsertSalesAppointmentDailyStats,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -127,6 +129,17 @@ export interface IStorage {
   createComplaint(data: InsertComplaint): Promise<Complaint>;
   updateComplaint(id: number, data: Partial<Complaint>): Promise<Complaint | undefined>;
   deleteComplaint(id: number): Promise<void>;
+
+  getSalesAppointmentMembers(): Promise<SalesAppointmentMember[]>;
+  getSalesAppointmentMember(id: number): Promise<SalesAppointmentMember | undefined>;
+  createSalesAppointmentMember(data: InsertSalesAppointmentMember): Promise<SalesAppointmentMember>;
+  updateSalesAppointmentMember(id: number, data: Partial<SalesAppointmentMember>): Promise<SalesAppointmentMember | undefined>;
+  deleteSalesAppointmentMember(id: number): Promise<void>;
+
+  getSalesAppointmentDailyStats(dateFrom: string, dateTo: string): Promise<SalesAppointmentDailyStats[]>;
+  upsertSalesAppointmentDailyStats(data: InsertSalesAppointmentDailyStats): Promise<SalesAppointmentDailyStats>;
+  upsertSalesAppointmentDailyStatsBatch(data: InsertSalesAppointmentDailyStats[]): Promise<SalesAppointmentDailyStats[]>;
+  deleteSalesAppointmentDailyStats(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -659,6 +672,67 @@ export class DatabaseStorage implements IStorage {
 
   async deleteComplaint(id: number): Promise<void> {
     await db.delete(complaints).where(eq(complaints.id, id));
+  }
+
+  async getSalesAppointmentMembers(): Promise<SalesAppointmentMember[]> {
+    return db.select().from(salesAppointmentMembers).orderBy(salesAppointmentMembers.name);
+  }
+
+  async getSalesAppointmentMember(id: number): Promise<SalesAppointmentMember | undefined> {
+    const [member] = await db.select().from(salesAppointmentMembers).where(eq(salesAppointmentMembers.id, id));
+    return member;
+  }
+
+  async createSalesAppointmentMember(data: InsertSalesAppointmentMember): Promise<SalesAppointmentMember> {
+    const [created] = await db.insert(salesAppointmentMembers).values(data as any).returning();
+    return created;
+  }
+
+  async updateSalesAppointmentMember(id: number, data: Partial<SalesAppointmentMember>): Promise<SalesAppointmentMember | undefined> {
+    const [updated] = await db.update(salesAppointmentMembers).set(data as any).where(eq(salesAppointmentMembers.id, id)).returning();
+    return updated;
+  }
+
+  async deleteSalesAppointmentMember(id: number): Promise<void> {
+    await db.delete(salesAppointmentMembers).where(eq(salesAppointmentMembers.id, id));
+  }
+
+  async getSalesAppointmentDailyStats(dateFrom: string, dateTo: string): Promise<SalesAppointmentDailyStats[]> {
+    return db.select().from(salesAppointmentDailyStats)
+      .where(and(
+        sql`${salesAppointmentDailyStats.date} >= ${dateFrom}`,
+        sql`${salesAppointmentDailyStats.date} <= ${dateTo}`
+      ))
+      .orderBy(salesAppointmentDailyStats.date, salesAppointmentDailyStats.memberId);
+  }
+
+  async upsertSalesAppointmentDailyStats(data: InsertSalesAppointmentDailyStats): Promise<SalesAppointmentDailyStats> {
+    const existing = await db.select().from(salesAppointmentDailyStats)
+      .where(and(
+        eq(salesAppointmentDailyStats.memberId, data.memberId),
+        eq(salesAppointmentDailyStats.date, data.date)
+      ));
+    if (existing.length > 0) {
+      const [updated] = await db.update(salesAppointmentDailyStats)
+        .set({ ...data, updatedAt: new Date() } as any)
+        .where(eq(salesAppointmentDailyStats.id, existing[0].id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(salesAppointmentDailyStats).values(data as any).returning();
+    return created;
+  }
+
+  async upsertSalesAppointmentDailyStatsBatch(dataArr: InsertSalesAppointmentDailyStats[]): Promise<SalesAppointmentDailyStats[]> {
+    const results: SalesAppointmentDailyStats[] = [];
+    for (const data of dataArr) {
+      results.push(await this.upsertSalesAppointmentDailyStats(data));
+    }
+    return results;
+  }
+
+  async deleteSalesAppointmentDailyStats(id: number): Promise<void> {
+    await db.delete(salesAppointmentDailyStats).where(eq(salesAppointmentDailyStats.id, id));
   }
 }
 

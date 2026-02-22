@@ -95,12 +95,28 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
   - "name_of_curator", "curator_name", "dm_name" are excluded when searching for "name"
 - `checkWrongState` uses positive-evidence approach: only flags rows with actual evidence of wrong state (wrong town, wrong area code), not rows with missing data
 
+## Sales Module - Appointment Setting
+- Sales section (section_type "SALES") with Appointment Setting and Physical Sales (placeholder) subsections
+- Schema: `sales_appointment_members` (id, name, active) + `sales_appointment_daily_stats` (id, member_id, date, bookings, dms, emails, people_spoken_to, dials, dm_names, callbacks, avg_call_time_seconds) with unique(member_id, date)
+- Derived metrics computed client-side: total_deliverables = bookings + emails + dm_names + callbacks; percentages = metric / people_spoken_to (display "—" when 0)
+- Weekly totals: Mon-Sun weeks, summed per member and team
+- Cumulative totals: Week 1, Week 1–2, Week 1–3, etc. with both team and individual breakdowns
+- Cumulative percentages use cumulative numerators/denominators (not averaged daily %)
+- Charts: bar charts for bookings, deliverables, people spoken to, dials per week
+- CSV import: upload CSV with columns (name/member, date, bookings, dms, etc.), auto-creates members if not found, skips team total rows
+- Permissions: SALES section-level (NONE/VIEW/EDIT) checked via checkSalesAccess helper
+- Routes: `/api/sales/appointment/members` CRUD, `/api/sales/appointment/stats` (with from/to query), `/api/sales/appointment/stats/batch`, `/api/sales/appointment/stats/import-csv`
+- Frontend: `/sales/appointments` with tabs (Daily Entry, Weekly Summary, Cumulative Summary, Charts)
+- Physical Sales: `/sales/physical` placeholder page
+
 ## Sidebar Structure
 - Dashboard
 - Data Sheets (State Data Sheets, Business Data Sheets with sub-items)
 - Cleaning Ops (Accounts / Buildings, Complaints, Partners)
+- Sales (Appointment Setting, Physical Sales)
 - Tools (Sheet Cleaner)
 - Admin (Manage Team)
 
 ## Sections
 - DATA_SHEETS: Lead data sheets with metadata (sheetCategory, state, businessType)
+- SALES: Sales tracking (Appointment Setting module)

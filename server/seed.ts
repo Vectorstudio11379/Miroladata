@@ -26,6 +26,13 @@ export async function seedDatabase() {
     createdById: admin.id,
   });
 
+  await storage.createSection({
+    name: "Sales",
+    description: "Sales tracking and appointment setting",
+    sectionType: "SALES",
+    createdById: admin.id,
+  });
+
   const leadsTable = await storage.createTable({
     sectionId: dataSection.id,
     name: "NJ Daycares",

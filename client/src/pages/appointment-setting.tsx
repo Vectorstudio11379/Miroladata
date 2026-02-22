@@ -1,0 +1,870 @@
+import { useState, useMemo, useRef } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useAuth } from "@/lib/auth";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useToast } from "@/hooks/use-toast";
+import {
+  CalendarCheck, Plus, Upload, UserPlus, Trash2, ChevronLeft, ChevronRight,
+  BarChart3, Users, Phone, Mail, MessageSquare, Target
+} from "lucide-react";
+import type { SalesAppointmentMember, SalesAppointmentDailyStats } from "@shared/schema";
+
+function formatCallTime(seconds: number): string {
+  if (!seconds) return "0:00";
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+function parseCallTime(str: string): number {
+  if (!str) return 0;
+  const parts = str.split(":");
+  if (parts.length === 2) {
+    return (parseInt(parts[0]) || 0) * 60 + (parseInt(parts[1]) || 0);
+  }
+  return parseInt(str) || 0;
+}
+
+function pct(numerator: number, denominator: number): string {
+  if (!denominator) return "\u2014";
+  return ((numerator / denominator) * 100).toFixed(2) + "%";
+}
+
+function totalDeliverables(row: { bookings: number; emails: number; dmNames: number; callbacks: number }): number {
+  return (row.bookings || 0) + (row.emails || 0) + (row.dmNames || 0) + (row.callbacks || 0);
+}
+
+function getMonday(d: Date): Date {
+  const day = d.getDay();
+  const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+  const monday = new Date(d);
+  monday.setDate(diff);
+  monday.setHours(0, 0, 0, 0);
+  return monday;
+}
+
+function formatDate(d: Date): string {
+  return d.toISOString().split("T")[0];
+}
+
+function addDays(d: Date, n: number): Date {
+  const r = new Date(d);
+  r.setDate(r.getDate() + n);
+  return r;
+}
+
+function getWeeksInMonth(year: number, month: number): { start: string; end: string; label: string }[] {
+  const firstDay = new Date(year, month, 1);
+  const lastDay = new Date(year, month + 1, 0);
+  const weeks: { start: string; end: string; label: string }[] = [];
+  let current = getMonday(firstDay);
+  let weekNum = 1;
+
+  while (current <= lastDay) {
+    const weekEnd = addDays(current, 6);
+    weeks.push({
+      start: formatDate(current),
+      end: formatDate(weekEnd),
+      label: `Week ${weekNum}`,
+    });
+    current = addDays(current, 7);
+    weekNum++;
+  }
+  return weeks;
+}
+
+const STAT_FIELDS = [
+  { key: "bookings", label: "Bookings", short: "Book" },
+  { key: "dms", label: "DMs", short: "DMs" },
+  { key: "emails", label: "Emails", short: "Email" },
+  { key: "peopleSpokenTo", label: "People Spoken To", short: "Spoken" },
+  { key: "dials", label: "Dials", short: "Dials" },
+  { key: "dmNames", label: "DM Names", short: "DMN" },
+  { key: "callbacks", label: "Callbacks", short: "CB" },
+  { key: "avgCallTimeSeconds", label: "Avg Call Time", short: "AvgT" },
+] as const;
+
+type StatKey = typeof STAT_FIELDS[number]["key"];
+
+function sumStats(rows: SalesAppointmentDailyStats[]): Record<string, number> {
+  const result: Record<string, number> = {};
+  for (const f of STAT_FIELDS) {
+    if (f.key === "avgCallTimeSeconds") {
+      const totalTime = rows.reduce((s, r) => s + (r.avgCallTimeSeconds || 0), 0);
+      result[f.key] = rows.length > 0 ? Math.round(totalTime / rows.length) : 0;
+    } else {
+      result[f.key] = rows.reduce((s, r) => s + ((r as any)[f.key] || 0), 0);
+    }
+  }
+  result.totalDeliverables = (result.bookings || 0) + (result.emails || 0) + (result.dmNames || 0) + (result.callbacks || 0);
+  return result;
+}
+
+export default function AppointmentSettingPage() {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [activeTab, setActiveTab] = useState("daily");
+  const [selectedDate, setSelectedDate] = useState(formatDate(new Date()));
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  });
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [newMemberName, setNewMemberName] = useState("");
+  const [showImportCSV, setShowImportCSV] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const monthDate = useMemo(() => {
+    const [y, m] = selectedMonth.split("-").map(Number);
+    return { year: y, month: m - 1 };
+  }, [selectedMonth]);
+
+  const monthRange = useMemo(() => {
+    const firstDay = new Date(monthDate.year, monthDate.month, 1);
+    const lastDay = new Date(monthDate.year, monthDate.month + 1, 0);
+    return { from: formatDate(firstDay), to: formatDate(lastDay) };
+  }, [monthDate]);
+
+  const weekOfDate = useMemo(() => {
+    const d = new Date(selectedDate);
+    const monday = getMonday(d);
+    const sunday = addDays(monday, 6);
+    return { from: formatDate(monday), to: formatDate(sunday) };
+  }, [selectedDate]);
+
+  const weeks = useMemo(() => getWeeksInMonth(monthDate.year, monthDate.month), [monthDate]);
+
+  const { data: members = [], isLoading: membersLoading } = useQuery<SalesAppointmentMember[]>({
+    queryKey: ["/api/sales/appointment/members"],
+  });
+
+  const { data: dailyStats = [] } = useQuery<SalesAppointmentDailyStats[]>({
+    queryKey: ["/api/sales/appointment/stats", { from: selectedDate, to: selectedDate }],
+    queryFn: async () => {
+      const res = await fetch(`/api/sales/appointment/stats?from=${selectedDate}&to=${selectedDate}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch");
+      return res.json();
+    },
+  });
+
+  const { data: weeklyStats = [] } = useQuery<SalesAppointmentDailyStats[]>({
+    queryKey: ["/api/sales/appointment/stats", { from: weekOfDate.from, to: weekOfDate.to }],
+    queryFn: async () => {
+      const res = await fetch(`/api/sales/appointment/stats?from=${weekOfDate.from}&to=${weekOfDate.to}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch");
+      return res.json();
+    },
+  });
+
+  const { data: monthlyStats = [] } = useQuery<SalesAppointmentDailyStats[]>({
+    queryKey: ["/api/sales/appointment/stats", { from: monthRange.from, to: monthRange.to }],
+    queryFn: async () => {
+      const res = await fetch(`/api/sales/appointment/stats?from=${monthRange.from}&to=${monthRange.to}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch");
+      return res.json();
+    },
+  });
+
+  const addMemberMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/sales/appointment/members", { name: newMemberName, active: true });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/members"] });
+      setNewMemberName("");
+      setShowAddMember(false);
+      toast({ title: "Member added" });
+    },
+  });
+
+  const deleteMemberMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/sales/appointment/members/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/members"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/stats"] });
+      toast({ title: "Member removed" });
+    },
+  });
+
+  const saveStat = useMutation({
+    mutationFn: async (data: any) => {
+      await apiRequest("POST", "/api/sales/appointment/stats", data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/stats"] });
+    },
+  });
+
+  const importCSVMutation = useMutation({
+    mutationFn: async (file: File) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/sales/appointment/stats/import-csv", {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: (result: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/stats"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/members"] });
+      toast({ title: "CSV Imported", description: `Created: ${result.created}, Updated: ${result.updated}, Skipped: ${result.skipped}` });
+      setShowImportCSV(false);
+    },
+    onError: (err: any) => {
+      toast({ title: "Import Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const activeMembers = members.filter(m => m.active);
+  const isAdmin = user?.role === "admin";
+
+  function getStatForMember(memberId: number, stats: SalesAppointmentDailyStats[]): SalesAppointmentDailyStats | undefined {
+    return stats.find(s => s.memberId === memberId);
+  }
+
+  function handleCellChange(memberId: number, field: StatKey, value: string) {
+    const existing = getStatForMember(memberId, dailyStats);
+    const numVal = field === "avgCallTimeSeconds" ? parseCallTime(value) : (parseInt(value) || 0);
+    const data: any = {
+      memberId,
+      date: selectedDate,
+      bookings: existing?.bookings || 0,
+      dms: existing?.dms || 0,
+      emails: existing?.emails || 0,
+      peopleSpokenTo: existing?.peopleSpokenTo || 0,
+      dials: existing?.dials || 0,
+      dmNames: existing?.dmNames || 0,
+      callbacks: existing?.callbacks || 0,
+      avgCallTimeSeconds: existing?.avgCallTimeSeconds || 0,
+      [field]: numVal,
+    };
+    saveStat.mutate(data);
+  }
+
+  return (
+    <div className="p-6">
+      <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-3">
+          <CalendarCheck className="w-6 h-6 text-primary" />
+          <h1 className="text-2xl font-bold" data-testid="text-appointment-title">Appointment Setting</h1>
+        </div>
+        <div className="flex gap-2">
+          {isAdmin && (
+            <>
+              <Button variant="outline" size="sm" onClick={() => setShowImportCSV(true)} data-testid="button-import-csv">
+                <Upload className="w-4 h-4 mr-1" /> Import CSV
+              </Button>
+              <Button size="sm" onClick={() => setShowAddMember(true)} data-testid="button-add-member">
+                <UserPlus className="w-4 h-4 mr-1" /> Add Member
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList className="mb-4" data-testid="tabs-appointment">
+          <TabsTrigger value="daily" data-testid="tab-daily">Daily Entry</TabsTrigger>
+          <TabsTrigger value="weekly" data-testid="tab-weekly">Weekly Summary</TabsTrigger>
+          <TabsTrigger value="cumulative" data-testid="tab-cumulative">Cumulative Summary</TabsTrigger>
+          <TabsTrigger value="charts" data-testid="tab-charts">Charts</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="daily">
+          <DailyEntryTab
+            date={selectedDate}
+            onDateChange={setSelectedDate}
+            members={activeMembers}
+            stats={dailyStats}
+            onCellChange={handleCellChange}
+            isAdmin={isAdmin}
+          />
+        </TabsContent>
+
+        <TabsContent value="weekly">
+          <WeeklySummaryTab
+            date={selectedDate}
+            onDateChange={setSelectedDate}
+            members={activeMembers}
+            stats={weeklyStats}
+            weekRange={weekOfDate}
+          />
+        </TabsContent>
+
+        <TabsContent value="cumulative">
+          <CumulativeSummaryTab
+            selectedMonth={selectedMonth}
+            onMonthChange={setSelectedMonth}
+            members={activeMembers}
+            stats={monthlyStats}
+            weeks={weeks}
+          />
+        </TabsContent>
+
+        <TabsContent value="charts">
+          <ChartsTab
+            members={activeMembers}
+            stats={monthlyStats}
+            weeks={weeks}
+            selectedMonth={selectedMonth}
+            onMonthChange={setSelectedMonth}
+          />
+        </TabsContent>
+      </Tabs>
+
+      <Dialog open={showAddMember} onOpenChange={setShowAddMember}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add Team Member</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={(e) => { e.preventDefault(); addMemberMutation.mutate(); }} className="space-y-4">
+            <div className="space-y-2">
+              <Label>Name</Label>
+              <Input data-testid="input-member-name" value={newMemberName} onChange={e => setNewMemberName(e.target.value)} placeholder="e.g., Samuel" required />
+            </div>
+            <Button type="submit" disabled={addMemberMutation.isPending || !newMemberName.trim()} data-testid="button-save-member">
+              {addMemberMutation.isPending ? "Adding..." : "Add Member"}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showImportCSV} onOpenChange={setShowImportCSV}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Import CSV</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Upload a CSV with columns: name (or member), date (YYYY-MM-DD), bookings, dms, emails, people_spoken_to, dials, dm_names, callbacks, avg_call_time_seconds.
+              Team total rows will be skipped.
+            </p>
+            <Input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv"
+              data-testid="input-csv-file"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) importCSVMutation.mutate(file);
+              }}
+            />
+            {importCSVMutation.isPending && <p className="text-sm">Importing...</p>}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdmin }: {
+  date: string;
+  onDateChange: (d: string) => void;
+  members: SalesAppointmentMember[];
+  stats: SalesAppointmentDailyStats[];
+  onCellChange: (memberId: number, field: StatKey, value: string) => void;
+  isAdmin: boolean;
+}) {
+  const dayOfWeek = new Date(date + "T00:00:00").toLocaleDateString("en-US", { weekday: "long" });
+  const teamTotals = sumStats(stats);
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-lg">Daily Entry - {dayOfWeek}</CardTitle>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="icon" onClick={() => onDateChange(formatDate(addDays(new Date(date), -1)))} data-testid="button-prev-day">
+              <ChevronLeft className="w-4 h-4" />
+            </Button>
+            <Input type="date" value={date} onChange={e => onDateChange(e.target.value)} className="w-40" data-testid="input-date" />
+            <Button variant="ghost" size="icon" onClick={() => onDateChange(formatDate(addDays(new Date(date), 1)))} data-testid="button-next-day">
+              <ChevronRight className="w-4 h-4" />
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {members.length === 0 ? (
+          <p className="text-muted-foreground text-center py-8" data-testid="text-no-members">No team members added yet. Add members to start tracking.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm" data-testid="table-daily-entry">
+              <thead>
+                <tr className="border-b">
+                  <th className="text-left p-2 sticky left-0 bg-background font-medium">Member</th>
+                  {STAT_FIELDS.map(f => (
+                    <th key={f.key} className="text-center p-2 font-medium min-w-[80px]">{f.short}</th>
+                  ))}
+                  <th className="text-center p-2 font-medium min-w-[80px]">Deliv.</th>
+                  <th className="text-center p-2 font-medium min-w-[80px]">%DM</th>
+                  <th className="text-center p-2 font-medium min-w-[80px]">%Email</th>
+                  <th className="text-center p-2 font-medium min-w-[80px]">%DMN</th>
+                  <th className="text-center p-2 font-medium min-w-[80px]">%CB</th>
+                </tr>
+              </thead>
+              <tbody>
+                {members.map(member => {
+                  const stat = stats.find(s => s.memberId === member.id);
+                  const spoken = stat?.peopleSpokenTo || 0;
+                  const deliv = totalDeliverables({ bookings: stat?.bookings || 0, emails: stat?.emails || 0, dmNames: stat?.dmNames || 0, callbacks: stat?.callbacks || 0 });
+                  return (
+                    <tr key={member.id} className="border-b hover:bg-muted/50" data-testid={`row-member-${member.id}`}>
+                      <td className="p-2 sticky left-0 bg-background font-medium">{member.name}</td>
+                      {STAT_FIELDS.map(f => (
+                        <td key={f.key} className="p-1 text-center">
+                          {f.key === "avgCallTimeSeconds" ? (
+                            <Input
+                              className="w-20 h-8 text-center text-xs mx-auto"
+                              defaultValue={formatCallTime(stat?.avgCallTimeSeconds || 0)}
+                              onBlur={e => onCellChange(member.id, f.key, e.target.value)}
+                              placeholder="0:00"
+                              data-testid={`input-${member.id}-${f.key}`}
+                              disabled={!isAdmin}
+                            />
+                          ) : (
+                            <Input
+                              type="number"
+                              className="w-20 h-8 text-center text-xs mx-auto"
+                              defaultValue={(stat as any)?.[f.key] || 0}
+                              onBlur={e => onCellChange(member.id, f.key, e.target.value)}
+                              min={0}
+                              data-testid={`input-${member.id}-${f.key}`}
+                              disabled={!isAdmin}
+                            />
+                          )}
+                        </td>
+                      ))}
+                      <td className="p-2 text-center font-medium" data-testid={`text-deliv-${member.id}`}>{deliv}</td>
+                      <td className="p-2 text-center text-xs">{pct(stat?.dms || 0, spoken)}</td>
+                      <td className="p-2 text-center text-xs">{pct(stat?.emails || 0, spoken)}</td>
+                      <td className="p-2 text-center text-xs">{pct(stat?.dmNames || 0, spoken)}</td>
+                      <td className="p-2 text-center text-xs">{pct(stat?.callbacks || 0, spoken)}</td>
+                    </tr>
+                  );
+                })}
+                <tr className="bg-muted/30 font-bold border-t-2" data-testid="row-team-totals">
+                  <td className="p-2 sticky left-0 bg-muted/30">TEAM TOTALS</td>
+                  {STAT_FIELDS.map(f => (
+                    <td key={f.key} className="p-2 text-center">
+                      {f.key === "avgCallTimeSeconds" ? formatCallTime(teamTotals[f.key] || 0) : (teamTotals[f.key] || 0)}
+                    </td>
+                  ))}
+                  <td className="p-2 text-center">{teamTotals.totalDeliverables || 0}</td>
+                  <td className="p-2 text-center text-xs">{pct(teamTotals.dms || 0, teamTotals.peopleSpokenTo || 0)}</td>
+                  <td className="p-2 text-center text-xs">{pct(teamTotals.emails || 0, teamTotals.peopleSpokenTo || 0)}</td>
+                  <td className="p-2 text-center text-xs">{pct(teamTotals.dmNames || 0, teamTotals.peopleSpokenTo || 0)}</td>
+                  <td className="p-2 text-center text-xs">{pct(teamTotals.callbacks || 0, teamTotals.peopleSpokenTo || 0)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function WeeklySummaryTab({ date, onDateChange, members, stats, weekRange }: {
+  date: string;
+  onDateChange: (d: string) => void;
+  members: SalesAppointmentMember[];
+  stats: SalesAppointmentDailyStats[];
+  weekRange: { from: string; to: string };
+}) {
+  const teamTotals = sumStats(stats);
+
+  function navigateWeek(dir: number) {
+    const d = new Date(date);
+    d.setDate(d.getDate() + dir * 7);
+    onDateChange(formatDate(d));
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-lg">Weekly Summary</CardTitle>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="icon" onClick={() => navigateWeek(-1)} data-testid="button-prev-week">
+              <ChevronLeft className="w-4 h-4" />
+            </Button>
+            <span className="text-sm font-medium" data-testid="text-week-range">{weekRange.from} to {weekRange.to}</span>
+            <Button variant="ghost" size="icon" onClick={() => navigateWeek(1)} data-testid="button-next-week">
+              <ChevronRight className="w-4 h-4" />
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm" data-testid="table-weekly-summary">
+            <thead>
+              <tr className="border-b">
+                <th className="text-left p-2 font-medium">Member</th>
+                {STAT_FIELDS.map(f => (
+                  <th key={f.key} className="text-center p-2 font-medium min-w-[70px]">{f.short}</th>
+                ))}
+                <th className="text-center p-2 font-medium">Deliv.</th>
+                <th className="text-center p-2 font-medium">%DM</th>
+                <th className="text-center p-2 font-medium">%Email</th>
+                <th className="text-center p-2 font-medium">%DMN</th>
+                <th className="text-center p-2 font-medium">%CB</th>
+              </tr>
+            </thead>
+            <tbody>
+              {members.map(member => {
+                const memberStats = stats.filter(s => s.memberId === member.id);
+                const totals = sumStats(memberStats);
+                return (
+                  <tr key={member.id} className="border-b hover:bg-muted/50" data-testid={`row-weekly-${member.id}`}>
+                    <td className="p-2 font-medium">{member.name}</td>
+                    {STAT_FIELDS.map(f => (
+                      <td key={f.key} className="p-2 text-center">
+                        {f.key === "avgCallTimeSeconds" ? formatCallTime(totals[f.key] || 0) : (totals[f.key] || 0)}
+                      </td>
+                    ))}
+                    <td className="p-2 text-center font-medium">{totals.totalDeliverables || 0}</td>
+                    <td className="p-2 text-center text-xs">{pct(totals.dms || 0, totals.peopleSpokenTo || 0)}</td>
+                    <td className="p-2 text-center text-xs">{pct(totals.emails || 0, totals.peopleSpokenTo || 0)}</td>
+                    <td className="p-2 text-center text-xs">{pct(totals.dmNames || 0, totals.peopleSpokenTo || 0)}</td>
+                    <td className="p-2 text-center text-xs">{pct(totals.callbacks || 0, totals.peopleSpokenTo || 0)}</td>
+                  </tr>
+                );
+              })}
+              <tr className="bg-muted/30 font-bold border-t-2" data-testid="row-weekly-team-totals">
+                <td className="p-2">TEAM TOTALS</td>
+                {STAT_FIELDS.map(f => (
+                  <td key={f.key} className="p-2 text-center">
+                    {f.key === "avgCallTimeSeconds" ? formatCallTime(teamTotals[f.key] || 0) : (teamTotals[f.key] || 0)}
+                  </td>
+                ))}
+                <td className="p-2 text-center">{teamTotals.totalDeliverables || 0}</td>
+                <td className="p-2 text-center text-xs">{pct(teamTotals.dms || 0, teamTotals.peopleSpokenTo || 0)}</td>
+                <td className="p-2 text-center text-xs">{pct(teamTotals.emails || 0, teamTotals.peopleSpokenTo || 0)}</td>
+                <td className="p-2 text-center text-xs">{pct(teamTotals.dmNames || 0, teamTotals.peopleSpokenTo || 0)}</td>
+                <td className="p-2 text-center text-xs">{pct(teamTotals.callbacks || 0, teamTotals.peopleSpokenTo || 0)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function CumulativeSummaryTab({ selectedMonth, onMonthChange, members, stats, weeks }: {
+  selectedMonth: string;
+  onMonthChange: (m: string) => void;
+  members: SalesAppointmentMember[];
+  stats: SalesAppointmentDailyStats[];
+  weeks: { start: string; end: string; label: string }[];
+}) {
+  const [viewMode, setViewMode] = useState<"team" | number>("team");
+
+  const cumulativeData = useMemo(() => {
+    const result: { weekLabel: string; team: Record<string, number>; members: Record<number, Record<string, number>> }[] = [];
+
+    for (let i = 0; i < weeks.length; i++) {
+      const cumulEnd = weeks[i].end;
+      const cumulStart = weeks[0].start;
+      const cumulLabel = i === 0 ? "Week 1" : `Week 1\u2013${i + 1}`;
+
+      const filteredStats = stats.filter(s => s.date >= cumulStart && s.date <= cumulEnd);
+      const teamTotals = sumStats(filteredStats);
+
+      const memberTotals: Record<number, Record<string, number>> = {};
+      for (const member of members) {
+        const memberStats = filteredStats.filter(s => s.memberId === member.id);
+        memberTotals[member.id] = sumStats(memberStats);
+      }
+
+      result.push({ weekLabel: cumulLabel, team: teamTotals, members: memberTotals });
+    }
+    return result;
+  }, [stats, weeks, members]);
+
+  const DISPLAY_FIELDS = [
+    ...STAT_FIELDS.filter(f => f.key !== "avgCallTimeSeconds"),
+    { key: "totalDeliverables" as const, label: "Total Deliverables", short: "Deliv." },
+  ];
+
+  function renderRow(label: string, data: Record<string, number>, testId: string) {
+    return (
+      <tr key={label} className="border-b hover:bg-muted/50" data-testid={testId}>
+        <td className="p-2 font-medium sticky left-0 bg-background">{label}</td>
+        {DISPLAY_FIELDS.map(f => (
+          <td key={f.key} className="p-2 text-center">{data[f.key] || 0}</td>
+        ))}
+        <td className="p-2 text-center text-xs">{pct(data.dms || 0, data.peopleSpokenTo || 0)}</td>
+        <td className="p-2 text-center text-xs">{pct(data.emails || 0, data.peopleSpokenTo || 0)}</td>
+        <td className="p-2 text-center text-xs">{pct(data.dmNames || 0, data.peopleSpokenTo || 0)}</td>
+        <td className="p-2 text-center text-xs">{pct(data.callbacks || 0, data.peopleSpokenTo || 0)}</td>
+      </tr>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <CardTitle className="text-lg">Cumulative Summary</CardTitle>
+          <div className="flex items-center gap-3">
+            <Input type="month" value={selectedMonth} onChange={e => onMonthChange(e.target.value)} className="w-40" data-testid="input-month" />
+            <Select value={String(viewMode)} onValueChange={v => setViewMode(v === "team" ? "team" : Number(v))}>
+              <SelectTrigger className="w-[180px]" data-testid="select-cumulative-view">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="team">Team View</SelectItem>
+                {members.map(m => (
+                  <SelectItem key={m.id} value={String(m.id)}>{m.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm" data-testid="table-cumulative">
+            <thead>
+              <tr className="border-b">
+                <th className="text-left p-2 font-medium sticky left-0 bg-background">Checkpoint</th>
+                {DISPLAY_FIELDS.map(f => (
+                  <th key={f.key} className="text-center p-2 font-medium min-w-[70px]">{f.short}</th>
+                ))}
+                <th className="text-center p-2 font-medium">%DM</th>
+                <th className="text-center p-2 font-medium">%Email</th>
+                <th className="text-center p-2 font-medium">%DMN</th>
+                <th className="text-center p-2 font-medium">%CB</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cumulativeData.map((cd, i) => {
+                if (viewMode === "team") {
+                  return renderRow(cd.weekLabel, cd.team, `row-cumul-team-${i}`);
+                } else {
+                  const memberId = viewMode as number;
+                  const memberData = cd.members[memberId] || {};
+                  const memberName = members.find(m => m.id === memberId)?.name || "";
+                  return renderRow(`${cd.weekLabel}`, memberData, `row-cumul-member-${i}`);
+                }
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {viewMode === "team" && members.length > 0 && (
+          <div className="mt-6">
+            <h3 className="text-sm font-semibold mb-3">Individual Cumulative Breakdowns</h3>
+            {members.map(member => (
+              <div key={member.id} className="mb-4">
+                <h4 className="text-sm font-medium text-muted-foreground mb-1">{member.name}</h4>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b">
+                        <th className="text-left p-1.5 font-medium">Checkpoint</th>
+                        {DISPLAY_FIELDS.map(f => (
+                          <th key={f.key} className="text-center p-1.5 font-medium">{f.short}</th>
+                        ))}
+                        <th className="text-center p-1.5 font-medium">%DM</th>
+                        <th className="text-center p-1.5 font-medium">%Email</th>
+                        <th className="text-center p-1.5 font-medium">%DMN</th>
+                        <th className="text-center p-1.5 font-medium">%CB</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {cumulativeData.map((cd, i) => {
+                        const d = cd.members[member.id] || {};
+                        return (
+                          <tr key={i} className="border-b" data-testid={`row-individual-${member.id}-${i}`}>
+                            <td className="p-1.5 font-medium">{cd.weekLabel}</td>
+                            {DISPLAY_FIELDS.map(f => (
+                              <td key={f.key} className="p-1.5 text-center">{d[f.key] || 0}</td>
+                            ))}
+                            <td className="p-1.5 text-center">{pct(d.dms || 0, d.peopleSpokenTo || 0)}</td>
+                            <td className="p-1.5 text-center">{pct(d.emails || 0, d.peopleSpokenTo || 0)}</td>
+                            <td className="p-1.5 text-center">{pct(d.dmNames || 0, d.peopleSpokenTo || 0)}</td>
+                            <td className="p-1.5 text-center">{pct(d.callbacks || 0, d.peopleSpokenTo || 0)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function ChartsTab({ members, stats, weeks, selectedMonth, onMonthChange }: {
+  members: SalesAppointmentMember[];
+  stats: SalesAppointmentDailyStats[];
+  weeks: { start: string; end: string; label: string }[];
+  selectedMonth: string;
+  onMonthChange: (m: string) => void;
+}) {
+  const chartData = useMemo(() => {
+    return weeks.map((week, i) => {
+      const weekStats = stats.filter(s => s.date >= week.start && s.date <= week.end);
+      const totals = sumStats(weekStats);
+
+      const memberBreakdown: Record<string, number> = {};
+      for (const m of members) {
+        const ms = weekStats.filter(s => s.memberId === m.id);
+        memberBreakdown[m.name] = sumStats(ms).bookings || 0;
+      }
+
+      return {
+        week: week.label,
+        bookings: totals.bookings || 0,
+        deliverables: totals.totalDeliverables || 0,
+        peopleSpokenTo: totals.peopleSpokenTo || 0,
+        dials: totals.dials || 0,
+        ...memberBreakdown,
+      };
+    });
+  }, [stats, weeks, members]);
+
+  const maxBookings = Math.max(1, ...chartData.map(d => d.bookings));
+  const maxDeliverables = Math.max(1, ...chartData.map(d => d.deliverables));
+  const maxSpoken = Math.max(1, ...chartData.map(d => d.peopleSpokenTo));
+
+  const COLORS = ["#ef4444", "#3b82f6", "#22c55e", "#f59e0b", "#8b5cf6", "#ec4899", "#06b6d4"];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">Performance Charts</h2>
+        <Input type="month" value={selectedMonth} onChange={e => onMonthChange(e.target.value)} className="w-40" data-testid="input-chart-month" />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm flex items-center gap-2">
+              <Target className="w-4 h-4 text-primary" /> Bookings per Week
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3" data-testid="chart-bookings">
+              {chartData.map((d, i) => (
+                <div key={i} className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span>{d.week}</span>
+                    <span className="font-medium">{d.bookings}</span>
+                  </div>
+                  <div className="h-6 bg-muted rounded overflow-hidden">
+                    <div className="h-full bg-primary rounded transition-all" style={{ width: `${(d.bookings / maxBookings) * 100}%` }} />
+                  </div>
+                  <div className="flex gap-1 flex-wrap">
+                    {members.map((m, mi) => {
+                      const val = (d as any)[m.name] || 0;
+                      return val > 0 ? (
+                        <Badge key={m.id} variant="outline" className="text-[10px] h-4" style={{ borderColor: COLORS[mi % COLORS.length], color: COLORS[mi % COLORS.length] }}>
+                          {m.name}: {val}
+                        </Badge>
+                      ) : null;
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-green-500" /> Deliverables per Week
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3" data-testid="chart-deliverables">
+              {chartData.map((d, i) => (
+                <div key={i} className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span>{d.week}</span>
+                    <span className="font-medium">{d.deliverables}</span>
+                  </div>
+                  <div className="h-6 bg-muted rounded overflow-hidden">
+                    <div className="h-full bg-green-500 rounded transition-all" style={{ width: `${(d.deliverables / maxDeliverables) * 100}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm flex items-center gap-2">
+              <Users className="w-4 h-4 text-blue-500" /> People Spoken To per Week
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3" data-testid="chart-spoken">
+              {chartData.map((d, i) => (
+                <div key={i} className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span>{d.week}</span>
+                    <span className="font-medium">{d.peopleSpokenTo}</span>
+                  </div>
+                  <div className="h-6 bg-muted rounded overflow-hidden">
+                    <div className="h-full bg-blue-500 rounded transition-all" style={{ width: `${(d.peopleSpokenTo / maxSpoken) * 100}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm flex items-center gap-2">
+              <Phone className="w-4 h-4 text-yellow-500" /> Dials per Week
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3" data-testid="chart-dials">
+              {chartData.map((d, i) => {
+                const maxDials = Math.max(1, ...chartData.map(x => x.dials));
+                return (
+                  <div key={i} className="space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span>{d.week}</span>
+                      <span className="font-medium">{d.dials}</span>
+                    </div>
+                    <div className="h-6 bg-muted rounded overflow-hidden">
+                      <div className="h-full bg-yellow-500 rounded transition-all" style={{ width: `${(d.dials / maxDials) * 100}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

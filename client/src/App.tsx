@@ -18,6 +18,8 @@ import SheetCleaner from "@/pages/sheet-cleaner";
 import AccountsPage from "@/pages/accounts";
 import PartnersPage from "@/pages/partners";
 import ComplaintsPage from "@/pages/complaints";
+import AppointmentSettingPage from "@/pages/appointment-setting";
+import PhysicalSalesPage from "@/pages/physical-sales";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function AuthenticatedLayout() {
@@ -63,6 +65,8 @@ function AuthenticatedLayout() {
               <Route path="/accounts" component={AccountsPage} />
               <Route path="/partners" component={PartnersPage} />
               <Route path="/complaints" component={ComplaintsPage} />
+              <Route path="/sales/appointments" component={AppointmentSettingPage} />
+              <Route path="/sales/physical" component={PhysicalSalesPage} />
               <Route path="/admin/users" component={AdminUsers} />
               <Route component={NotFound} />
             </Switch>

@@ -7,7 +7,7 @@ import multer from "multer";
 import Papa from "papaparse";
 import { screenRow, checkDuplicates } from "./rules-engine";
 import { checkWrongState, checkCleanerDuplicate, checkWrongBusinessType } from "./cleaner-engine";
-import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema } from "@shared/schema";
+import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema } from "@shared/schema";
 import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
@@ -1360,6 +1360,129 @@ export async function registerRoutes(
     if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     await storage.deleteComplaint(Number(req.params.id));
     res.json({ success: true });
+  });
+
+  async function checkSalesAccess(userId: number, requiredLevel: "VIEW" | "EDIT"): Promise<boolean> {
+    const user = await storage.getUser(userId);
+    if (!user) return false;
+    if (user.role === "admin") return true;
+    const allSections = await storage.getSections();
+    const salesSection = allSections.find(s => s.sectionType === "SALES");
+    if (!salesSection) return false;
+    const perm = await storage.getPermission(userId, salesSection.id);
+    if (!perm) return false;
+    if (requiredLevel === "VIEW") return perm.accessLevel === "VIEW" || perm.accessLevel === "EDIT";
+    return perm.accessLevel === "EDIT";
+  }
+
+  app.get("/api/sales/appointment/members", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW"))) return res.status(403).json({ message: "No access" });
+    const members = await storage.getSalesAppointmentMembers();
+    res.json(members);
+  });
+
+  app.post("/api/sales/appointment/members", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    const parsed = insertSalesAppointmentMemberSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
+    const member = await storage.createSalesAppointmentMember(parsed.data);
+    res.status(201).json(member);
+  });
+
+  app.patch("/api/sales/appointment/members/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    const member = await storage.updateSalesAppointmentMember(Number(req.params.id), req.body);
+    if (!member) return res.status(404).json({ message: "Member not found" });
+    res.json(member);
+  });
+
+  app.delete("/api/sales/appointment/members/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    await storage.deleteSalesAppointmentMember(Number(req.params.id));
+    res.json({ success: true });
+  });
+
+  app.get("/api/sales/appointment/stats", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW"))) return res.status(403).json({ message: "No access" });
+    const { from, to } = req.query;
+    if (!from || !to) return res.status(400).json({ message: "from and to date params required" });
+    const stats = await storage.getSalesAppointmentDailyStats(from as string, to as string);
+    res.json(stats);
+  });
+
+  app.post("/api/sales/appointment/stats", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    const parsed = insertSalesAppointmentDailyStatsSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
+    const stat = await storage.upsertSalesAppointmentDailyStats(parsed.data);
+    res.json(stat);
+  });
+
+  app.post("/api/sales/appointment/stats/batch", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    const { entries } = req.body;
+    if (!Array.isArray(entries)) return res.status(400).json({ message: "entries array required" });
+    const results = await storage.upsertSalesAppointmentDailyStatsBatch(entries);
+    res.json(results);
+  });
+
+  app.post("/api/sales/appointment/stats/import-csv", requireAuth, upload.single("file"), async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+      const csvText = req.file.buffer.toString("utf-8");
+      const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true });
+      if (parsed.errors.length > 0) return res.status(400).json({ message: "CSV parse errors", errors: parsed.errors });
+
+      const members = await storage.getSalesAppointmentMembers();
+      const memberMap = new Map(members.map(m => [m.name.toLowerCase(), m.id]));
+
+      let created = 0;
+      let updated = 0;
+      let skipped = 0;
+      const errors: string[] = [];
+
+      for (const row of parsed.data as any[]) {
+        const memberName = (row.name || row.member || row.member_name || "").trim();
+        const date = (row.date || "").trim();
+        if (!memberName || !date) { skipped++; continue; }
+
+        let memberId = memberMap.get(memberName.toLowerCase());
+        if (!memberId) {
+          const newMember = await storage.createSalesAppointmentMember({ name: memberName, active: true });
+          memberId = newMember.id;
+          memberMap.set(memberName.toLowerCase(), memberId);
+        }
+
+        const entry = {
+          memberId,
+          date,
+          bookings: parseInt(row.bookings || "0") || 0,
+          dms: parseInt(row.dms || "0") || 0,
+          emails: parseInt(row.emails || "0") || 0,
+          peopleSpokenTo: parseInt(row.people_spoken_to || row.peopleSpokenTo || "0") || 0,
+          dials: parseInt(row.dials || "0") || 0,
+          dmNames: parseInt(row.dm_names || row.dmNames || "0") || 0,
+          callbacks: parseInt(row.callbacks || "0") || 0,
+          avgCallTimeSeconds: parseInt(row.avg_call_time_seconds || row.avgCallTimeSeconds || "0") || 0,
+        };
+
+        try {
+          const existing = await storage.getSalesAppointmentDailyStats(date, date);
+          const exists = existing.find(s => s.memberId === memberId && s.date === date);
+          await storage.upsertSalesAppointmentDailyStats(entry);
+          if (exists) updated++;
+          else created++;
+        } catch (e: any) {
+          errors.push(`Row ${memberName}/${date}: ${e.message}`);
+          skipped++;
+        }
+      }
+
+      res.json({ created, updated, skipped, errors });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
   });
 
   return httpServer;

@@ -6,7 +6,7 @@ import { z } from "zod";
 export const roleEnum = pgEnum("role", ["admin", "team_member"]);
 export const rowStatusEnum = pgEnum("row_status", ["clean", "flagged"]);
 export const duplicateModeEnum = pgEnum("duplicate_mode", ["STRICT", "STANDARD"]);
-export const sectionTypeEnum = pgEnum("section_type", ["DATA_SHEETS", "CLEANING_OPS"]);
+export const sectionTypeEnum = pgEnum("section_type", ["DATA_SHEETS", "CLEANING_OPS", "SALES"]);
 export const sheetCategoryEnum = pgEnum("sheet_category", ["STATE_SHEET", "BUSINESS_SHEET"]);
 export const accessLevelEnum = pgEnum("access_level", ["NONE", "VIEW", "EDIT"]);
 export const requestStatusEnum = pgEnum("request_status", ["pending", "approved", "declined"]);
@@ -235,6 +235,39 @@ export const complaints = pgTable("complaints", {
 export const insertComplaintSchema = createInsertSchema(complaints).omit({ id: true, createdAt: true, updatedAt: true });
 export type Complaint = typeof complaints.$inferSelect;
 export type InsertComplaint = z.infer<typeof insertComplaintSchema>;
+
+export const salesAppointmentMembers = pgTable("sales_appointment_members", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  name: text("name").notNull(),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertSalesAppointmentMemberSchema = createInsertSchema(salesAppointmentMembers).omit({ id: true, createdAt: true });
+export type SalesAppointmentMember = typeof salesAppointmentMembers.$inferSelect;
+export type InsertSalesAppointmentMember = z.infer<typeof insertSalesAppointmentMemberSchema>;
+
+export const salesAppointmentDailyStats = pgTable("sales_appointment_daily_stats", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  memberId: integer("member_id").references(() => salesAppointmentMembers.id, { onDelete: "cascade" }).notNull(),
+  date: text("date").notNull(),
+  bookings: integer("bookings").notNull().default(0),
+  dms: integer("dms").notNull().default(0),
+  emails: integer("emails").notNull().default(0),
+  peopleSpokenTo: integer("people_spoken_to").notNull().default(0),
+  dials: integer("dials").notNull().default(0),
+  dmNames: integer("dm_names").notNull().default(0),
+  callbacks: integer("callbacks").notNull().default(0),
+  avgCallTimeSeconds: integer("avg_call_time_seconds").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  unique("sales_daily_stats_member_date").on(table.memberId, table.date),
+]);
+
+export const insertSalesAppointmentDailyStatsSchema = createInsertSchema(salesAppointmentDailyStats).omit({ id: true, createdAt: true, updatedAt: true });
+export type SalesAppointmentDailyStats = typeof salesAppointmentDailyStats.$inferSelect;
+export type InsertSalesAppointmentDailyStats = z.infer<typeof insertSalesAppointmentDailyStatsSchema>;
 
 export const DEFAULT_LEAD_COLUMNS = [
   "business_name",
