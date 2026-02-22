@@ -89,6 +89,12 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 - Routes: `/api/complaints` for CRUD operations
 - Frontend: `/complaints` route with `client/src/pages/complaints.tsx`
 
+## Sheet Cleaner Engine Notes
+- `flexField` uses `FLEX_FIELD_EXCLUDES` map to prevent fuzzy column matching from picking up unrelated fields
+  - "zip_code_tracking" is excluded when searching for zip/zip_code (it's a tracking field, not the business's actual zip)
+  - "name_of_curator", "curator_name", "dm_name" are excluded when searching for "name"
+- `checkWrongState` uses positive-evidence approach: only flags rows with actual evidence of wrong state (wrong town, wrong area code), not rows with missing data
+
 ## Sidebar Structure
 - Dashboard
 - Data Sheets (State Data Sheets, Business Data Sheets with sub-items)

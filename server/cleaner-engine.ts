@@ -23,6 +23,14 @@ export type CleaningReason = {
   metadata?: Record<string, any>;
 };
 
+const FLEX_FIELD_EXCLUDES: Record<string, string[]> = {
+  "zip_code": ["tracking"],
+  "zip": ["tracking"],
+  "zipcode": ["tracking"],
+  "postal_code": ["tracking"],
+  "name": ["curator", "dm_name"],
+};
+
 function flexField(data: Record<string, string>, ...keys: string[]): string {
   for (const k of keys) {
     const val = data[k];
@@ -34,7 +42,10 @@ function flexField(data: Record<string, string>, ...keys: string[]): string {
   }
   for (const [key, val] of Object.entries(data)) {
     const lk = key.toLowerCase().replace(/[\s_-]+/g, "");
+    const lkRaw = key.toLowerCase();
     for (const k of keys) {
+      const excludes = FLEX_FIELD_EXCLUDES[k.toLowerCase()] || [];
+      if (excludes.some(ex => lkRaw === ex || lkRaw.includes(ex))) continue;
       const target = k.toLowerCase().replace(/[\s_-]+/g, "");
       if (lk === target || lk.includes(target)) {
         if (val && val.trim()) return val.trim();
@@ -51,11 +62,20 @@ export function checkWrongState(
   const rowState = flexField(data, "state");
   const rowTown = flexField(data, "town", "city", "municipality");
   const rowPhone = flexField(data, "phone", "phone_number", "phonenumber", "telephone");
-  const rowZip = flexField(data, "zip_code", "zip", "zipcode", "zip_code_tracking", "postal_code");
-  const bizName = flexField(data, "business_name", "businessname", "company", "name");
+  const rowZip = flexField(data, "zip_code", "zip", "zipcode", "postal_code");
   const targetAbbr = resolveStateAbbreviation(targetState.trim());
 
-  if (!rowState && !rowTown && !rowPhone && !bizName) {
+  if (!rowState && !rowTown && !rowPhone) {
+    if (rowZip && targetAbbr) {
+      const zipStates = getStateFromZipCode(rowZip);
+      if (zipStates.length > 0 && !zipStates.includes(targetAbbr)) {
+        return {
+          type: "wrong_state",
+          message: `Zip code "${rowZip}" belongs to a different state (expected: ${targetState})`,
+          metadata: { expected: targetState, actual: zipStates.join(", ") },
+        };
+      }
+    }
     return null;
   }
 
@@ -112,12 +132,13 @@ export function checkWrongState(
       if (phoneStates.includes(targetAbbr || "")) {
         return null;
       }
+      return {
+        type: "wrong_state",
+        message: `Phone area code suggests a different state (expected: ${targetState})`,
+        metadata: { expected: targetState, actual: phoneStates.join(", ") },
+      };
     }
-    return {
-      type: "wrong_state",
-      message: `Missing state and town (expected: ${targetState})`,
-      metadata: { expected: targetState, actual: "" },
-    };
+    return null;
   }
 
   if (!rowState && rowTown) {
@@ -128,25 +149,41 @@ export function checkWrongState(
         if (phoneStates.includes(targetAbbr || "")) {
           return null;
         }
+        if (phoneStates.length > 0) {
+          return {
+            type: "wrong_state",
+            message: `Phone area code suggests "${phoneStates.map(a => STATE_ABBREVIATIONS[a] || a).join(", ")}" not ${targetState} (town: ${rowTown})`,
+            metadata: { expected: targetState, actual: phoneStates.join(", "), town: rowTown },
+          };
+        }
       }
+      if (rowZip && targetAbbr) {
+        const zipStates = getStateFromZipCode(rowZip);
+        if (zipStates.includes(targetAbbr)) {
+          return null;
+        }
+      }
+      return null;
+    }
+    if (!townStates.includes(targetAbbr || "")) {
       return {
         type: "wrong_state",
-        message: `Missing state, unable to verify town "${rowTown}" (expected: ${targetState})`,
-        metadata: { expected: targetState, actual: "", town: rowTown },
+        message: `Town "${rowTown}" is not in ${targetState}`,
+        metadata: { expected: targetState, actual: "", town: rowTown, townBelongsTo: townStates.map(a => STATE_ABBREVIATIONS[a]).join(", ") },
       };
     }
+    return null;
+  }
+
+  if (rowState) {
     return {
       type: "wrong_state",
-      message: `Town "${rowTown}" is not in ${targetState}`,
-      metadata: { expected: targetState, actual: "", town: rowTown, townBelongsTo: townStates.map(a => STATE_ABBREVIATIONS[a]).join(", ") },
+      message: `Wrong state: "${rowState}" (expected: ${targetState})`,
+      metadata: { expected: targetState, actual: rowState },
     };
   }
 
-  return {
-    type: "wrong_state",
-    message: `Wrong state: "${rowState}" (expected: ${targetState})`,
-    metadata: { expected: targetState, actual: rowState },
-  };
+  return null;
 }
 
 export type CleanerDuplicateResult = {

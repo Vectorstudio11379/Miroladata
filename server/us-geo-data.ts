@@ -898,7 +898,10 @@ const ZIP_PREFIX_TO_STATE: Record<string, string> = {
 };
 
 export function getStateFromZipCode(zip: string): string[] {
-  const digits = zip.replace(/\D/g, "");
+  let digits = zip.replace(/\D/g, "");
+  if (digits.length === 4) {
+    digits = "0" + digits;
+  }
   if (digits.length >= 2) {
     const prefix = digits.substring(0, 2);
     if (ZIP_PREFIX_TO_STATE[prefix]) {
