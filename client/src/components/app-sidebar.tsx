@@ -253,6 +253,10 @@ export function AppSidebar() {
         </SidebarGroup>
 
         <SidebarGroup>
+          <SidebarGroupLabel>
+            <Building2 className="w-3.5 h-3.5 mr-1.5" />
+            Cleaning Ops
+          </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>

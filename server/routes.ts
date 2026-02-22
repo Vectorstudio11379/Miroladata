@@ -9,6 +9,8 @@ import { screenRow, checkDuplicates } from "./rules-engine";
 import { checkWrongState, checkCleanerDuplicate, checkWrongBusinessType } from "./cleaner-engine";
 import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema } from "@shared/schema";
 import { randomUUID } from "crypto";
+import fs from "fs";
+import path from "path";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
 
@@ -1208,7 +1210,7 @@ export async function registerRoutes(
     const user = await storage.getUser(req.session.userId!);
     if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     const allowedFields = ["name", "address", "city", "state", "zip", "startDate", "grossRevenue",
-      "laborCost", "frequency", "scopeNotes", "contactName", "contactEmail", "contactPhone",
+      "laborCost", "frequency", "cleaningSchedule", "scopeNotes", "scopeOfWorkFile", "contactName", "contactEmail", "contactPhone",
       "pointOfContact", "status", "notes"];
     const updates: Record<string, any> = {};
     for (const key of allowedFields) {
@@ -1223,6 +1225,59 @@ export async function registerRoutes(
     const user = await storage.getUser(req.session.userId!);
     if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     await storage.deleteCleaningAccount(Number(req.params.id));
+    res.json({ success: true });
+  });
+
+  const scopeUploadDir = path.join(process.cwd(), "uploads", "scope-of-work");
+  if (!fs.existsSync(scopeUploadDir)) {
+    fs.mkdirSync(scopeUploadDir, { recursive: true });
+  }
+
+  app.post("/api/cleaning-accounts/:id/scope-pdf", requireAuth, upload.single("file"), async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
+    const accountId = Number(req.params.id);
+    const account = await storage.getCleaningAccount(accountId);
+    if (!account) return res.status(404).json({ message: "Account not found" });
+    if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+    if (req.file.mimetype !== "application/pdf") return res.status(400).json({ message: "Only PDF files are accepted" });
+
+    if (account.scopeOfWorkFile) {
+      const oldPath = path.join(scopeUploadDir, account.scopeOfWorkFile);
+      if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+    }
+
+    const filename = `${accountId}_${Date.now()}_${req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+    fs.writeFileSync(path.join(scopeUploadDir, filename), req.file.buffer);
+
+    await storage.updateCleaningAccount(accountId, { scopeOfWorkFile: filename });
+    res.json({ filename });
+  });
+
+  app.get("/api/cleaning-accounts/:id/scope-pdf", requireAuth, async (req: Request, res: Response) => {
+    const accountId = Number(req.params.id);
+    const account = await storage.getCleaningAccount(accountId);
+    if (!account || !account.scopeOfWorkFile) return res.status(404).json({ message: "No scope of work file" });
+
+    const filePath = path.join(scopeUploadDir, account.scopeOfWorkFile);
+    if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `inline; filename="${account.scopeOfWorkFile}"`);
+    fs.createReadStream(filePath).pipe(res);
+  });
+
+  app.delete("/api/cleaning-accounts/:id/scope-pdf", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
+    const accountId = Number(req.params.id);
+    const account = await storage.getCleaningAccount(accountId);
+    if (!account || !account.scopeOfWorkFile) return res.status(404).json({ message: "No file to delete" });
+
+    const filePath = path.join(scopeUploadDir, account.scopeOfWorkFile);
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+
+    await storage.updateCleaningAccount(accountId, { scopeOfWorkFile: null });
     res.json({ success: true });
   });
 

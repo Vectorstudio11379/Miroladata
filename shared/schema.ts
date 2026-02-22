@@ -161,6 +161,11 @@ export const businessTypeKeywords = pgTable("business_type_keywords", {
   unique("business_type_keywords_type_unique").on(table.businessType),
 ]);
 
+export type CleaningScheduleEntry = {
+  day: string;
+  cadence: "every" | "every_other" | "1st_and_3rd" | "2nd_and_4th" | "once_a_month";
+};
+
 export const cleaningAccounts = pgTable("cleaning_accounts", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   name: text("name").notNull(),
@@ -172,7 +177,9 @@ export const cleaningAccounts = pgTable("cleaning_accounts", {
   grossRevenue: text("gross_revenue").notNull().default("0"),
   laborCost: text("labor_cost").notNull().default("0"),
   frequency: text("frequency"),
+  cleaningSchedule: jsonb("cleaning_schedule").$type<CleaningScheduleEntry[]>(),
   scopeNotes: text("scope_notes"),
+  scopeOfWorkFile: text("scope_of_work_file"),
   contactName: text("contact_name"),
   contactEmail: text("contact_email"),
   contactPhone: text("contact_phone"),

@@ -67,6 +67,11 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 - Schema: `cleaning_accounts` table with name, address, financials, contact info, status
 - Financial tracking: gross revenue, labor cost, auto-calculated profit and margin
 - Dashboard shows totals across all accounts (revenue, labor, profit)
+- Cleaning schedule: `cleaningSchedule` JSONB field stores array of {day, cadence} entries
+  - Days: Monday-Sunday toggleable buttons
+  - Cadence per day: every week, every other week, 1st & 3rd week, 2nd & 4th week, once a month
+- Scope of work PDF: `scopeOfWorkFile` field stores filename, files saved in `uploads/scope-of-work/`
+  - Upload/download/delete routes: `/api/cleaning-accounts/:id/scope-pdf`
 - Routes: `/api/cleaning-accounts` for CRUD operations
 - Frontend: `/accounts` route with `client/src/pages/accounts.tsx`
 
@@ -87,7 +92,7 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 ## Sidebar Structure
 - Dashboard
 - Data Sheets (State Data Sheets, Business Data Sheets with sub-items)
-- Accounts / Buildings, Complaints, Partners (direct links, no section header)
+- Cleaning Ops (Accounts / Buildings, Complaints, Partners)
 - Tools (Sheet Cleaner)
 - Admin (Manage Team)
 

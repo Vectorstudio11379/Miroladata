@@ -1,7 +1,6 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -14,9 +13,19 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useToast } from "@/hooks/use-toast";
 import {
   Building2, Plus, DollarSign, TrendingUp, Users, ArrowLeft,
-  Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText
+  Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText,
+  Upload, Download, X, Clock
 } from "lucide-react";
-import type { CleaningAccount } from "@shared/schema";
+import type { CleaningAccount, CleaningScheduleEntry } from "@shared/schema";
+
+const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const CADENCE_OPTIONS: { value: CleaningScheduleEntry["cadence"]; label: string }[] = [
+  { value: "every", label: "Every week" },
+  { value: "every_other", label: "Every other week" },
+  { value: "1st_and_3rd", label: "1st & 3rd week" },
+  { value: "2nd_and_4th", label: "2nd & 4th week" },
+  { value: "once_a_month", label: "Once a month" },
+];
 
 function formatMoney(val: string | number | null | undefined): string {
   const num = parseFloat(String(val || "0"));
@@ -26,6 +35,206 @@ function formatMoney(val: string | number | null | undefined): string {
 function parseMoney(val: string | number | null | undefined): number {
   const num = parseFloat(String(val || "0"));
   return isNaN(num) ? 0 : num;
+}
+
+function formatSchedule(schedule: CleaningScheduleEntry[] | null | undefined): string {
+  if (!schedule || schedule.length === 0) return "";
+  return schedule.map(s => {
+    const cadenceLabel = CADENCE_OPTIONS.find(c => c.value === s.cadence)?.label || s.cadence;
+    return `${s.day} (${cadenceLabel})`;
+  }).join(", ");
+}
+
+function SchedulePicker({ schedule, onChange }: {
+  schedule: CleaningScheduleEntry[];
+  onChange: (schedule: CleaningScheduleEntry[]) => void;
+}) {
+  const addDay = (day: string) => {
+    if (schedule.some(s => s.day === day)) return;
+    onChange([...schedule, { day, cadence: "every" }]);
+  };
+
+  const removeDay = (day: string) => {
+    onChange(schedule.filter(s => s.day !== day));
+  };
+
+  const updateCadence = (day: string, cadence: CleaningScheduleEntry["cadence"]) => {
+    onChange(schedule.map(s => s.day === day ? { ...s, cadence } : s));
+  };
+
+  const selectedDays = schedule.map(s => s.day);
+  const availableDays = DAYS_OF_WEEK.filter(d => !selectedDays.includes(d));
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-1.5">
+        {DAYS_OF_WEEK.map(day => {
+          const isSelected = selectedDays.includes(day);
+          return (
+            <button
+              key={day}
+              type="button"
+              data-testid={`day-toggle-${day.toLowerCase()}`}
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors border ${
+                isSelected
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-muted/50 text-muted-foreground border-border hover:bg-muted"
+              }`}
+              onClick={() => isSelected ? removeDay(day) : addDay(day)}
+            >
+              {day.slice(0, 3)}
+            </button>
+          );
+        })}
+      </div>
+
+      {schedule.length > 0 && (
+        <div className="space-y-2">
+          {schedule.map(entry => (
+            <div key={entry.day} className="flex items-center gap-2 p-2 rounded-md bg-muted/30 border">
+              <span className="text-sm font-medium min-w-[80px]">{entry.day}</span>
+              <Select value={entry.cadence} onValueChange={(v) => updateCadence(entry.day, v as CleaningScheduleEntry["cadence"])}>
+                <SelectTrigger className="h-8 text-xs flex-1" data-testid={`cadence-${entry.day.toLowerCase()}`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CADENCE_OPTIONS.map(opt => (
+                    <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={() => removeDay(entry.day)}>
+                <X className="w-3 h-3" />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ScopeOfWorkUpload({ accountId, currentFile, onUploaded }: {
+  accountId: number;
+  currentFile: string | null | undefined;
+  onUploaded: () => void;
+}) {
+  const { toast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const uploadMutation = useMutation({
+    mutationFn: async (file: File) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`/api/cleaning-accounts/${accountId}/scope-pdf`, {
+        method: "POST",
+        credentials: "include",
+        body: formData,
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.message || "Upload failed");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts", accountId] });
+      toast({ title: "Scope of work uploaded" });
+      onUploaded();
+    },
+    onError: (err: any) => {
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/cleaning-accounts/${accountId}/scope-pdf`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Delete failed");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts", accountId] });
+      toast({ title: "Scope of work removed" });
+      onUploaded();
+    },
+  });
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.type !== "application/pdf") {
+      toast({ title: "Invalid file", description: "Please upload a PDF file", variant: "destructive" });
+      return;
+    }
+    uploadMutation.mutate(file);
+    e.target.value = "";
+  };
+
+  return (
+    <div className="space-y-2">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        className="hidden"
+        onChange={handleFileSelect}
+        data-testid="input-scope-pdf"
+      />
+      {currentFile ? (
+        <div className="flex items-center gap-2 p-3 rounded-md bg-muted/30 border">
+          <FileText className="w-5 h-5 text-primary shrink-0" />
+          <span className="text-sm truncate flex-1">Scope of Work (PDF)</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => window.open(`/api/cleaning-accounts/${accountId}/scope-pdf`, "_blank")}
+            data-testid="button-view-scope-pdf"
+          >
+            <Download className="w-3.5 h-3.5 mr-1.5" />
+            View
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploadMutation.isPending}
+            data-testid="button-replace-scope-pdf"
+          >
+            <Upload className="w-3.5 h-3.5 mr-1.5" />
+            Replace
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 text-destructive"
+            onClick={() => deleteMutation.mutate()}
+            disabled={deleteMutation.isPending}
+            data-testid="button-delete-scope-pdf"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </Button>
+        </div>
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={uploadMutation.isPending}
+          data-testid="button-upload-scope-pdf"
+        >
+          <Upload className="w-4 h-4 mr-2" />
+          {uploadMutation.isPending ? "Uploading..." : "Upload Scope of Work (PDF)"}
+        </Button>
+      )}
+    </div>
+  );
 }
 
 export default function AccountsPage() {
@@ -153,6 +362,12 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
                               {account.city}, {account.state}
                             </span>
                           )}
+                          {account.cleaningSchedule && (account.cleaningSchedule as CleaningScheduleEntry[]).length > 0 && (
+                            <span className="flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              {(account.cleaningSchedule as CleaningScheduleEntry[]).map(s => s.day.slice(0, 3)).join(", ")}
+                            </span>
+                          )}
                           {account.startDate && (
                             <span className="flex items-center gap-1">
                               <Calendar className="w-3 h-3" />
@@ -199,6 +414,7 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
     contactName: "", contactEmail: "", contactPhone: "",
     pointOfContact: "", notes: "", status: "active",
   });
+  const [cleaningSchedule, setCleaningSchedule] = useState<CleaningScheduleEntry[]>([]);
 
   const revenue = parseMoney(form.grossRevenue);
   const labor = parseMoney(form.laborCost);
@@ -206,7 +422,11 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
 
   const mutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/cleaning-accounts", form);
+      const payload = {
+        ...form,
+        cleaningSchedule: cleaningSchedule.length > 0 ? cleaningSchedule : null,
+      };
+      const res = await apiRequest("POST", "/api/cleaning-accounts", payload);
       return res.json();
     },
     onSuccess: (data: CleaningAccount) => {
@@ -247,15 +467,13 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
                 <Input data-testid="input-start-date" type="date" value={form.startDate} onChange={e => update("startDate", e.target.value)} />
               </div>
               <div className="space-y-2">
-                <Label>Frequency</Label>
-                <Select value={form.frequency} onValueChange={v => update("frequency", v)}>
-                  <SelectTrigger data-testid="select-frequency"><SelectValue placeholder="Select frequency" /></SelectTrigger>
+                <Label>Status</Label>
+                <Select value={form.status} onValueChange={v => update("status", v)}>
+                  <SelectTrigger data-testid="select-status"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="daily">Daily</SelectItem>
-                    <SelectItem value="weekly">Weekly</SelectItem>
-                    <SelectItem value="biweekly">Bi-weekly</SelectItem>
-                    <SelectItem value="monthly">Monthly</SelectItem>
-                    <SelectItem value="as_needed">As Needed</SelectItem>
+                    <SelectItem value="active">Active</SelectItem>
+                    <SelectItem value="inactive">Inactive</SelectItem>
+                    <SelectItem value="pending">Pending</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -278,17 +496,14 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
                 <Input data-testid="input-zip" value={form.zip} onChange={e => update("zip", e.target.value)} />
               </div>
             </div>
-            <div className="space-y-2">
-              <Label>Status</Label>
-              <Select value={form.status} onValueChange={v => update("status", v)}>
-                <SelectTrigger data-testid="select-status"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="active">Active</SelectItem>
-                  <SelectItem value="inactive">Inactive</SelectItem>
-                  <SelectItem value="pending">Pending</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-base flex items-center gap-2"><Clock className="w-4 h-4" /> Cleaning Schedule</CardTitle></CardHeader>
+          <CardContent className="space-y-2">
+            <p className="text-xs text-muted-foreground">Select the days this building is cleaned and how often</p>
+            <SchedulePicker schedule={cleaningSchedule} onChange={setCleaningSchedule} />
           </CardContent>
         </Card>
 
@@ -379,7 +594,8 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   });
   const [editing, setEditing] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
-  const [editForm, setEditForm] = useState<Record<string, string>>({});
+  const [editForm, setEditForm] = useState<Record<string, any>>({});
+  const [editSchedule, setEditSchedule] = useState<CleaningScheduleEntry[]>([]);
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
@@ -394,7 +610,11 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
 
   const updateMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("PATCH", `/api/cleaning-accounts/${id}`, editForm);
+      const payload = {
+        ...editForm,
+        cleaningSchedule: editSchedule.length > 0 ? editSchedule : null,
+      };
+      const res = await apiRequest("PATCH", `/api/cleaning-accounts/${id}`, payload);
       return res.json();
     },
     onSuccess: () => {
@@ -415,6 +635,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   const labor = parseMoney(account.laborCost);
   const profit = revenue - labor;
   const margin = revenue > 0 ? ((profit / revenue) * 100).toFixed(1) : "0.0";
+  const schedule = (account.cleaningSchedule || []) as CleaningScheduleEntry[];
 
   const startEdit = () => {
     setEditForm({
@@ -435,6 +656,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
       status: account.status || "active",
       notes: account.notes || "",
     });
+    setEditSchedule(schedule);
     setEditing(true);
   };
 
@@ -455,7 +677,12 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
             <h1 className="text-xl font-bold" data-testid="text-detail-name">{account.name}</h1>
             <div className="flex items-center gap-2 mt-0.5">
               <Badge variant={account.status === "active" ? "default" : "secondary"}>{account.status}</Badge>
-              {account.frequency && <Badge variant="outline">{account.frequency}</Badge>}
+              {schedule.length > 0 && (
+                <Badge variant="outline" className="flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                  {schedule.map(s => s.day.slice(0, 3)).join(", ")}
+                </Badge>
+              )}
             </div>
           </div>
         </div>
@@ -535,22 +762,46 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
         </Card>
       </div>
 
-      {(account.scopeNotes || account.notes) && (
+      {schedule.length > 0 && (
         <Card>
-          <CardHeader><CardTitle className="text-base flex items-center gap-2"><FileText className="w-4 h-4" /> Notes</CardTitle></CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            {account.scopeNotes && (
-              <div>
-                <p className="font-medium text-muted-foreground mb-1">Scope</p>
-                <p className="whitespace-pre-wrap">{account.scopeNotes}</p>
-              </div>
-            )}
-            {account.notes && (
-              <div>
-                <p className="font-medium text-muted-foreground mb-1">Notes</p>
-                <p className="whitespace-pre-wrap">{account.notes}</p>
-              </div>
-            )}
+          <CardHeader><CardTitle className="text-base flex items-center gap-2"><Clock className="w-4 h-4" /> Cleaning Schedule</CardTitle></CardHeader>
+          <CardContent>
+            <div className="space-y-1.5">
+              {schedule.map(entry => (
+                <div key={entry.day} className="flex items-center gap-2 text-sm">
+                  <Badge variant="outline" className="min-w-[90px] justify-center">{entry.day}</Badge>
+                  <span className="text-muted-foreground">{CADENCE_OPTIONS.find(c => c.value === entry.cadence)?.label || entry.cadence}</span>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><FileText className="w-4 h-4" /> Scope of Work</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <ScopeOfWorkUpload
+            accountId={id}
+            currentFile={account.scopeOfWorkFile}
+            onUploaded={() => {
+              queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts", id] });
+            }}
+          />
+          {account.scopeNotes && (
+            <div>
+              <p className="font-medium text-muted-foreground text-xs mb-1">Scope Notes</p>
+              <p className="text-sm whitespace-pre-wrap">{account.scopeNotes}</p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {account.notes && (
+        <Card>
+          <CardHeader><CardTitle className="text-base flex items-center gap-2"><FileText className="w-4 h-4" /> General Notes</CardTitle></CardHeader>
+          <CardContent>
+            <p className="text-sm whitespace-pre-wrap">{account.notes}</p>
           </CardContent>
         </Card>
       )}
@@ -589,15 +840,13 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                   <Input data-testid="edit-start-date" type="date" value={editForm.startDate} onChange={e => editUpdate("startDate", e.target.value)} />
                 </div>
                 <div className="space-y-2">
-                  <Label>Frequency</Label>
-                  <Select value={editForm.frequency} onValueChange={v => editUpdate("frequency", v)}>
-                    <SelectTrigger data-testid="edit-frequency"><SelectValue placeholder="Select" /></SelectTrigger>
+                  <Label>Status</Label>
+                  <Select value={editForm.status} onValueChange={v => editUpdate("status", v)}>
+                    <SelectTrigger data-testid="edit-status"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="daily">Daily</SelectItem>
-                      <SelectItem value="weekly">Weekly</SelectItem>
-                      <SelectItem value="biweekly">Bi-weekly</SelectItem>
-                      <SelectItem value="monthly">Monthly</SelectItem>
-                      <SelectItem value="as_needed">As Needed</SelectItem>
+                      <SelectItem value="active">Active</SelectItem>
+                      <SelectItem value="inactive">Inactive</SelectItem>
+                      <SelectItem value="pending">Pending</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -620,6 +869,12 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                   <Input data-testid="edit-zip" value={editForm.zip} onChange={e => editUpdate("zip", e.target.value)} />
                 </div>
               </div>
+
+              <div className="space-y-2">
+                <Label className="flex items-center gap-2"><Clock className="w-3.5 h-3.5" /> Cleaning Schedule</Label>
+                <SchedulePicker schedule={editSchedule} onChange={setEditSchedule} />
+              </div>
+
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Gross Revenue ($)</Label>
@@ -657,17 +912,6 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                   <Label>Phone</Label>
                   <Input data-testid="edit-contact-phone" value={editForm.contactPhone} onChange={e => editUpdate("contactPhone", e.target.value)} />
                 </div>
-              </div>
-              <div className="space-y-2">
-                <Label>Status</Label>
-                <Select value={editForm.status} onValueChange={v => editUpdate("status", v)}>
-                  <SelectTrigger data-testid="edit-status"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="active">Active</SelectItem>
-                    <SelectItem value="inactive">Inactive</SelectItem>
-                    <SelectItem value="pending">Pending</SelectItem>
-                  </SelectContent>
-                </Select>
               </div>
               <div className="space-y-2">
                 <Label>Scope / Notes</Label>
