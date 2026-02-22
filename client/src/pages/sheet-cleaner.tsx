@@ -605,12 +605,10 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div className="grid grid-cols-3 gap-3">
         <StatCard label="Total Rows" value={job.totalRows ?? 0} icon={<FileSpreadsheet className="w-4 h-4" />} />
         <StatCard label="Clean" value={liveCounts?.clean ?? job.cleanRows ?? 0} icon={<CheckCircle2 className="w-4 h-4 text-green-500" />} color="text-green-500" />
-        <StatCard label="Wrong State" value={liveCounts?.wrongState ?? job.wrongStateCount ?? 0} icon={<MapPin className="w-4 h-4 text-orange-500" />} color="text-orange-500" />
-        <StatCard label="Duplicates" value={liveCounts?.duplicates ?? job.duplicatesCount ?? 0} icon={<Copy className="w-4 h-4 text-blue-500" />} color="text-blue-500" />
-        <StatCard label="Wrong Business" value={liveCounts?.wrongBusiness ?? job.wrongBusinessCount ?? 0} icon={<Building2 className="w-4 h-4 text-purple-500" />} color="text-purple-500" />
+        <StatCard label="Flagged" value={liveCounts?.flagged ?? job.flaggedRows ?? 0} icon={<AlertTriangle className="w-4 h-4 text-red-500" />} color="text-red-500" />
       </div>
 
       <div className="flex items-center gap-2 flex-wrap">
