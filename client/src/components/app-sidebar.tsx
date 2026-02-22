@@ -29,7 +29,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard, Wrench,
-  Table2, FolderOpen, ChevronRight, Plus, FolderPlus
+  FolderOpen, ChevronRight, FolderPlus
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -92,7 +92,6 @@ export function AppSidebar() {
     },
   });
 
-  const dataSections = sections?.filter(s => s.sectionType === "DATA_SHEETS") || [];
   const cleaningSections = sections?.filter(s => s.sectionType === "CLEANING_OPS") || [];
 
   return (
@@ -202,17 +201,6 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               )}
-
-              {dataSections.map((section) => (
-                <SidebarMenuItem key={section.id}>
-                  <SidebarMenuButton asChild data-active={location === `/sections/${section.id}`}>
-                    <Link href={`/sections/${section.id}`}>
-                      <Table2 className="w-4 h-4" />
-                      <span className="truncate">{section.name}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
