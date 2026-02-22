@@ -26,25 +26,24 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard, Wrench,
-  FolderOpen, ChevronRight, FolderPlus
+  ChevronRight, Plus, Upload, Table2
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import type { Section, Collection } from "@shared/schema";
+import type { Section, Table as TableType } from "@shared/schema";
 
 export function AppSidebar() {
   const { user, logout } = useAuth();
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
   const { toast } = useToast();
 
-  const [showNewCollection, setShowNewCollection] = useState(false);
-  const [newCollectionName, setNewCollectionName] = useState("");
-  const [newCollectionType, setNewCollectionType] = useState<string>("STATE_DATA_SHEETS");
+  const [showNewSheet, setShowNewSheet] = useState(false);
+  const [newSheetCategory, setNewSheetCategory] = useState<string>("STATE_SHEET");
+  const [newSheetName, setNewSheetName] = useState("");
 
   const { data: sections } = useQuery<Section[]>({
     queryKey: ["/api/sections"],
@@ -54,45 +53,59 @@ export function AppSidebar() {
     queryKey: ["/api/stats"],
   });
 
-  const { data: stateCollections } = useQuery<Collection[]>({
-    queryKey: ["/api/collections", { type: "STATE_DATA_SHEETS" }],
+  const { data: stateSheets } = useQuery<TableType[]>({
+    queryKey: ["/api/data-sheets/tables", { category: "STATE_SHEET" }],
     queryFn: async () => {
-      const res = await fetch("/api/collections?type=STATE_DATA_SHEETS");
-      if (!res.ok) throw new Error("Failed to fetch collections");
+      const res = await fetch("/api/data-sheets/tables?category=STATE_SHEET");
+      if (!res.ok) throw new Error("Failed to fetch");
       return res.json();
     },
   });
 
-  const { data: businessCollections } = useQuery<Collection[]>({
-    queryKey: ["/api/collections", { type: "BUSINESS_DATA_SHEETS" }],
+  const { data: businessSheets } = useQuery<TableType[]>({
+    queryKey: ["/api/data-sheets/tables", { category: "BUSINESS_SHEET" }],
     queryFn: async () => {
-      const res = await fetch("/api/collections?type=BUSINESS_DATA_SHEETS");
-      if (!res.ok) throw new Error("Failed to fetch collections");
+      const res = await fetch("/api/data-sheets/tables?category=BUSINESS_SHEET");
+      if (!res.ok) throw new Error("Failed to fetch");
       return res.json();
     },
   });
 
-  const createCollectionMutation = useMutation({
+  const dataSectionId = sections?.find(s => s.sectionType === "DATA_SHEETS")?.id;
+  const cleaningSections = sections?.filter(s => s.sectionType === "CLEANING_OPS") || [];
+
+  const createSheetMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/collections", {
-        name: newCollectionName,
-        collectionType: newCollectionType,
+      if (!dataSectionId) throw new Error("No data sheets section found");
+      const res = await apiRequest("POST", `/api/sections/${dataSectionId}/tables`, {
+        name: newSheetName,
+        sheetCategory: newSheetCategory,
       });
       return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/collections"] });
-      setNewCollectionName("");
-      setNewCollectionType("STATE_DATA_SHEETS");
-      setShowNewCollection(false);
-      toast({ title: "Collection created" });
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/data-sheets/tables"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
+      setNewSheetName("");
+      setShowNewSheet(false);
+      toast({ title: "Sheet created" });
+      setLocation(`/tables/${data.id}`);
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
     },
   });
 
-  const cleaningSections = sections?.filter(s => s.sectionType === "CLEANING_OPS") || [];
+  const handleNewSheet = (category: string) => {
+    setNewSheetCategory(category);
+    setNewSheetName("");
+    setShowNewSheet(true);
+  };
+
+  const handleUploadSheet = (category: string) => {
+    if (!dataSectionId) return;
+    setLocation(`/sections/${dataSectionId}?upload=true&category=${category}`);
+  };
 
   return (
     <Sidebar>
@@ -134,26 +147,50 @@ export function AppSidebar() {
               <Collapsible defaultOpen className="group/state">
                 <SidebarMenuItem>
                   <CollapsibleTrigger asChild>
-                    <SidebarMenuButton data-testid="button-toggle-state-collections">
-                      <FolderOpen className="w-4 h-4" />
+                    <SidebarMenuButton data-testid="button-toggle-state-sheets">
+                      <FileSpreadsheet className="w-4 h-4" />
                       <span>State Data Sheets</span>
                       <ChevronRight className="ml-auto w-4 h-4 transition-transform group-data-[state=open]/state:rotate-90" />
                     </SidebarMenuButton>
                   </CollapsibleTrigger>
                   <CollapsibleContent>
                     <SidebarMenuSub>
-                      {(stateCollections || []).map((col) => (
-                        <SidebarMenuSubItem key={col.id}>
-                          <SidebarMenuSubButton asChild data-active={location === `/collections/${col.id}`}>
-                            <Link href={`/collections/${col.id}`}>
-                              <FolderOpen className="w-3.5 h-3.5" />
-                              <span className="truncate">{col.name}</span>
+                      {(stateSheets || []).map((sheet) => (
+                        <SidebarMenuSubItem key={sheet.id}>
+                          <SidebarMenuSubButton asChild data-active={location === `/tables/${sheet.id}`}>
+                            <Link href={`/tables/${sheet.id}`} data-testid={`link-sheet-${sheet.id}`}>
+                              <Table2 className="w-3.5 h-3.5" />
+                              <span className="truncate">{sheet.name}</span>
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
                       ))}
-                      {(stateCollections || []).length === 0 && (
-                        <p className="text-xs text-muted-foreground px-3 py-1.5">No collections</p>
+                      {user?.role === "admin" && (
+                        <>
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton
+                              onClick={() => handleNewSheet("STATE_SHEET")}
+                              data-testid="button-new-state-sheet"
+                              className="text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>New Sheet</span>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton
+                              onClick={() => handleUploadSheet("STATE_SHEET")}
+                              data-testid="button-upload-state-sheet"
+                              className="text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>Upload Sheet</span>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        </>
+                      )}
+                      {(stateSheets || []).length === 0 && !user?.role?.includes("admin") && (
+                        <p className="text-xs text-muted-foreground px-3 py-1.5">No sheets</p>
                       )}
                     </SidebarMenuSub>
                   </CollapsibleContent>
@@ -163,44 +200,55 @@ export function AppSidebar() {
               <Collapsible defaultOpen className="group/business">
                 <SidebarMenuItem>
                   <CollapsibleTrigger asChild>
-                    <SidebarMenuButton data-testid="button-toggle-business-collections">
-                      <FolderOpen className="w-4 h-4" />
+                    <SidebarMenuButton data-testid="button-toggle-business-sheets">
+                      <FileSpreadsheet className="w-4 h-4" />
                       <span>Business Data Sheets</span>
                       <ChevronRight className="ml-auto w-4 h-4 transition-transform group-data-[state=open]/business:rotate-90" />
                     </SidebarMenuButton>
                   </CollapsibleTrigger>
                   <CollapsibleContent>
                     <SidebarMenuSub>
-                      {(businessCollections || []).map((col) => (
-                        <SidebarMenuSubItem key={col.id}>
-                          <SidebarMenuSubButton asChild data-active={location === `/collections/${col.id}`}>
-                            <Link href={`/collections/${col.id}`}>
-                              <FolderOpen className="w-3.5 h-3.5" />
-                              <span className="truncate">{col.name}</span>
+                      {(businessSheets || []).map((sheet) => (
+                        <SidebarMenuSubItem key={sheet.id}>
+                          <SidebarMenuSubButton asChild data-active={location === `/tables/${sheet.id}`}>
+                            <Link href={`/tables/${sheet.id}`} data-testid={`link-sheet-${sheet.id}`}>
+                              <Table2 className="w-3.5 h-3.5" />
+                              <span className="truncate">{sheet.name}</span>
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
                       ))}
-                      {(businessCollections || []).length === 0 && (
-                        <p className="text-xs text-muted-foreground px-3 py-1.5">No collections</p>
+                      {user?.role === "admin" && (
+                        <>
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton
+                              onClick={() => handleNewSheet("BUSINESS_SHEET")}
+                              data-testid="button-new-business-sheet"
+                              className="text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>New Sheet</span>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton
+                              onClick={() => handleUploadSheet("BUSINESS_SHEET")}
+                              data-testid="button-upload-business-sheet"
+                              className="text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>Upload Sheet</span>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        </>
+                      )}
+                      {(businessSheets || []).length === 0 && !user?.role?.includes("admin") && (
+                        <p className="text-xs text-muted-foreground px-3 py-1.5">No sheets</p>
                       )}
                     </SidebarMenuSub>
                   </CollapsibleContent>
                 </SidebarMenuItem>
               </Collapsible>
-
-              {user?.role === "admin" && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    onClick={() => setShowNewCollection(true)}
-                    data-testid="button-new-collection"
-                    className="text-muted-foreground hover:text-foreground"
-                  >
-                    <FolderPlus className="w-4 h-4" />
-                    <span>New Collection</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
@@ -277,46 +325,36 @@ export function AppSidebar() {
         </div>
       </SidebarFooter>
 
-      <Dialog open={showNewCollection} onOpenChange={setShowNewCollection}>
+      <Dialog open={showNewSheet} onOpenChange={setShowNewSheet}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Create New Collection</DialogTitle>
+            <DialogTitle>
+              Create New {newSheetCategory === "STATE_SHEET" ? "State" : "Business"} Data Sheet
+            </DialogTitle>
           </DialogHeader>
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              createCollectionMutation.mutate();
+              createSheetMutation.mutate();
             }}
             className="space-y-4"
           >
             <div className="space-y-2">
-              <Label>Collection Name</Label>
+              <Label>Sheet Name</Label>
               <Input
-                data-testid="input-collection-name"
-                value={newCollectionName}
-                onChange={(e) => setNewCollectionName(e.target.value)}
-                placeholder="e.g., New Jersey"
+                data-testid="input-sheet-name"
+                value={newSheetName}
+                onChange={(e) => setNewSheetName(e.target.value)}
+                placeholder={newSheetCategory === "STATE_SHEET" ? "e.g., New Jersey Leads" : "e.g., Restaurant Leads"}
                 required
               />
             </div>
-            <div className="space-y-2">
-              <Label>Type</Label>
-              <Select value={newCollectionType} onValueChange={setNewCollectionType}>
-                <SelectTrigger data-testid="select-collection-type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="STATE_DATA_SHEETS">State Data Sheets</SelectItem>
-                  <SelectItem value="BUSINESS_DATA_SHEETS">Business Data Sheets</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
             <Button
               type="submit"
-              disabled={createCollectionMutation.isPending || !newCollectionName.trim()}
-              data-testid="button-create-collection"
+              disabled={createSheetMutation.isPending || !newSheetName.trim()}
+              data-testid="button-create-sheet"
             >
-              {createCollectionMutation.isPending ? "Creating..." : "Create Collection"}
+              {createSheetMutation.isPending ? "Creating..." : "Create Sheet"}
             </Button>
           </form>
         </DialogContent>
