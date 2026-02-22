@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useAuth } from "@/lib/auth";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -6,9 +6,36 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowRight, Shield, Users, UserPlus, CheckCircle, Eye, EyeOff } from "lucide-react";
+import { ArrowRight, Shield, Users, UserPlus, CheckCircle, Eye, EyeOff, Quote } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
+
+const LOGIN_MESSAGES = [
+  "Success is not final, failure is not fatal: it is the courage to continue that counts.",
+  "The only way to do great work is to love what you do.",
+  "Believe you can and you're halfway there.",
+  "Every accomplishment starts with the decision to try.",
+  "The future belongs to those who believe in the beauty of their dreams.",
+  "Hard work beats talent when talent doesn't work hard.",
+  "Your potential is unlimited. Go do what you were created to do.",
+  "Don't watch the clock; do what it does. Keep going.",
+  "Great things never come from comfort zones.",
+  "Dream big. Work hard. Stay focused. Stay humble.",
+  "Opportunities don't happen. You create them.",
+  "The secret of getting ahead is getting started.",
+  "It always seems impossible until it's done.",
+  "What you do today can improve all your tomorrows.",
+  "Don't limit your challenges. Challenge your limits.",
+  "Push yourself, because no one else is going to do it for you.",
+  "Wake up with determination. Go to bed with satisfaction.",
+  "Little things make big days.",
+  "Stay patient and trust your journey.",
+  "Work hard in silence, let your success be your noise.",
+  "A positive mindset brings positive things.",
+  "Be so good they can't ignore you.",
+  "You don't have to be perfect to be amazing.",
+  "Keep going. Everything you need will come to you at the perfect time.",
+];
 
 type LoginMode = "select" | "admin" | "team_member" | "request_account" | "request_submitted";
 
@@ -52,6 +79,11 @@ export default function LoginPage() {
   const [mode, setMode] = useState<LoginMode>("select");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const dailyMessage = useMemo(() => {
+    const today = new Date();
+    const seed = today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate();
+    return LOGIN_MESSAGES[seed % LOGIN_MESSAGES.length];
+  }, []);
   const [reqUsername, setReqUsername] = useState("");
   const [reqName, setReqName] = useState("");
   const [reqPosition, setReqPosition] = useState("");
@@ -111,27 +143,41 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background flex">
+    <div className="min-h-screen bg-black flex">
       <div className="hidden lg:flex flex-1 bg-black items-center justify-center p-12">
-        <div className="max-w-lg">
-          <img src={logoImage} alt="Mirola Enterprises" className="w-48 mb-8" />
-          <h1 className="text-3xl font-bold tracking-tight text-white mb-2">MIRODATA</h1>
-          <p className="text-lg text-gray-400 leading-relaxed">
-            The hub for all MIROLA ENTERPRISES related data
+        <div className="max-w-lg text-center flex flex-col items-center">
+          <img src={logoImage} alt="Mirola Enterprises" className="w-72 mb-8" />
+          <h1 className="text-4xl font-bold tracking-tight text-white mb-3">MIRODATA</h1>
+          <p className="text-lg text-gray-400 leading-relaxed mb-10">
+            The hub for all MIROLA ENTERPRISES data
           </p>
+          <div className="border border-red-600/20 rounded-lg p-5 bg-red-600/5 max-w-md">
+            <div className="flex items-start gap-3">
+              <Quote className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm italic text-gray-300 leading-relaxed" data-testid="text-login-motivational">
+                  "{dailyMessage}"
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="flex-1 flex items-center justify-center p-6">
+      <div className="flex-1 flex items-center justify-center p-6 bg-zinc-950">
         {mode === "select" && (
           <div className="w-full max-w-md space-y-6">
             <div className="text-center">
-              <div className="flex items-center justify-center gap-2 mb-4 lg:hidden">
-                <img src={logoImage} alt="Mirola Enterprises" className="w-10 h-10 rounded-md object-cover" />
-                <span className="text-xl font-bold">MIRODATA</span>
+              <div className="flex flex-col items-center gap-2 mb-4 lg:hidden">
+                <img src={logoImage} alt="Mirola Enterprises" className="w-32 mb-2 rounded-md" />
+                <span className="text-xl font-bold text-white">MIRODATA</span>
+                <p className="text-sm text-gray-400">The hub for all MIROLA ENTERPRISES data</p>
+                <div className="border border-red-600/20 rounded-lg p-3 bg-red-600/5 mt-2 max-w-sm">
+                  <p className="text-xs italic text-gray-400 leading-relaxed">"{dailyMessage}"</p>
+                </div>
               </div>
-              <h2 className="text-2xl font-bold" data-testid="text-select-heading">Sign in to MIRODATA</h2>
-              <p className="text-muted-foreground mt-1">Choose your login type to continue</p>
+              <h2 className="text-2xl font-bold text-white" data-testid="text-select-heading">Sign in to MIRODATA</h2>
+              <p className="text-gray-400 mt-1">Choose your login type to continue</p>
             </div>
 
             <Card
