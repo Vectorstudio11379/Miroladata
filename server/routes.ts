@@ -1545,6 +1545,20 @@ export async function registerRoutes(
     }
   });
 
+  app.delete("/api/sales/profiles/:id", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin") return res.status(403).json({ message: "Only admin can delete profiles" });
+      const existing = await storage.getSalespersonProfiles();
+      const target = existing.find(p => p.id === Number(req.params.id));
+      if (!target) return res.status(404).json({ message: "Profile not found" });
+      await storage.deleteSalespersonProfile(Number(req.params.id));
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // =================== PHYSICAL SALES WALKTHROUGHS ===================
 
   app.get("/api/sales/walkthroughs", requireAuth, async (req: Request, res: Response) => {

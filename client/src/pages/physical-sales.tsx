@@ -160,7 +160,7 @@ export default function PhysicalSalesPage() {
         </div>
         <Button onClick={() => setView("create")} data-testid="button-new-walkthrough">
           <Plus className="w-4 h-4 mr-2" />
-          New Walkthrough
+          New Proposal
         </Button>
       </div>
 
@@ -206,10 +206,10 @@ export default function PhysicalSalesPage() {
         <Card>
           <CardContent className="py-12 text-center">
             <ShoppingBag className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-            <h3 className="text-lg font-medium mb-2">No Walkthroughs Yet</h3>
-            <p className="text-muted-foreground mb-4">Create your first walkthrough to start tracking sales visits.</p>
+            <h3 className="text-lg font-medium mb-2">No Proposals Yet</h3>
+            <p className="text-muted-foreground mb-4">Create your first proposal to start tracking sales visits.</p>
             <Button onClick={() => setView("create")} data-testid="button-empty-new-walkthrough">
-              <Plus className="w-4 h-4 mr-2" /> New Walkthrough
+              <Plus className="w-4 h-4 mr-2" /> New Proposal
             </Button>
           </CardContent>
         </Card>
@@ -293,6 +293,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
     meetingTime: editData?.meetingTime || "",
     internalNotes: editData?.internalNotes || "",
     status: editData?.status || "draft",
+    salespersonUserId: editData?.salespersonUserId?.toString() || (userId?.toString() || ""),
   });
 
   const [areas, setAreas] = useState<AreaInput[]>(
@@ -301,6 +302,11 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
       tasks: a.tasks.map(t => t.taskText),
     })) || [{ areaName: "", tasks: [""] }]
   );
+
+  const { data: allProfiles } = useQuery<SalespersonProfile[]>({
+    queryKey: ["/api/sales/profiles"],
+    enabled: isAdmin,
+  });
 
   const updateForm = (key: string, value: string) => setForm(prev => ({ ...prev, [key]: value }));
 
@@ -316,7 +322,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
       const body = {
         ...form,
         priceQuote: form.priceQuote ? parseFloat(form.priceQuote) : null,
-        salespersonUserId: userId,
+        salespersonUserId: form.salespersonUserId ? Number(form.salespersonUserId) : userId,
         areas: areas
           .filter(a => a.areaName.trim())
           .map(a => ({
@@ -347,10 +353,30 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
         <Button variant="ghost" size="sm" onClick={onBack} data-testid="button-back">
           <ArrowLeft className="w-4 h-4 mr-1" /> Back
         </Button>
-        <h1 className="text-2xl font-bold">{isEdit ? "Edit Walkthrough" : "New Walkthrough"}</h1>
+        <h1 className="text-2xl font-bold">{isEdit ? "Edit Proposal" : "New Proposal"}</h1>
       </div>
 
       <form onSubmit={e => { e.preventDefault(); saveMutation.mutate(); }} className="space-y-6 max-w-4xl">
+        {isAdmin && allProfiles && allProfiles.length > 0 && (
+          <Card>
+            <CardHeader><CardTitle className="text-lg flex items-center gap-2"><User className="w-5 h-5" /> Assigned Salesperson</CardTitle></CardHeader>
+            <CardContent>
+              <Select value={form.salespersonUserId} onValueChange={v => updateForm("salespersonUserId", v)}>
+                <SelectTrigger data-testid="select-salesperson">
+                  <SelectValue placeholder="Select a salesperson..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {allProfiles.map(p => (
+                    <SelectItem key={p.userId} value={p.userId.toString()} data-testid={`select-salesperson-option-${p.userId}`}>
+                      {p.fullName}{p.phone ? ` (${p.phone})` : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </CardContent>
+          </Card>
+        )}
+
         <Card>
           <CardHeader><CardTitle className="text-lg flex items-center gap-2"><Building2 className="w-5 h-5" /> Facility Information</CardTitle></CardHeader>
           <CardContent className="space-y-4">
@@ -526,7 +552,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
 
         <div className="flex gap-3">
           <Button type="submit" disabled={saveMutation.isPending || !form.facilityName.trim()} data-testid="button-save-walkthrough">
-            {saveMutation.isPending ? "Saving..." : isEdit ? "Save Changes" : "Create Walkthrough"}
+            {saveMutation.isPending ? "Saving..." : isEdit ? "Save Changes" : "Create Proposal"}
           </Button>
           <Button type="button" variant="outline" onClick={onBack} data-testid="button-cancel">
             Cancel

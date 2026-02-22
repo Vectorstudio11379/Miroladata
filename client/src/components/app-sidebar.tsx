@@ -311,6 +311,14 @@ export function AppSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/sales/team"}>
+                  <Link href="/sales/team" data-testid="link-sales-team">
+                    <Users className="w-4 h-4" />
+                    <span>Sales Team</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

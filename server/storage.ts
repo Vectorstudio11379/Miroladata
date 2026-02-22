@@ -151,6 +151,7 @@ export interface IStorage {
   getSalespersonProfiles(): Promise<SalespersonProfile[]>;
   upsertSalespersonProfile(data: InsertSalespersonProfile): Promise<SalespersonProfile>;
   updateSalespersonProfile(id: number, data: Partial<SalespersonProfile>): Promise<SalespersonProfile | undefined>;
+  deleteSalespersonProfile(id: number): Promise<void>;
 
   getWalkthroughs(filters?: { status?: string; search?: string; salespersonUserId?: number }): Promise<Walkthrough[]>;
   getWalkthrough(id: number): Promise<Walkthrough | undefined>;
@@ -795,6 +796,10 @@ export class DatabaseStorage implements IStorage {
       .where(eq(salespersonProfiles.id, id))
       .returning();
     return updated;
+  }
+
+  async deleteSalespersonProfile(id: number): Promise<void> {
+    await db.delete(salespersonProfiles).where(eq(salespersonProfiles.id, id));
   }
 
   async getWalkthroughs(filters?: { status?: string; search?: string; salespersonUserId?: number }): Promise<Walkthrough[]> {

@@ -113,7 +113,7 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 - Dashboard
 - Data Sheets (State Data Sheets, Business Data Sheets with sub-items)
 - Cleaning Ops (Accounts / Buildings, Complaints, Partners)
-- Sales (Appointment Setting, Physical Sales)
+- Sales (Appointment Setting, Physical Sales, Sales Team)
 - Tools (Sheet Cleaner)
 - Admin (Manage Team)
 
