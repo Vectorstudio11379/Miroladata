@@ -109,6 +109,16 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 - Frontend: `/sales/appointments` with tabs (Daily Entry, Weekly Summary, Cumulative Summary, Charts)
 - Physical Sales: `/sales/physical` full walkthrough management module
 
+## Home Dashboard
+- Route: / (default landing page after login)
+- API: GET /api/dashboard returns permission-aware aggregated data
+- KPI strip: Due Today, Active Accounts, Complaints (7d), Bookings Yesterday, Meetings This Week, Flagged (7d)
+- Four panels: Operations (cleanings due today with schedule logic), Appointments (yesterday snapshot), Sales (pipeline focus), Data (lead quality)
+- Alerts section: unresolved complaints, proposals not sent, accounts needing schedule
+- Permission-aware: panels hidden based on user's section access (uses checkSectionAccess)
+- Schedule "due today" logic: uses cleaningSchedule JSONB field cadence types (every, every_other, 1st_and_3rd, 2nd_and_4th, once_a_month)
+- Motivational messages from MIROLA ENTERPRISES
+
 ## Sidebar Structure
 - Dashboard
 - Data Sheets (State Data Sheets, Business Data Sheets with sub-items)

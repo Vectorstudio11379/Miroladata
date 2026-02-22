@@ -6,8 +6,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { FileSpreadsheet, Plus, Table2, CheckCircle2, AlertTriangle, Wrench, Layers, Quote } from "lucide-react";
-import type { Section } from "@shared/schema";
+import {
+  Building2, AlertTriangle, Phone, Briefcase, FileSpreadsheet,
+  Calendar, Quote, ArrowRight, MapPin, Users, BarChart3,
+  AlertCircle, CheckCircle2, XCircle, Clock, TrendingUp,
+  Plus, Trophy,
+} from "lucide-react";
 
 const MOTIVATIONAL_MESSAGES = [
   "Success is not final, failure is not fatal: it is the courage to continue that counts.",
@@ -42,172 +46,432 @@ const MOTIVATIONAL_MESSAGES = [
   "Keep going. Everything you need will come to you at the perfect time.",
 ];
 
+type DashboardData = {
+  permissions: { hasCleaningOps: boolean; hasSales: boolean; hasDataSheets: boolean };
+  kpis: {
+    accountsDueToday: number;
+    recentComplaints: number;
+    bookingsYesterday: number;
+    walkthroughsThisWeek: number;
+    flaggedRows7d: number;
+    activeAccounts: number;
+  };
+  operationsPanel: {
+    dueToday: Array<{ id: number; name: string; city: string; state: string; buildingType: string }>;
+    dueTodayCount: number;
+    needsScheduleFix: Array<{ id: number; name: string; city: string; state: string }>;
+    needsScheduleFixCount: number;
+    totalActiveAccounts: number;
+    recentComplaintsCount: number;
+    unresolvedComplaints: Array<{ id: number; accountName: string; complaintType: string; dateOfComplaint: string; severity: string }>;
+  } | null;
+  appointmentPanel: {
+    yesterdayDate: string;
+    totalBookings: number;
+    totalDeliverables: number;
+    totalPeopleSpoken: number;
+    totalDials: number;
+    topPerformers: Array<{ name: string; bookings: number; deliverables: number }>;
+  } | null;
+  salesPanel: {
+    scheduledThisWeek: Array<{ id: number; facilityName: string; meetingDate: string; status: string }>;
+    scheduledThisWeekCount: number;
+    proposalNotSent: Array<{ id: number; facilityName: string; status: string }>;
+    proposalNotSentCount: number;
+    sentAwaitingCount: number;
+    draftsCount: number;
+    totalWalkthroughs: number;
+  } | null;
+  dataPanel: {
+    recentJobs: Array<{ id: number; filename: string; targetState: string; targetBusinessType: string; cleanRows: number; flaggedRows: number }>;
+    flaggedBreakdown: { totalFlagged: number; totalDuplicates: number; totalWrongState: number; totalWrongBusiness: number };
+  } | null;
+  alerts: Array<{ type: string; message: string; link: string; severity: string }>;
+};
+
 export default function Dashboard() {
   const { user } = useAuth();
-  const { data: sections, isLoading } = useQuery<Section[]>({
-    queryKey: ["/api/sections"],
-  });
-
-  const { data: stats } = useQuery<{
-    totalSections: number;
-    totalTables: number;
-    totalRows: number;
-    cleanRows: number;
-    flaggedRows: number;
-  }>({
-    queryKey: ["/api/stats"],
-  });
+  const { data, isLoading } = useQuery<DashboardData>({ queryKey: ["/api/dashboard"] });
 
   const dailyMessage = useMemo(() => {
     return MOTIVATIONAL_MESSAGES[Math.floor(Math.random() * MOTIVATIONAL_MESSAGES.length)];
   }, []);
 
-  const dataSections = sections?.filter(s => s.sectionType === "DATA_SHEETS") || [];
-  const cleaningSections = sections?.filter(s => s.sectionType === "CLEANING_OPS") || [];
+  const perms = data?.permissions;
+  const kpis = data?.kpis;
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-8">
+    <div className="p-6 max-w-7xl mx-auto space-y-6" data-testid="dashboard-container">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
+          <h1 className="text-2xl font-bold tracking-tight" data-testid="text-dashboard-title">Dashboard</h1>
           <p className="text-muted-foreground mt-1">
             Welcome back, {user?.name}
           </p>
         </div>
-        {user?.role === "admin" && (
-          <Link href="/sections/new">
-            <Button data-testid="button-new-section">
-              <Plus className="w-4 h-4 mr-2" />
-              New Section
-            </Button>
-          </Link>
-        )}
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: "Sections", value: stats?.totalSections ?? 0, icon: Layers, color: "text-primary" },
-          { label: "Tables", value: stats?.totalTables ?? 0, icon: Table2, color: "text-chart-2" },
-          { label: "Clean Rows", value: stats?.cleanRows ?? 0, icon: CheckCircle2, color: "text-chart-2" },
-          { label: "Flagged Rows", value: stats?.flaggedRows ?? 0, icon: AlertTriangle, color: "text-chart-4" },
-        ].map((stat) => (
-          <Card key={stat.label}>
-            <CardContent className="p-5">
-              <div className="flex items-center justify-between gap-1">
-                <div>
-                  <p className="text-sm text-muted-foreground">{stat.label}</p>
-                  {isLoading ? (
-                    <Skeleton className="h-8 w-16 mt-1" />
-                  ) : (
-                    <p className="text-2xl font-bold mt-1">{stat.value.toLocaleString()}</p>
-                  )}
-                </div>
-                <stat.icon className={`w-5 h-5 ${stat.color} opacity-80`} />
-              </div>
-            </CardContent>
-          </Card>
-        ))}
       </div>
 
       <Card className="border-red-600/20 bg-gradient-to-r from-red-600/5 to-transparent" data-testid="card-motivational">
-        <CardContent className="p-6">
-          <div className="flex items-start gap-4">
-            <div className="w-10 h-10 rounded-lg bg-red-600/10 flex items-center justify-center shrink-0 mt-0.5">
-              <Quote className="w-5 h-5 text-red-500" />
+        <CardContent className="p-4">
+          <div className="flex items-start gap-3">
+            <div className="w-8 h-8 rounded-lg bg-red-600/10 flex items-center justify-center shrink-0 mt-0.5">
+              <Quote className="w-4 h-4 text-red-500" />
             </div>
             <div>
-              <p className="text-base italic text-foreground leading-relaxed" data-testid="text-motivational-message">
+              <p className="text-sm italic text-foreground leading-relaxed" data-testid="text-motivational-message">
                 "{dailyMessage}"
               </p>
-              <p className="text-xs text-muted-foreground mt-2">Daily inspiration from MIROLA ENTERPRISES</p>
+              <p className="text-xs text-muted-foreground mt-1">Daily inspiration from MIROLA ENTERPRISES</p>
             </div>
           </div>
         </CardContent>
       </Card>
 
-      {dataSections.length > 0 && (
-        <div>
-          <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-            <FileSpreadsheet className="w-5 h-5 text-primary" />
-            Data Sheets
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {dataSections.map((section) => (
-              <Link key={section.id} href={`/sections/${section.id}`}>
-                <Card className="cursor-pointer hover-elevate h-full" data-testid={`card-section-${section.id}`}>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-base flex items-center gap-2">
-                      <FileSpreadsheet className="w-4 h-4 text-primary" />
-                      {section.name}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="pb-5">
-                    <p className="text-sm text-muted-foreground line-clamp-2">
-                      {section.description || "No description"}
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-2">
-                      Created {new Date(section.createdAt).toLocaleDateString()}
-                    </p>
-                  </CardContent>
-                </Card>
-              </Link>
-            ))}
+      {isLoading ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            {[1, 2, 3, 4, 5, 6].map(i => <Skeleton key={i} className="h-20" />)}
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-64" />)}
           </div>
         </div>
-      )}
-
-      {cleaningSections.length > 0 && (
-        <div>
-          <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-            <Wrench className="w-5 h-5 text-primary" />
-            Cleaning Ops
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {cleaningSections.map((section) => (
-              <Link key={section.id} href={`/sections/${section.id}`}>
-                <Card className="cursor-pointer hover-elevate h-full" data-testid={`card-section-${section.id}`}>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-base flex items-center gap-2">
-                      <Wrench className="w-4 h-4 text-primary" />
-                      {section.name}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="pb-5">
-                    <p className="text-sm text-muted-foreground line-clamp-2">
-                      {section.description || "No description"}
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-2">
-                      Created {new Date(section.createdAt).toLocaleDateString()}
-                    </p>
-                  </CardContent>
-                </Card>
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {(!sections || sections.length === 0) && !isLoading && (
-        <Card>
-          <CardContent className="p-12 text-center">
-            <Layers className="w-12 h-12 mx-auto text-muted-foreground/40 mb-4" />
-            <h3 className="text-lg font-medium mb-1">No sections yet</h3>
-            <p className="text-sm text-muted-foreground mb-4">
-              {user?.role === "admin"
-                ? "Create your first section to get started."
-                : "Contact your admin to set up sections for your team."}
-            </p>
-            {user?.role === "admin" && (
-              <Link href="/sections/new">
-                <Button>
-                  <Plus className="w-4 h-4 mr-2" />
-                  Create Section
-                </Button>
+      ) : data ? (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            {perms?.hasCleaningOps && (
+              <Link href="/accounts">
+                <KpiTile label="Due Today" value={kpis?.accountsDueToday ?? 0} icon={Building2} color="text-blue-500" testId="kpi-due-today" />
               </Link>
             )}
-          </CardContent>
-        </Card>
-      )}
+            {perms?.hasCleaningOps && (
+              <Link href="/accounts">
+                <KpiTile label="Active Accounts" value={kpis?.activeAccounts ?? 0} icon={CheckCircle2} color="text-green-500" testId="kpi-active-accounts" />
+              </Link>
+            )}
+            {perms?.hasCleaningOps && (
+              <Link href="/complaints">
+                <KpiTile label="Complaints (7d)" value={kpis?.recentComplaints ?? 0} icon={AlertTriangle} color="text-orange-500" testId="kpi-complaints" />
+              </Link>
+            )}
+            {perms?.hasSales && (
+              <Link href="/sales/appointments">
+                <KpiTile label="Bookings Yesterday" value={kpis?.bookingsYesterday ?? 0} icon={Phone} color="text-purple-500" testId="kpi-bookings" />
+              </Link>
+            )}
+            {perms?.hasSales && (
+              <Link href="/sales/physical">
+                <KpiTile label="Meetings This Week" value={kpis?.walkthroughsThisWeek ?? 0} icon={Briefcase} color="text-indigo-500" testId="kpi-walkthroughs" />
+              </Link>
+            )}
+            {perms?.hasDataSheets && (
+              <Link href="/cleaner">
+                <KpiTile label="Flagged (7d)" value={kpis?.flaggedRows7d ?? 0} icon={XCircle} color="text-red-500" testId="kpi-flagged" />
+              </Link>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {perms?.hasCleaningOps && data.operationsPanel && (
+              <OperationsPanel data={data.operationsPanel} />
+            )}
+            {perms?.hasSales && data.appointmentPanel && (
+              <AppointmentPanel data={data.appointmentPanel} />
+            )}
+            {perms?.hasSales && data.salesPanel && (
+              <SalesPanel data={data.salesPanel} />
+            )}
+            {perms?.hasDataSheets && data.dataPanel && (
+              <DataPanel data={data.dataPanel} />
+            )}
+          </div>
+
+          {data.alerts.length > 0 && (
+            <Card data-testid="card-alerts">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-orange-500" />
+                  Action Items
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0">
+                <div className="space-y-2">
+                  {data.alerts.map((alert, i) => (
+                    <Link key={i} href={alert.link}>
+                      <div className="flex items-center gap-3 p-2 rounded-md hover:bg-muted/50 cursor-pointer transition-colors" data-testid={`alert-item-${i}`}>
+                        <div className={`w-2 h-2 rounded-full shrink-0 ${alert.severity === "high" ? "bg-red-500" : alert.severity === "warning" ? "bg-orange-500" : "bg-yellow-500"}`} />
+                        <span className="text-sm flex-1">{alert.message}</span>
+                        <ArrowRight className="w-3 h-3 text-muted-foreground" />
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function KpiTile({ label, value, icon: Icon, color, testId }: { label: string; value: number; icon: any; color: string; testId: string }) {
+  return (
+    <Card className="cursor-pointer hover:border-primary/30 transition-colors" data-testid={testId}>
+      <CardContent className="p-4">
+        <div className="flex items-center justify-between mb-1">
+          <Icon className={`w-4 h-4 ${color}`} />
+        </div>
+        <p className="text-2xl font-bold">{value}</p>
+        <p className="text-xs text-muted-foreground">{label}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function OperationsPanel({ data }: { data: NonNullable<DashboardData["operationsPanel"]> }) {
+  return (
+    <Card data-testid="panel-operations">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Building2 className="w-4 h-4 text-blue-500" />
+            Cleanings Due Today
+          </CardTitle>
+          <Link href="/accounts">
+            <Button variant="ghost" size="sm" className="text-xs" data-testid="link-view-all-accounts">
+              View All <ArrowRight className="w-3 h-3 ml-1" />
+            </Button>
+          </Link>
+        </div>
+      </CardHeader>
+      <CardContent className="pt-0">
+        {data.dueTodayCount === 0 ? (
+          <p className="text-sm text-muted-foreground py-2">No cleanings scheduled for today</p>
+        ) : (
+          <div className="space-y-2">
+            {data.dueToday.map(acc => (
+              <Link key={acc.id} href="/accounts">
+                <div className="flex items-center gap-3 p-2 rounded-md hover:bg-muted/50 cursor-pointer transition-colors" data-testid={`due-today-${acc.id}`}>
+                  <div className="w-8 h-8 rounded bg-blue-500/10 flex items-center justify-center shrink-0">
+                    <Building2 className="w-4 h-4 text-blue-500" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium truncate">{acc.name}</p>
+                    {(acc.city || acc.state) && (
+                      <p className="text-xs text-muted-foreground flex items-center gap-1">
+                        <MapPin className="w-3 h-3" />{acc.city}{acc.state ? `, ${acc.state}` : ""}
+                      </p>
+                    )}
+                  </div>
+                  {acc.buildingType && <Badge variant="outline" className="text-[10px] shrink-0">{acc.buildingType}</Badge>}
+                </div>
+              </Link>
+            ))}
+            {data.dueTodayCount > 10 && (
+              <p className="text-xs text-muted-foreground text-center pt-1">+ {data.dueTodayCount - 10} more</p>
+            )}
+          </div>
+        )}
+        {data.needsScheduleFixCount > 0 && (
+          <div className="mt-3 pt-3 border-t">
+            <p className="text-xs font-medium text-orange-500 flex items-center gap-1 mb-2">
+              <AlertTriangle className="w-3 h-3" />
+              {data.needsScheduleFixCount} account(s) need schedule setup
+            </p>
+            {data.needsScheduleFix.slice(0, 3).map(acc => (
+              <p key={acc.id} className="text-xs text-muted-foreground pl-4">• {acc.name}</p>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function AppointmentPanel({ data }: { data: NonNullable<DashboardData["appointmentPanel"]> }) {
+  return (
+    <Card data-testid="panel-appointments">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Phone className="w-4 h-4 text-purple-500" />
+            Yesterday's Snapshot
+          </CardTitle>
+          <Link href="/sales/appointments">
+            <Button variant="ghost" size="sm" className="text-xs" data-testid="link-view-appointments">
+              Weekly Summary <ArrowRight className="w-3 h-3 ml-1" />
+            </Button>
+          </Link>
+        </div>
+      </CardHeader>
+      <CardContent className="pt-0">
+        <div className="grid grid-cols-2 gap-3 mb-4">
+          <StatBox label="Bookings" value={data.totalBookings} color="text-green-500" />
+          <StatBox label="Deliverables" value={data.totalDeliverables} color="text-blue-500" />
+          <StatBox label="People Spoken To" value={data.totalPeopleSpoken} color="text-purple-500" />
+          <StatBox label="Dials" value={data.totalDials} color="text-orange-500" />
+        </div>
+        {data.topPerformers.length > 0 && (
+          <div className="border-t pt-3">
+            <p className="text-xs font-medium text-muted-foreground mb-2 flex items-center gap-1">
+              <Trophy className="w-3 h-3 text-yellow-500" /> Top Performers Yesterday
+            </p>
+            <div className="space-y-1">
+              {data.topPerformers.map((p, i) => (
+                <div key={i} className="flex items-center justify-between text-sm" data-testid={`top-performer-${i}`}>
+                  <span className="flex items-center gap-2">
+                    <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${i === 0 ? "bg-yellow-500/20 text-yellow-500" : "bg-muted text-muted-foreground"}`}>
+                      {i + 1}
+                    </span>
+                    {p.name}
+                  </span>
+                  <span className="text-muted-foreground text-xs">{p.bookings}B / {p.deliverables}D</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {data.topPerformers.length === 0 && data.totalBookings === 0 && (
+          <p className="text-sm text-muted-foreground">No appointment data for yesterday</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SalesPanel({ data }: { data: NonNullable<DashboardData["salesPanel"]> }) {
+  return (
+    <Card data-testid="panel-sales">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Briefcase className="w-4 h-4 text-indigo-500" />
+            Pipeline Focus
+          </CardTitle>
+          <Link href="/sales/physical">
+            <Button variant="ghost" size="sm" className="text-xs" data-testid="link-view-sales">
+              View All <ArrowRight className="w-3 h-3 ml-1" />
+            </Button>
+          </Link>
+        </div>
+      </CardHeader>
+      <CardContent className="pt-0">
+        <div className="grid grid-cols-2 gap-3 mb-4">
+          <StatBox label="Scheduled This Week" value={data.scheduledThisWeekCount} color="text-blue-500" />
+          <StatBox label="Proposals Not Sent" value={data.proposalNotSentCount} color="text-orange-500" />
+          <StatBox label="Sent / Awaiting" value={data.sentAwaitingCount} color="text-green-500" />
+          <StatBox label="Drafts" value={data.draftsCount} color="text-muted-foreground" />
+        </div>
+        {data.scheduledThisWeek.length > 0 && (
+          <div className="border-t pt-3">
+            <p className="text-xs font-medium text-muted-foreground mb-2 flex items-center gap-1">
+              <Calendar className="w-3 h-3" /> Upcoming This Week
+            </p>
+            <div className="space-y-1">
+              {data.scheduledThisWeek.map(w => (
+                <Link key={w.id} href="/sales/physical">
+                  <div className="flex items-center justify-between text-sm p-1.5 rounded hover:bg-muted/50 cursor-pointer" data-testid={`scheduled-walkthrough-${w.id}`}>
+                    <span className="truncate">{w.facilityName}</span>
+                    <span className="text-xs text-muted-foreground shrink-0 ml-2">{w.meetingDate}</span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+        {data.proposalNotSent.length > 0 && (
+          <div className="border-t pt-3 mt-2">
+            <p className="text-xs font-medium text-orange-500 mb-2 flex items-center gap-1">
+              <Clock className="w-3 h-3" /> Needs Sending
+            </p>
+            <div className="space-y-1">
+              {data.proposalNotSent.slice(0, 3).map(w => (
+                <Link key={w.id} href="/sales/physical">
+                  <div className="flex items-center text-sm p-1.5 rounded hover:bg-muted/50 cursor-pointer" data-testid={`proposal-not-sent-${w.id}`}>
+                    <span className="truncate">{w.facilityName}</span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="mt-3">
+          <Link href="/sales/physical">
+            <Button size="sm" className="w-full" data-testid="button-new-walkthrough-dash">
+              <Plus className="w-3 h-3 mr-1" /> Log New Proposal
+            </Button>
+          </Link>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function DataPanel({ data }: { data: NonNullable<DashboardData["dataPanel"]> }) {
+  return (
+    <Card data-testid="panel-data">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-base flex items-center gap-2">
+            <FileSpreadsheet className="w-4 h-4 text-green-500" />
+            Lead Quality & Throughput
+          </CardTitle>
+          <Link href="/cleaner">
+            <Button variant="ghost" size="sm" className="text-xs" data-testid="link-view-cleaner">
+              Run Job <ArrowRight className="w-3 h-3 ml-1" />
+            </Button>
+          </Link>
+        </div>
+      </CardHeader>
+      <CardContent className="pt-0">
+        {data.recentJobs.length === 0 ? (
+          <p className="text-sm text-muted-foreground py-2">No completed cleaning jobs yet</p>
+        ) : (
+          <>
+            <div className="space-y-2 mb-4">
+              {data.recentJobs.map(j => (
+                <div key={j.id} className="flex items-center justify-between text-sm p-2 rounded bg-muted/30" data-testid={`cleaner-job-${j.id}`}>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium truncate text-xs">{j.filename}</p>
+                    <p className="text-[10px] text-muted-foreground">{j.targetState} / {j.targetBusinessType}</p>
+                  </div>
+                  <div className="flex gap-2 shrink-0 text-xs">
+                    <span className="text-green-500">{j.cleanRows ?? 0} clean</span>
+                    <span className="text-red-500">{j.flaggedRows ?? 0} flagged</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="border-t pt-3">
+              <p className="text-xs font-medium text-muted-foreground mb-2">Flagged Breakdown (7 days)</p>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div>
+                  <p className="text-lg font-bold text-orange-500">{data.flaggedBreakdown.totalDuplicates}</p>
+                  <p className="text-[10px] text-muted-foreground">Duplicates</p>
+                </div>
+                <div>
+                  <p className="text-lg font-bold text-red-500">{data.flaggedBreakdown.totalWrongState}</p>
+                  <p className="text-[10px] text-muted-foreground">Wrong State</p>
+                </div>
+                <div>
+                  <p className="text-lg font-bold text-yellow-500">{data.flaggedBreakdown.totalWrongBusiness}</p>
+                  <p className="text-[10px] text-muted-foreground">Wrong Type</p>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function StatBox({ label, value, color }: { label: string; value: number; color: string }) {
+  return (
+    <div className="p-2 rounded-md bg-muted/30 text-center">
+      <p className={`text-xl font-bold ${color}`}>{value}</p>
+      <p className="text-[10px] text-muted-foreground">{label}</p>
     </div>
   );
 }

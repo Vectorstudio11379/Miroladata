@@ -237,6 +237,183 @@ export async function registerRoutes(
     res.json(stats);
   });
 
+  app.get("/api/dashboard", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Unauthorized" });
+      const isAdmin = user.role === "admin";
+
+      const allSections = await storage.getSections();
+      const checkAccess = async (sectionType: string) => {
+        if (isAdmin) return true;
+        const section = allSections.find(s => s.sectionType === sectionType);
+        if (!section) return false;
+        return await checkSectionAccess(user.id, section.id);
+      };
+      const hasCleaningOps = await checkAccess("CLEANING_OPS");
+      const hasSales = await checkAccess("SALES");
+      const hasDataSheets = await checkAccess("DATA_SHEETS");
+
+      const now = new Date();
+      const todayStr = now.toISOString().slice(0, 10);
+      const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const todayDay = dayNames[now.getDay()];
+      const dayOfMonth = now.getDate();
+      const weekOfMonth = Math.ceil(dayOfMonth / 7);
+      const startOfYear = new Date(now.getFullYear(), 0, 1);
+      const weekOfYear = Math.ceil(((now.getTime() - startOfYear.getTime()) / 86400000 + startOfYear.getDay() + 1) / 7);
+      const isOddWeek = weekOfYear % 2 === 1;
+
+      const isDueToday = (schedule: Array<{day: string; cadence: string}> | null): boolean => {
+        if (!schedule || schedule.length === 0) return false;
+        return schedule.some(entry => {
+          if (entry.day !== todayDay) return false;
+          switch (entry.cadence) {
+            case "every": return true;
+            case "every_other": return isOddWeek;
+            case "1st_and_3rd": return weekOfMonth === 1 || weekOfMonth === 3;
+            case "2nd_and_4th": return weekOfMonth === 2 || weekOfMonth === 4;
+            case "once_a_month": return weekOfMonth === 1;
+            default: return false;
+          }
+        });
+      }
+
+      let operationsPanel: any = null;
+      let complaintsRecent: any[] = [];
+      if (hasCleaningOps) {
+        const allAccounts = await storage.getCleaningAccounts();
+        const activeAccounts = allAccounts.filter(a => a.status === "active");
+        const dueToday: any[] = [];
+        const needsScheduleFix: any[] = [];
+        for (const acc of activeAccounts) {
+          const sched = acc.cleaningSchedule as Array<{day: string; cadence: string}> | null;
+          if (!sched || sched.length === 0) {
+            needsScheduleFix.push({ id: acc.id, name: acc.name, city: acc.city, state: acc.state });
+          } else if (isDueToday(sched)) {
+            dueToday.push({ id: acc.id, name: acc.name, city: acc.city, state: acc.state, buildingType: acc.buildingType });
+          }
+        }
+        const allComplaints = await storage.getComplaints();
+        const sevenDaysAgo = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+        complaintsRecent = allComplaints.filter(c => c.dateOfComplaint >= sevenDaysAgo);
+        const unresolvedComplaints = allComplaints.filter(c => c.status === "open").slice(0, 10);
+        operationsPanel = {
+          dueToday: dueToday.slice(0, 10),
+          dueTodayCount: dueToday.length,
+          needsScheduleFix: needsScheduleFix.slice(0, 10),
+          needsScheduleFixCount: needsScheduleFix.length,
+          totalActiveAccounts: activeAccounts.length,
+          recentComplaintsCount: complaintsRecent.length,
+          unresolvedComplaints: unresolvedComplaints.map(c => ({ id: c.id, accountName: c.accountName, complaintType: c.complaintType, dateOfComplaint: c.dateOfComplaint, severity: c.severity })),
+        };
+      }
+
+      let appointmentPanel: any = null;
+      if (hasSales) {
+        const yesterday = new Date(now.getTime() - 86400000);
+        const yesterdayStr = yesterday.toISOString().slice(0, 10);
+        const stats = await storage.getSalesAppointmentDailyStats(yesterdayStr, yesterdayStr);
+        const members = await storage.getSalesAppointmentMembers();
+        const memberMap = new Map(members.map(m => [m.id, m.name]));
+        let totalBookings = 0, totalDeliverables = 0, totalPeopleSpoken = 0, totalDials = 0;
+        const memberStats: Array<{name: string; bookings: number; deliverables: number}> = [];
+        for (const s of stats) {
+          const deliverables = s.bookings + s.emails + s.dmNames + s.callbacks;
+          totalBookings += s.bookings;
+          totalDeliverables += deliverables;
+          totalPeopleSpoken += s.peopleSpokenTo;
+          totalDials += s.dials;
+          memberStats.push({ name: memberMap.get(s.memberId) || "Unknown", bookings: s.bookings, deliverables });
+        }
+        memberStats.sort((a, b) => b.bookings - a.bookings || b.deliverables - a.deliverables);
+        appointmentPanel = {
+          yesterdayDate: yesterdayStr,
+          totalBookings,
+          totalDeliverables,
+          totalPeopleSpoken,
+          totalDials,
+          topPerformers: memberStats.slice(0, 3),
+        };
+      }
+
+      let salesPanel: any = null;
+      if (hasSales) {
+        const allWalkthroughs = await storage.getWalkthroughs();
+        const weekFromNow = new Date(now.getTime() + 7 * 86400000).toISOString().slice(0, 10);
+        const scheduledThisWeek = allWalkthroughs.filter(w => w.meetingDate && w.meetingDate >= todayStr && w.meetingDate <= weekFromNow);
+        const proposalNotSent = allWalkthroughs.filter(w => w.status === "proposal_generated");
+        const sentAwaiting = allWalkthroughs.filter(w => w.status === "sent");
+        const drafts = allWalkthroughs.filter(w => w.status === "draft");
+        salesPanel = {
+          scheduledThisWeek: scheduledThisWeek.slice(0, 5).map(w => ({ id: w.id, facilityName: w.facilityName, meetingDate: w.meetingDate, status: w.status })),
+          scheduledThisWeekCount: scheduledThisWeek.length,
+          proposalNotSent: proposalNotSent.slice(0, 5).map(w => ({ id: w.id, facilityName: w.facilityName, status: w.status })),
+          proposalNotSentCount: proposalNotSent.length,
+          sentAwaitingCount: sentAwaiting.length,
+          draftsCount: drafts.length,
+          totalWalkthroughs: allWalkthroughs.length,
+        };
+      }
+
+      let dataPanel: any = null;
+      if (hasDataSheets) {
+        const jobs = await storage.getCleaningJobs();
+        const recentJobs = jobs.filter(j => j.status === "completed").slice(0, 5);
+        const sevenDaysAgoDate = new Date(now.getTime() - 7 * 86400000);
+        const recentFlagged = jobs.filter(j => j.status === "completed" && j.completedAt && new Date(j.completedAt) >= sevenDaysAgoDate);
+        let totalFlagged = 0, totalDuplicates = 0, totalWrongState = 0, totalWrongBusiness = 0;
+        for (const j of recentFlagged) {
+          totalFlagged += j.flaggedRows || 0;
+          totalDuplicates += j.duplicatesCount || 0;
+          totalWrongState += j.wrongStateCount || 0;
+          totalWrongBusiness += j.wrongBusinessCount || 0;
+        }
+        dataPanel = {
+          recentJobs: recentJobs.map(j => ({
+            id: j.id, filename: j.originalFilename, targetState: j.targetState,
+            targetBusinessType: j.targetBusinessType, cleanRows: j.cleanRows, flaggedRows: j.flaggedRows,
+          })),
+          flaggedBreakdown: { totalFlagged, totalDuplicates, totalWrongState, totalWrongBusiness },
+        };
+      }
+
+      const alerts: Array<{type: string; message: string; link: string; severity: string}> = [];
+      if (operationsPanel) {
+        if (operationsPanel.needsScheduleFixCount > 0) {
+          alerts.push({ type: "schedule", message: `${operationsPanel.needsScheduleFixCount} account(s) need schedule configuration`, link: "/accounts", severity: "warning" });
+        }
+        for (const c of (operationsPanel.unresolvedComplaints || []).slice(0, 3)) {
+          alerts.push({ type: "complaint", message: `Open complaint: ${c.accountName} - ${c.complaintType}`, link: "/complaints", severity: c.severity === "high" ? "high" : "medium" });
+        }
+      }
+      if (salesPanel) {
+        if (salesPanel.proposalNotSentCount > 0) {
+          alerts.push({ type: "proposal", message: `${salesPanel.proposalNotSentCount} proposal(s) generated but not sent`, link: "/sales/physical", severity: "warning" });
+        }
+      }
+
+      res.json({
+        permissions: { hasCleaningOps, hasSales, hasDataSheets },
+        kpis: {
+          accountsDueToday: operationsPanel?.dueTodayCount ?? 0,
+          recentComplaints: operationsPanel?.recentComplaintsCount ?? 0,
+          bookingsYesterday: appointmentPanel?.totalBookings ?? 0,
+          walkthroughsThisWeek: salesPanel?.scheduledThisWeekCount ?? 0,
+          flaggedRows7d: dataPanel?.flaggedBreakdown?.totalFlagged ?? 0,
+          activeAccounts: operationsPanel?.totalActiveAccounts ?? 0,
+        },
+        operationsPanel,
+        appointmentPanel,
+        salesPanel,
+        dataPanel,
+        alerts,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/sections", requireAuth, async (req: Request, res: Response) => {
     const user = await storage.getUser(req.session.userId!);
     const allSections = await storage.getSections();

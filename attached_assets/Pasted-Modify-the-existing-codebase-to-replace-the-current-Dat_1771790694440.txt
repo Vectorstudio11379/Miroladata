@@ -1,0 +1,210 @@
+Modify the existing codebase to replace the current Data-Sheets-first UI with a clean, general Home Dashboard that shows the most important information across Operations, Sales, Appointment Setting, and Data.
+
+Also: If you run any tests or create any demo data to verify functionality, the app must be left completely fresh/clean afterward.
+
+1) Make Dashboard the Default Landing Page
+
+After login, route users to /dashboard (or equivalent) instead of the Data Sheets screen.
+
+Keep all existing sections/modules accessible via the sidebar.
+
+2) Dashboard Must Use Existing “Accounts” Data to Determine What’s Cleaned Today
+
+The dashboard must pull “Accounts to be cleaned today” directly from the Account data already stored in the app.
+
+Do not create a separate scheduling system unless required.
+Use the account’s existing fields (frequency, service days, schedule notes, etc.) to calculate whether the account is due today.
+
+Scheduling Logic Requirement
+
+Implement a deterministic “Due Today” function based on account fields. Support at minimum:
+
+Frequency types: Daily / Weekly / Bi-Weekly / Monthly (and optionally custom)
+
+Day-of-week scheduling: e.g., Mon/Wed/Fri or Tue/Thu
+
+If the account has “service_days” or “day_of_week” fields, use them.
+
+If the account has a “next_service_date” field, use that as the source of truth.
+
+If the account only has text notes, implement a basic parser for common patterns (e.g., “Mon-Fri”, “Bi-weekly”, “Every other Tuesday”). If parsing fails, show it in an “Needs Schedule Fix” alert list.
+
+Output:
+
+A list of accounts due today, with status.
+
+3) Dashboard Layout (Clean + Actionable)
+
+Build a clean dashboard layout:
+
+A) Top KPI Strip (4–6 tiles)
+
+Show high-level KPIs for the selected time range:
+
+Accounts due today
+
+Accounts completed today (if completion tracking exists; otherwise omit)
+
+New complaints (last 7 days)
+
+Bookings yesterday (appointment setting)
+
+Walkthroughs this week (sales)
+
+Sheet Cleaner flagged rows (last 7 days)
+
+Each KPI tile must be clickable and route to the relevant module list filtered to that metric.
+
+B) Four Main Panels (2-column grid on desktop)
+Panel 1: Operations — “Cleanings Due Today”
+
+List accounts due today (limit 10 + “View all”)
+
+Show: account name, city/state, frequency, assigned cleaner (if stored), and a status chip
+
+If system cannot compute schedule from account data, show those accounts in a small sub-list: “Needs Schedule Fix”
+
+Panel 2: Appointment Setting — “Yesterday Snapshot”
+
+Show yesterday totals (team):
+
+bookings
+
+deliverables
+
+people spoken to
+
+dials
+
+Show top 3 performers yesterday (by bookings; tie-breaker by deliverables)
+
+Link: “Open Appointment Setting → Weekly Summary”
+
+Panel 3: Sales — “Pipeline Focus”
+
+Show counts + short lists:
+
+Walkthroughs scheduled next 7 days
+
+Proposals generated but not marked “Sent”
+
+Deals in “Sent” status awaiting response
+
+Each item clickable to open the exact walkthrough record or filtered list.
+
+Button: “Log New Walkthrough”
+
+Panel 4: Data — “Lead Quality & Throughput”
+
+Show latest Sheet Cleaner jobs (last 5):
+
+file name, target state/type, clean vs flagged counts
+
+Show flagged breakdown (last 7 days):
+
+duplicates count
+
+wrong state count
+
+wrong business type count
+
+Link: “Run New Cleaning Job”
+
+C) Alerts & Action Items (Bottom section)
+
+A unified list of actionable alerts across the app:
+
+Accounts “Needs Schedule Fix” (can’t compute due dates)
+
+Complaints opened in last 7 days not resolved
+
+Proposals generated > 24 hours ago but not sent
+
+Walkthroughs in “Sent” > X days with no update (configurable)
+
+Sheet Cleaner jobs with unusually high flagged rate (e.g., >40%)
+
+Each alert must be clickable and take user to the exact record or filtered list.
+
+4) Permission-Aware Dashboard
+
+Only show panels/tiles the logged-in user has permission to access.
+
+If user lacks Sales permissions, hide Sales KPIs and Sales panel entirely.
+
+Backend must enforce this (not only UI).
+
+5) Date Range Control (Simple)
+
+At the top of dashboard include a selector:
+
+Today
+
+Yesterday
+
+This Week
+
+This Month
+Use this to filter relevant dashboard stats (yesterday snapshot always uses yesterday).
+
+6) Technical Requirements
+
+Implement efficient server-side queries.
+
+Use pagination/limits for dashboard lists.
+
+Avoid loading huge datasets on dashboard.
+
+7) Test Data & Cleanup Requirement (MANDATORY)
+
+If any tests are run or any demo/test data is created to verify the dashboard or any related modules:
+
+All test/demo records must be marked with is_test_data = true (add this field where necessary).
+
+After tests confirm functionality, automatically delete all records where is_test_data = true so the system is fresh when I open it.
+
+Do NOT leave any dummy:
+
+accounts
+
+complaints
+
+appointment setter stats
+
+sales walkthroughs
+
+proposals
+
+sheet cleaner jobs
+
+sheets/collections
+
+users/team members
+
+Do not seed demo data in production.
+
+If dev seeding is necessary, implement a dev-only seed script that never runs in production (guard with environment checks).
+
+No hardcoded test accounts. System should start empty except Admin account if required.
+
+8) Acceptance Test
+
+After login, user lands on dashboard.
+
+Dashboard shows:
+
+Accounts due today computed from account fields
+
+Appointment setting results from yesterday
+
+Sales pipeline snapshot
+
+Sheet cleaner recent jobs + flagged breakdown
+
+Alerts section with clickable items
+
+If user lacks permissions for a module, that module is not shown.
+
+After any internal tests, database is clean/fresh (no test records remain).
+
+Implement this inside the existing app codebase (routing, UI, backend queries) without breaking current pages.
