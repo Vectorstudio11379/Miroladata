@@ -523,6 +523,7 @@ export const nigerianTeamMembers = pgTable("nigerian_team_members", {
   startDate: text("start_date"),
   status: text("nigerian_member_status").notNull().default("active"),
   notes: text("notes"),
+  firedAt: timestamp("fired_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

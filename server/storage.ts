@@ -193,10 +193,13 @@ export interface IStorage {
   deleteBreakIn(id: number): Promise<void>;
 
   getNigerianTeamMembers(): Promise<NigerianTeamMember[]>;
+  getFiredNigerianTeamMembers(): Promise<NigerianTeamMember[]>;
   getNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined>;
   createNigerianTeamMember(data: InsertNigerianTeamMember): Promise<NigerianTeamMember>;
   updateNigerianTeamMember(id: number, data: Partial<InsertNigerianTeamMember>): Promise<NigerianTeamMember | undefined>;
   deleteNigerianTeamMember(id: number): Promise<void>;
+  fireNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined>;
+  reinstateNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1020,7 +1023,11 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getNigerianTeamMembers(): Promise<NigerianTeamMember[]> {
-    return db.select().from(nigerianTeamMembers).orderBy(nigerianTeamMembers.name);
+    return db.select().from(nigerianTeamMembers).where(sql`${nigerianTeamMembers.firedAt} IS NULL`).orderBy(nigerianTeamMembers.name);
+  }
+
+  async getFiredNigerianTeamMembers(): Promise<NigerianTeamMember[]> {
+    return db.select().from(nigerianTeamMembers).where(sql`${nigerianTeamMembers.firedAt} IS NOT NULL`).orderBy(desc(nigerianTeamMembers.firedAt));
   }
 
   async getNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined> {
@@ -1040,6 +1047,16 @@ export class DatabaseStorage implements IStorage {
 
   async deleteNigerianTeamMember(id: number): Promise<void> {
     await db.delete(nigerianTeamMembers).where(eq(nigerianTeamMembers.id, id));
+  }
+
+  async fireNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined> {
+    const [fired] = await db.update(nigerianTeamMembers).set({ firedAt: new Date() }).where(eq(nigerianTeamMembers.id, id)).returning();
+    return fired;
+  }
+
+  async reinstateNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined> {
+    const [reinstated] = await db.update(nigerianTeamMembers).set({ firedAt: null }).where(eq(nigerianTeamMembers.id, id)).returning();
+    return reinstated;
   }
 }
 

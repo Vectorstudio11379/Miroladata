@@ -1022,6 +1022,35 @@ export async function registerRoutes(
     res.json(fired.map(u => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt, firedAt: u.firedAt })));
   });
 
+  app.get("/api/nigerian-team/fired", requireAdmin, async (_req: Request, res: Response) => {
+    const fired = await storage.getFiredNigerianTeamMembers();
+    res.json(fired);
+  });
+
+  app.post("/api/nigerian-team/:id/fire", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const id = Number(req.params.id);
+      const member = await storage.getNigerianTeamMember(id);
+      if (!member) return res.status(404).json({ message: "Member not found" });
+      if (member.firedAt) return res.status(400).json({ message: "Member is already fired" });
+      const fired = await storage.fireNigerianTeamMember(id);
+      res.json(fired);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/nigerian-team/:id/reinstate", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const id = Number(req.params.id);
+      const reinstated = await storage.reinstateNigerianTeamMember(id);
+      if (!reinstated) return res.status(404).json({ message: "Member not found" });
+      res.json(reinstated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // =================== NIGERIAN TEAM ROUTES ===================
 
   let cachedRate: { rate: number; fetchedAt: number } | null = null;
