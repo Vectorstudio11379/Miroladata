@@ -852,10 +852,6 @@ export default function AdminUsers() {
                 <Input type="email" value={nigerianForm.email} onChange={e => setNigerianForm(p => ({ ...p, email: e.target.value }))} data-testid="input-nigerian-email" />
               </div>
               <div className="space-y-1">
-                <Label>City</Label>
-                <Input value={nigerianForm.city} onChange={e => setNigerianForm(p => ({ ...p, city: e.target.value }))} data-testid="input-nigerian-city" />
-              </div>
-              <div className="space-y-1">
                 <Label>State</Label>
                 <Input value={nigerianForm.state} onChange={e => setNigerianForm(p => ({ ...p, state: e.target.value }))} data-testid="input-nigerian-state" />
               </div>
