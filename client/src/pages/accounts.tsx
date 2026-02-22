@@ -349,21 +349,22 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
             const revenue = parseMoney(account.grossRevenue);
             const labor = parseMoney(account.laborCost);
             const profit = revenue - labor;
+            const inactive = account.status !== "active";
             return (
               <Card
                 key={account.id}
-                className="cursor-pointer hover:border-primary/50 transition-colors"
+                className={`cursor-pointer transition-colors ${inactive ? "opacity-50 border-muted" : "hover:border-primary/50"}`}
                 onClick={() => onSelect(account.id)}
                 data-testid={`card-account-${account.id}`}
               >
                 <CardContent className="p-4">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                        <Building2 className="w-5 h-5 text-primary" />
+                      <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${inactive ? "bg-muted" : "bg-primary/10"}`}>
+                        <Building2 className={`w-5 h-5 ${inactive ? "text-muted-foreground" : "text-primary"}`} />
                       </div>
                       <div className="min-w-0">
-                        <h3 className="font-semibold truncate" data-testid={`text-account-name-${account.id}`}>{account.name}</h3>
+                        <h3 className={`font-semibold truncate ${inactive ? "text-muted-foreground" : ""}`} data-testid={`text-account-name-${account.id}`}>{account.name}</h3>
                         <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
                           {account.buildingType && (
                             <Badge variant="outline" className="text-[10px] px-1.5 py-0">{account.buildingType}</Badge>
@@ -392,15 +393,15 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
                     <div className="flex items-center gap-4 shrink-0">
                       <div className="text-right">
                         <p className="text-sm text-muted-foreground">Revenue</p>
-                        <p className="font-semibold text-green-500">{formatMoney(revenue)}</p>
+                        <p className={`font-semibold ${inactive ? "text-muted-foreground" : "text-green-500"}`}>{formatMoney(revenue)}</p>
                       </div>
                       <div className="text-right">
                         <p className="text-sm text-muted-foreground">Labor</p>
-                        <p className="font-semibold text-orange-500">{formatMoney(labor)}</p>
+                        <p className={`font-semibold ${inactive ? "text-muted-foreground" : "text-orange-500"}`}>{formatMoney(labor)}</p>
                       </div>
                       <div className="text-right">
                         <p className="text-sm text-muted-foreground">Profit</p>
-                        <p className={`font-semibold ${profit >= 0 ? "text-primary" : "text-red-500"}`}>{formatMoney(profit)}</p>
+                        <p className={`font-semibold ${inactive ? "text-muted-foreground" : profit >= 0 ? "text-primary" : "text-red-500"}`}>{formatMoney(profit)}</p>
                       </div>
                       <Badge variant={account.status === "active" ? "default" : "secondary"}>
                         {account.status === "active" ? "Active" : account.status}
