@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { APIProvider, Map, AdvancedMarker, InfoWindow } from "@vis.gl/react-google-maps";
+import { APIProvider, Map, AdvancedMarker, InfoWindow, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -59,64 +59,59 @@ function GeocodedMap({ markers, apiKey }: { markers: MapMarker[]; apiKey: string
   const geocodeCache = useRef<Record<string, { lat: number; lng: number } | null>>({});
   const [geocoding, setGeocoding] = useState(true);
 
-  const geocodeAddresses = useCallback(async () => {
-    if (!markers.length) { setGeocoding(false); return; }
-    const google = (window as any).google;
-    if (!google?.maps) { setGeocoding(false); return; }
-    const geocoder = new google.maps.Geocoder();
-
-    const results: MapMarker[] = [];
-    const batchSize = 5;
-
-    for (let i = 0; i < markers.length; i += batchSize) {
-      const batch = markers.slice(i, i + batchSize);
-      const promises = batch.map(async (marker) => {
-        if (!marker.address) return null;
-        if (geocodeCache.current[marker.address]) {
-          const cached = geocodeCache.current[marker.address];
-          if (cached) return { ...marker, lat: cached.lat, lng: cached.lng };
-          return null;
-        }
-        try {
-          const res = await new Promise<any>((resolve, reject) => {
-            geocoder.geocode({ address: marker.address }, (r: any, s: any) => {
-              if (s === "OK" && r?.[0]) resolve(r[0]);
-              else reject(s);
-            });
-          });
-          const loc = res.geometry.location;
-          const coords = { lat: loc.lat(), lng: loc.lng() };
-          geocodeCache.current[marker.address] = coords;
-          return { ...marker, ...coords };
-        } catch {
-          geocodeCache.current[marker.address] = null;
-          return null;
-        }
-      });
-      const batchResults = await Promise.all(promises);
-      results.push(...batchResults.filter(Boolean) as MapMarker[]);
-      setGeocodedMarkers([...results]);
-      if (i + batchSize < markers.length) {
-        await new Promise(r => setTimeout(r, 200));
-      }
-    }
-    setGeocoding(false);
-  }, [markers]);
+  const geocodingLib = useMapsLibrary("geocoding");
 
   useEffect(() => {
-    const google = (window as any).google;
-    if (google?.maps) {
-      geocodeAddresses();
-    } else {
-      const checkInterval = setInterval(() => {
-        if ((window as any).google?.maps) {
-          clearInterval(checkInterval);
-          geocodeAddresses();
-        }
-      }, 500);
-      return () => clearInterval(checkInterval);
+    if (!geocodingLib || !markers.length) {
+      if (!markers.length) setGeocoding(false);
+      return;
     }
-  }, [geocodeAddresses]);
+
+    const geocoder = new geocodingLib.Geocoder();
+    let cancelled = false;
+
+    async function run() {
+      const results: MapMarker[] = [];
+      const batchSize = 5;
+
+      for (let i = 0; i < markers.length; i += batchSize) {
+        if (cancelled) return;
+        const batch = markers.slice(i, i + batchSize);
+        const promises = batch.map(async (marker) => {
+          if (!marker.address) return null;
+          if (geocodeCache.current[marker.address]) {
+            const cached = geocodeCache.current[marker.address];
+            if (cached) return { ...marker, lat: cached.lat, lng: cached.lng };
+            return null;
+          }
+          try {
+            const res = await geocoder.geocode({ address: marker.address });
+            if (res.results?.[0]) {
+              const loc = res.results[0].geometry.location;
+              const coords = { lat: loc.lat(), lng: loc.lng() };
+              geocodeCache.current[marker.address] = coords;
+              return { ...marker, ...coords };
+            }
+            geocodeCache.current[marker.address] = null;
+            return null;
+          } catch {
+            geocodeCache.current[marker.address] = null;
+            return null;
+          }
+        });
+        const batchResults = await Promise.all(promises);
+        results.push(...batchResults.filter(Boolean) as MapMarker[]);
+        if (!cancelled) setGeocodedMarkers([...results]);
+        if (i + batchSize < markers.length) {
+          await new Promise(r => setTimeout(r, 200));
+        }
+      }
+      if (!cancelled) setGeocoding(false);
+    }
+
+    run();
+    return () => { cancelled = true; };
+  }, [geocodingLib, markers]);
 
   const filteredMarkers = geocodedMarkers.filter(m => filters[m.type]);
 

@@ -29,7 +29,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -408,6 +408,16 @@ export function AppSidebar() {
                   <Link href="/mirowatch" data-testid="link-mirowatch">
                     <Eye className="w-4 h-4" />
                     <span>Mirowatch</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+              {user?.role === "admin" && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/miro-map"}>
+                  <Link href="/miro-map" data-testid="link-miro-map">
+                    <Map className="w-4 h-4" />
+                    <span>Miro Map</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
