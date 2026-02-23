@@ -38,8 +38,8 @@ type CallStats = {
   clientCalls: number;
   partnerCalls: number;
   natureBreakdown: Record<string, number>;
-  perAccount: Array<{ name: string; count: number }>;
-  perPartner: Array<{ name: string; count: number }>;
+  perAccount: Record<string, number>;
+  perPartner: Record<string, number>;
 };
 
 const CALL_NATURES = [
@@ -222,19 +222,19 @@ export default function OpsCallLogPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-1.5">
-                {(stats.perAccount || []).slice(0, 3).map((a, i) => (
+                {Object.entries(stats.perAccount || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, count], i) => (
                   <div key={i} className="flex items-center justify-between text-xs">
-                    <span className="truncate text-muted-foreground">{a.name}</span>
-                    <Badge variant="outline" className="text-[10px] shrink-0">{a.count}</Badge>
+                    <span className="truncate text-muted-foreground">{name}</span>
+                    <Badge variant="outline" className="text-[10px] shrink-0">{count}</Badge>
                   </div>
                 ))}
-                {(stats.perPartner || []).slice(0, 3).map((p, i) => (
+                {Object.entries(stats.perPartner || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, count], i) => (
                   <div key={`p-${i}`} className="flex items-center justify-between text-xs">
-                    <span className="truncate text-muted-foreground">{p.name}</span>
-                    <Badge variant="outline" className="text-[10px] shrink-0">{p.count}</Badge>
+                    <span className="truncate text-muted-foreground">{name}</span>
+                    <Badge variant="outline" className="text-[10px] shrink-0">{count}</Badge>
                   </div>
                 ))}
-                {(stats.perAccount || []).length === 0 && (stats.perPartner || []).length === 0 && (
+                {Object.keys(stats.perAccount || {}).length === 0 && Object.keys(stats.perPartner || {}).length === 0 && (
                   <span className="text-xs text-muted-foreground">No data</span>
                 )}
               </CardContent>
