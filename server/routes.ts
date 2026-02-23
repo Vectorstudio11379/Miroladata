@@ -1065,7 +1065,9 @@ export async function registerRoutes(
   app.get("/api/admin/users", requireVirtualAccess("ADMIN", "manage_team", "VIEW"), async (_req: Request, res: Response) => {
     const userList = await storage.getAllUsers();
     const nigerianMembers = await storage.getNigerianTeamMembers();
-    const nigerianUserIds = new Set(nigerianMembers.map(m => m.userId).filter(Boolean));
+    const firedNigerianMembers = await storage.getFiredNigerianTeamMembers();
+    const allNigerianMembers = [...nigerianMembers, ...firedNigerianMembers];
+    const nigerianUserIds = new Set(allNigerianMembers.map(m => m.userId).filter(Boolean));
     const filtered = userList.filter(u => !nigerianUserIds.has(u.id));
     res.json(filtered.map((u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt })));
   });

@@ -276,8 +276,35 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteUser(id: number): Promise<void> {
+    await db.delete(activityLogs).where(eq(activityLogs.userId, id));
+
     await db.delete(nigerianTeamMembers).where(eq(nigerianTeamMembers.userId, id));
     await db.delete(permissions).where(eq(permissions.userId, id));
+
+    await db.update(accountRequests).set({ reviewedBy: null }).where(eq(accountRequests.reviewedBy, id));
+
+    await db.update(sections).set({ createdById: null }).where(eq(sections.createdById, id));
+    await db.update(collections).set({ createdById: null }).where(eq(collections.createdById, id));
+    await db.update(cleaningJobs).set({ createdById: null }).where(eq(cleaningJobs.createdById, id));
+    await db.update(cleaningAccounts).set({ createdById: null }).where(eq(cleaningAccounts.createdById, id));
+    await db.update(partners).set({ createdById: null }).where(eq(partners.createdById, id));
+    await db.update(complaints).set({ createdById: null }).where(eq(complaints.createdById, id));
+    await db.update(breakIns).set({ createdById: null }).where(eq(breakIns.createdById, id));
+
+    const walkthroughs = await db.select({ id: physicalSalesWalkthroughs.id }).from(physicalSalesWalkthroughs).where(eq(physicalSalesWalkthroughs.salespersonUserId, id));
+    for (const wt of walkthroughs) {
+      await db.delete(walkthroughHistory).where(eq(walkthroughHistory.walkthroughId, wt.id));
+      await db.delete(physicalSalesSowAreas).where(eq(physicalSalesSowAreas.walkthroughId, wt.id));
+    }
+    await db.delete(physicalSalesWalkthroughs).where(eq(physicalSalesWalkthroughs.salespersonUserId, id));
+    await db.delete(salespersonProfiles).where(eq(salespersonProfiles.userId, id));
+
+    const bookings = await db.select({ id: salesBookings.id }).from(salesBookings).where(eq(salesBookings.createdById, id));
+    for (const b of bookings) {
+      await db.delete(salesBookingRecordings).where(eq(salesBookingRecordings.bookingId, b.id));
+    }
+    await db.delete(salesBookings).where(eq(salesBookings.createdById, id));
+
     await db.delete(users).where(eq(users.id, id));
   }
 
