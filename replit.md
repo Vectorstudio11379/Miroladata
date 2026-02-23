@@ -38,6 +38,8 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Nigerian Team Hierarchy:** 3-tier hierarchy (Executive, Commander, Agent) with differentiated access to team management and salary information.
 -   **Mirowatch (Activity Monitoring):** Comprehensive activity logging for all team member actions, categorizing actions, and providing a filterable, paginated real-time feed with statistics.
 -   **Partner Questionnaire System:** Onboarding questionnaire for US team partners, including document uploads (stored as base64 in database for persistence across deploys) and a status flow (draft, submitted, approved/declined), blocking app access until approval for "Partner" role. Partners get a dedicated "partner" user role with an amber badge in the US Team Members admin view.
+-   **Miro Map:** Admin-only live Google Map showing color-coded markers for buildings (gold), cleaners/partners (red), sales proposals (blue), and meetings (light blue). Uses `@vis.gl/react-google-maps` with client-side geocoding. Accessible from dashboard card, no sidebar entry.
+-   **Address Autocomplete:** Google Places-powered address autocomplete integrated into all address forms (accounts, physical sales, sales calendar, partner questionnaire, Nigerian team members). Reusable `AddressAutocomplete` component auto-fills city/state/zip fields.
 
 ## External Dependencies
 -   **Vite:** Frontend build tool.
@@ -50,3 +52,5 @@ I want iterative development and detailed explanations of your thought process. 
 -   **PostgreSQL:** Relational database.
 -   **Drizzle ORM:** TypeScript ORM for PostgreSQL.
 -   **PapaParse:** CSV parsing library.
+-   **@vis.gl/react-google-maps:** React components for Google Maps integration.
+-   **Google Maps API:** Used for map display, geocoding, and Places address autocomplete.

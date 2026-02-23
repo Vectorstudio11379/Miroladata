@@ -2874,6 +2874,74 @@ ${signature}`;
     }
   });
 
+  app.get("/api/admin/maps-key", requireAdmin, (_req: Request, res: Response) => {
+    res.json({ key: process.env.GOOGLE_MAPS_API_KEY || "" });
+  });
+
+  app.get("/api/admin/map-data", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const markers: any[] = [];
+
+      const accounts = await storage.getCleaningAccounts();
+      for (const a of accounts) {
+        if (a.address) {
+          markers.push({
+            type: "building",
+            label: a.name || a.address,
+            address: [a.address, a.city, a.state, a.zip].filter(Boolean).join(", "),
+            status: a.status || "active",
+            color: "gold",
+          });
+        }
+      }
+
+      const allPartners = await storage.getPartners();
+      for (const p of allPartners) {
+        const pq = p.userId ? await storage.getPartnerQuestionnaireByUserId(p.userId) : null;
+        const addr = pq?.mailingAddress || p.region;
+        if (addr) {
+          markers.push({
+            type: "cleaner",
+            label: p.name,
+            address: pq ? [pq.mailingAddress, pq.township, pq.mailingZip].filter(Boolean).join(", ") : p.region || "",
+            status: p.status || "active",
+            color: "red",
+          });
+        }
+      }
+
+      const walkthroughs = await storage.getWalkthroughs();
+      for (const w of walkthroughs) {
+        if (w.facilityAddress) {
+          markers.push({
+            type: "proposal",
+            label: w.facilityName || w.facilityAddress,
+            address: [w.facilityAddress, w.facilityCity, w.facilityState, w.facilityZip].filter(Boolean).join(", "),
+            status: w.status,
+            color: "blue",
+          });
+        }
+      }
+
+      const bookings = await storage.getSalesBookings();
+      for (const b of bookings) {
+        if (b.facilityAddress) {
+          markers.push({
+            type: "meeting",
+            label: b.facilityName || b.facilityAddress,
+            address: b.facilityAddress,
+            status: b.bookingStatus === "scheduled" ? "Booked" : b.bookingStatus || "Pending",
+            color: "blue",
+          });
+        }
+      }
+
+      res.json(markers);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   return httpServer;
 }
 

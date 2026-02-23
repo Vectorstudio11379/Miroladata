@@ -27,6 +27,7 @@ import MirowatchPage from "@/pages/mirowatch";
 import NigerianOnboarding from "@/pages/nigerian-onboarding";
 import PartnerQuestionnairePage from "@/pages/partner-questionnaire";
 import PartnerDashboard from "@/pages/partner-dashboard";
+import MiroMapPage from "@/pages/miro-map";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function AuthenticatedLayout() {
@@ -91,6 +92,7 @@ function AuthenticatedLayout() {
               <Route path="/sales/calendar" component={SalesCalendarPage} />
               <Route path="/mirowatch" component={MirowatchPage} />
               <Route path="/admin/users" component={AdminUsers} />
+              <Route path="/miro-map" component={MiroMapPage} />
               <Route component={NotFound} />
             </Switch>
           </main>

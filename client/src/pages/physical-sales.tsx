@@ -5,6 +5,7 @@ import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { AddressAutocomplete } from "@/components/address-autocomplete";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -464,7 +465,17 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
               </div>
               <div className="space-y-2 md:col-span-2">
                 <Label>Address</Label>
-                <Input value={form.facilityAddress} onChange={e => updateForm("facilityAddress", e.target.value)} data-testid="input-facility-address" />
+                <AddressAutocomplete
+                  data-testid="input-facility-address"
+                  value={form.facilityAddress}
+                  onChange={v => updateForm("facilityAddress", v)}
+                  onPlaceSelect={place => {
+                    updateForm("facilityAddress", place.address || place.fullAddress);
+                    if (place.city) updateForm("facilityCity", place.city);
+                    if (place.state) updateForm("facilityState", place.state);
+                    if (place.zip) updateForm("facilityZip", place.zip);
+                  }}
+                />
               </div>
               <div className="space-y-2">
                 <Label>City</Label>

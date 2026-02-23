@@ -10,7 +10,7 @@ import {
   Building2, AlertTriangle, Phone, Briefcase, FileSpreadsheet,
   Calendar, Quote, ArrowRight, MapPin, Users, BarChart3,
   AlertCircle, CheckCircle2, XCircle, Clock, TrendingUp,
-  Plus, Trophy,
+  Plus, Trophy, Map,
 } from "lucide-react";
 
 const MOTIVATIONAL_MESSAGES = [
@@ -175,6 +175,23 @@ export default function Dashboard() {
               </Link>
             )}
           </div>
+
+          {user?.role === "admin" && (
+            <Link href="/miro-map">
+              <Card className="border-primary/20 bg-gradient-to-r from-primary/5 to-blue-500/5 hover:border-primary/40 transition-colors cursor-pointer" data-testid="card-miro-map">
+                <CardContent className="p-4 flex items-center gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-primary/20 to-blue-500/20 flex items-center justify-center shrink-0">
+                    <Map className="w-6 h-6 text-primary" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h3 className="font-semibold">Miro Map</h3>
+                    <p className="text-sm text-muted-foreground">Live map of buildings, cleaners, and sales activity</p>
+                  </div>
+                  <ArrowRight className="w-5 h-5 text-muted-foreground shrink-0" />
+                </CardContent>
+              </Card>
+            </Link>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {perms?.hasCleaningOps && data.operationsPanel && (

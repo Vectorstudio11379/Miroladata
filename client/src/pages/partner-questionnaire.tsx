@@ -5,6 +5,7 @@ import { useAuth } from "@/lib/auth";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AddressAutocomplete } from "@/components/address-autocomplete";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -342,7 +343,17 @@ export default function PartnerQuestionnaire() {
                 <Input value={form.mainPhone} onChange={e => update("mainPhone", e.target.value)} placeholder="(555) 123-4567" className={inputStyles} data-testid="input-main-phone" />
               </FormField>
               <FormField label="Mailing Address" required>
-                <Input value={form.mailingAddress} onChange={e => update("mailingAddress", e.target.value)} placeholder="Full address" className={inputStyles} data-testid="input-mailing-address" />
+                <AddressAutocomplete
+                  data-testid="input-mailing-address"
+                  value={form.mailingAddress}
+                  onChange={v => update("mailingAddress", v)}
+                  onPlaceSelect={place => {
+                    update("mailingAddress", place.fullAddress);
+                    if (place.zip) update("mailingZip", place.zip);
+                  }}
+                  placeholder="Full address"
+                  className={inputStyles}
+                />
               </FormField>
               <FormField label="Mailing Zip" required>
                 <Input value={form.mailingZip} onChange={e => update("mailingZip", e.target.value)} placeholder="12345" className={inputStyles} data-testid="input-mailing-zip" />

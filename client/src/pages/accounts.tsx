@@ -4,6 +4,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { AddressAutocomplete } from "@/components/address-autocomplete";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -530,7 +531,18 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
             </div>
             <div className="space-y-2">
               <Label>Address</Label>
-              <Input data-testid="input-address" value={form.address} onChange={e => update("address", e.target.value)} placeholder="Street address" />
+              <AddressAutocomplete
+                data-testid="input-address"
+                value={form.address}
+                onChange={v => update("address", v)}
+                onPlaceSelect={place => {
+                  update("address", place.address || place.fullAddress);
+                  if (place.city) update("city", place.city);
+                  if (place.state) update("state", place.state);
+                  if (place.zip) update("zip", place.zip);
+                }}
+                placeholder="Street address"
+              />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-2">
@@ -943,7 +955,17 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
               </div>
               <div className="space-y-2">
                 <Label>Address</Label>
-                <Input data-testid="edit-address" value={editForm.address} onChange={e => editUpdate("address", e.target.value)} />
+                <AddressAutocomplete
+                  data-testid="edit-address"
+                  value={editForm.address}
+                  onChange={v => editUpdate("address", v)}
+                  onPlaceSelect={place => {
+                    editUpdate("address", place.address || place.fullAddress);
+                    if (place.city) editUpdate("city", place.city);
+                    if (place.state) editUpdate("state", place.state);
+                    if (place.zip) editUpdate("zip", place.zip);
+                  }}
+                />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-2">

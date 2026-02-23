@@ -13,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
+import { AddressAutocomplete } from "@/components/address-autocomplete";
 import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw, Globe, DollarSign, MapPin, Phone, Mail, Calendar as CalendarIcon, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle, Handshake } from "lucide-react";
 import type { User, Section, Permission, NigerianTeamMember, PartnerQuestionnaire } from "@shared/schema";
 import { SUBSECTIONS } from "@shared/schema";
@@ -151,7 +152,17 @@ function NigerianFieldsForm({ fields, setFields, showPosition }: {
       </div>
       <div className="space-y-1">
         <Label className="text-xs">Address</Label>
-        <Input value={fields.address} onChange={(e) => update("address", e.target.value)} placeholder="Street address" data-testid="input-ng-address" />
+        <AddressAutocomplete
+          data-testid="input-ng-address"
+          value={fields.address}
+          onChange={v => update("address", v)}
+          onPlaceSelect={place => {
+            update("address", place.address || place.fullAddress);
+            if (place.city) update("city", place.city);
+            if (place.state) update("state", place.state);
+          }}
+          placeholder="Street address"
+        />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div className="space-y-1">
