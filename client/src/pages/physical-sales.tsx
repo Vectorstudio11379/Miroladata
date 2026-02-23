@@ -17,7 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   ShoppingBag, Plus, ArrowLeft, Pencil, Trash2, Phone, Mail, MapPin,
   Calendar, User, FileText, Download, Copy, Search, Building2, ClipboardList,
-  Send, CheckCircle, XCircle, Clock
+  Send, CheckCircle, XCircle, Clock, DollarSign
 } from "lucide-react";
 import type { Walkthrough, SalespersonProfile, SowArea, SowTask } from "@shared/schema";
 
@@ -289,6 +289,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
     desiredStart: editData?.desiredStart || "",
     pcaSummary: editData?.pcaSummary || "",
     priceQuote: editData?.priceQuote?.toString() || "",
+    quoteDetails: editData?.quoteDetails || "",
     meetingDate: editData?.meetingDate || "",
     meetingTime: editData?.meetingTime || "",
     internalNotes: editData?.internalNotes || "",
@@ -322,6 +323,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
       const body = {
         ...form,
         priceQuote: form.priceQuote ? parseFloat(form.priceQuote) : null,
+        quoteDetails: form.quoteDetails || null,
         salespersonUserId: form.salespersonUserId ? Number(form.salespersonUserId) : userId,
         areas: areas
           .filter(a => a.areaName.trim())
@@ -455,10 +457,20 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
                 <Label>Meeting Time</Label>
                 <Input type="time" value={form.meetingTime} onChange={e => updateForm("meetingTime", e.target.value)} data-testid="input-meeting-time" />
               </div>
-              <div className="space-y-2">
-                <Label>Price Quote ($)</Label>
-                <Input type="number" step="0.01" value={form.priceQuote} onChange={e => updateForm("priceQuote", e.target.value)} data-testid="input-price-quote" />
-              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-lg flex items-center gap-2"><DollarSign className="w-5 h-5" /> Quote</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label>Price Quote ($)</Label>
+              <Input type="number" step="0.01" value={form.priceQuote} onChange={e => updateForm("priceQuote", e.target.value)} placeholder="e.g., 2500.00" data-testid="input-price-quote" />
+            </div>
+            <div className="space-y-2">
+              <Label>Quote Details / Breakdown</Label>
+              <Textarea value={form.quoteDetails} onChange={e => updateForm("quoteDetails", e.target.value)} rows={4} placeholder="Itemized breakdown, payment terms, included services, exclusions..." data-testid="input-quote-details" />
             </div>
           </CardContent>
         </Card>
@@ -652,6 +664,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
                 {data.desiredStart && <DetailRow label="Desired Start" value={data.desiredStart} />}
                 {data.meetingDate && <DetailRow label="Meeting Date" value={`${data.meetingDate}${data.meetingTime ? ` at ${data.meetingTime}` : ""}`} icon={<Calendar className="w-3.5 h-3.5" />} />}
                 {data.priceQuote != null && <DetailRow label="Price Quote" value={formatCurrency(data.priceQuote)} />}
+                {data.quoteDetails && <DetailRow label="Quote Details" value={data.quoteDetails} />}
               </dl>
             </CardContent>
           </Card>
