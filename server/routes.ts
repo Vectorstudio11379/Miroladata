@@ -170,9 +170,21 @@ export async function registerRoutes(
       if (!username || !password) {
         return res.status(400).json({ message: "Username and password are required" });
       }
-      const user = await storage.getUserByUsername(username);
+      const user = await storage.getUserByUsername(username.trim());
       if (!user) {
-        return res.status(401).json({ message: "Invalid credentials" });
+        const userLower = await storage.getUserByUsername(username.trim().toLowerCase());
+        if (!userLower) {
+          return res.status(401).json({ message: "Invalid credentials" });
+        }
+        const validLower = await bcrypt.compare(password, userLower.password);
+        if (!validLower) {
+          return res.status(401).json({ message: "Invalid credentials" });
+        }
+        if (userLower.firedAt) {
+          return res.status(403).json({ message: "Your account has been terminated. Contact an administrator." });
+        }
+        req.session.userId = userLower.id;
+        return res.json({ id: userLower.id, username: userLower.username, name: userLower.name, role: userLower.role });
       }
       const valid = await bcrypt.compare(password, user.password);
       if (!valid) {
@@ -202,11 +214,16 @@ export async function registerRoutes(
       needsOnboarding = true;
     }
     let partnerQuestionnaireStatus: string | null = null;
-    const requests = await storage.getAccountRequests("approved");
-    const userRequest = requests.find(r => r.username === user.username);
-    if (userRequest && userRequest.position === "Partner" && userRequest.teamType === "us") {
+    if (user.role === "partner") {
       const pq = await storage.getPartnerQuestionnaireByUserId(user.id);
       partnerQuestionnaireStatus = pq?.status || "not_started";
+    } else {
+      const requests = await storage.getAccountRequests("approved");
+      const userRequest = requests.find(r => r.username === user.username);
+      if (userRequest && userRequest.position === "Partner" && userRequest.teamType === "us") {
+        const pq = await storage.getPartnerQuestionnaireByUserId(user.id);
+        partnerQuestionnaireStatus = pq?.status || "not_started";
+      }
     }
     res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt, needsOnboarding, partnerQuestionnaireStatus });
   });
@@ -313,7 +330,8 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Username is already taken by another user" });
       }
 
-      const newUser = await db_createUserWithHashedPassword(request.username, request.password, request.name);
+      const isPartnerRequest = request.position === "Partner" && request.teamType === "us";
+      const newUser = await db_createUserWithHashedPassword(request.username, request.password, request.name, isPartnerRequest ? "partner" : "team_member");
 
       const { permissions: permList } = req.body;
       if (permList && Array.isArray(permList)) {
@@ -2707,24 +2725,20 @@ ${signature}`;
   });
 
   const partnerDocUpload = multer({
-    storage: multer.diskStorage({
-      destination: (_req, _file, cb) => {
-        const dir = path.join(process.cwd(), "uploads", "partner-docs");
-        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-        cb(null, dir);
-      },
-      filename: (_req, file, cb) => {
-        const ext = path.extname(file.originalname);
-        cb(null, `${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`);
-      },
-    }),
+    storage: multer.memoryStorage(),
     limits: { fileSize: 20 * 1024 * 1024 },
   });
 
+  const docFieldMap: Record<string, { data: string; name: string; mime: string; file: string }> = {
+    driverLicenseFile: { data: "driverLicenseData", name: "driverLicenseName", mime: "driverLicenseMime", file: "driverLicenseFile" },
+    w9File: { data: "w9Data", name: "w9Name", mime: "w9Mime", file: "w9File" },
+    insuranceFile: { data: "insuranceData", name: "insuranceName", mime: "insuranceMime", file: "insuranceFile" },
+  };
+
   app.post("/api/partner-questionnaire/upload/:field", requireAuth, partnerDocUpload.single("file"), async (req: Request, res: Response) => {
     try {
-      const field = req.params.field as "driverLicenseFile" | "w9File" | "insuranceFile";
-      if (!["driverLicenseFile", "w9File", "insuranceFile"].includes(field)) {
+      const field = req.params.field as string;
+      if (!docFieldMap[field]) {
         return res.status(400).json({ message: "Invalid field" });
       }
       if (!req.file) return res.status(400).json({ message: "No file uploaded" });
@@ -2734,12 +2748,14 @@ ${signature}`;
         existing = await storage.createPartnerQuestionnaire({ userId: req.session.userId!, status: "draft" });
       }
 
-      if ((existing as any)[field]) {
-        const oldPath = path.join(process.cwd(), "uploads", "partner-docs", (existing as any)[field]);
-        if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
-      }
-
-      const updated = await storage.updatePartnerQuestionnaire(existing.id, { [field]: req.file.filename } as any);
+      const cols = docFieldMap[field];
+      const base64Data = req.file.buffer.toString("base64");
+      const updated = await storage.updatePartnerQuestionnaire(existing.id, {
+        [cols.file]: req.file.originalname,
+        [cols.data]: base64Data,
+        [cols.name]: req.file.originalname,
+        [cols.mime]: req.file.mimetype,
+      } as any);
       res.json(updated);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -2748,21 +2764,38 @@ ${signature}`;
 
   app.get("/api/partner-questionnaire/download/:field", requireAuth, async (req: Request, res: Response) => {
     const field = req.params.field as string;
-    const userId = req.query.userId ? Number(req.query.userId) : req.session.userId!;
-    const pq = await storage.getPartnerQuestionnaireByUserId(userId);
-    if (!pq || !(pq as any)[field]) return res.status(404).json({ message: "File not found" });
-    const filePath = path.join(process.cwd(), "uploads", "partner-docs", (pq as any)[field]);
-    if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found on disk" });
-    res.download(filePath);
+    if (!docFieldMap[field]) return res.status(400).json({ message: "Invalid field" });
+    const currentUser = await storage.getUser(req.session.userId!);
+    const requestedUserId = req.query.userId ? Number(req.query.userId) : req.session.userId!;
+    if (requestedUserId !== req.session.userId! && currentUser?.role !== "admin") {
+      return res.status(403).json({ message: "Access denied" });
+    }
+    const pq = await storage.getPartnerQuestionnaireByUserId(requestedUserId);
+    if (!pq) return res.status(404).json({ message: "File not found" });
+    const cols = docFieldMap[field];
+    const data = (pq as any)[cols.data] as string | null;
+    const fileName = (pq as any)[cols.name] as string || "document";
+    const mimeType = (pq as any)[cols.mime] as string || "application/octet-stream";
+    if (!data) return res.status(404).json({ message: "File not found" });
+    const buffer = Buffer.from(data, "base64");
+    res.setHeader("Content-Type", mimeType);
+    res.setHeader("Content-Disposition", `inline; filename="${fileName}"`);
+    res.setHeader("Content-Length", buffer.length);
+    res.send(buffer);
   });
 
   app.delete("/api/partner-questionnaire/document/:field", requireAuth, async (req: Request, res: Response) => {
     const field = req.params.field as string;
+    if (!docFieldMap[field]) return res.status(400).json({ message: "Invalid field" });
     const existing = await storage.getPartnerQuestionnaireByUserId(req.session.userId!);
-    if (!existing || !(existing as any)[field]) return res.status(404).json({ message: "No file to delete" });
-    const filePath = path.join(process.cwd(), "uploads", "partner-docs", (existing as any)[field]);
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    const updated = await storage.updatePartnerQuestionnaire(existing.id, { [field]: null } as any);
+    if (!existing || !(existing as any)[docFieldMap[field].file]) return res.status(404).json({ message: "No file to delete" });
+    const cols = docFieldMap[field];
+    const updated = await storage.updatePartnerQuestionnaire(existing.id, {
+      [cols.file]: null,
+      [cols.data]: null,
+      [cols.name]: null,
+      [cols.mime]: null,
+    } as any);
     res.json(updated);
   });
 
@@ -2833,12 +2866,12 @@ ${signature}`;
 import { db } from "./db";
 import { users } from "@shared/schema";
 
-async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string) {
+async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string, role: string = "team_member") {
   const [created] = await db.insert(users).values({
     username,
     password: hashedPassword,
     name,
-    role: "team_member",
+    role,
   }).returning();
   return created;
 }

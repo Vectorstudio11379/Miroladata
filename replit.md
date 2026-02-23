@@ -37,7 +37,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Home Dashboard:** Default landing page providing KPI strips, permission-aware panels for Operations, Appointments, Sales, and Data, and alerts.
 -   **Nigerian Team Hierarchy:** 3-tier hierarchy (Executive, Commander, Agent) with differentiated access to team management and salary information.
 -   **Mirowatch (Activity Monitoring):** Comprehensive activity logging for all team member actions, categorizing actions, and providing a filterable, paginated real-time feed with statistics.
--   **Partner Questionnaire System:** Onboarding questionnaire for US team partners, including document uploads and a status flow (draft, submitted, approved/declined), blocking app access until approval for "Partner" role.
+-   **Partner Questionnaire System:** Onboarding questionnaire for US team partners, including document uploads (stored as base64 in database for persistence across deploys) and a status flow (draft, submitted, approved/declined), blocking app access until approval for "Partner" role. Partners get a dedicated "partner" user role with an amber badge in the US Team Members admin view.
 
 ## External Dependencies
 -   **Vite:** Frontend build tool.

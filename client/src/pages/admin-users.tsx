@@ -13,7 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
-import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw, Globe, DollarSign, MapPin, Phone, Mail, Calendar as CalendarIcon, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle } from "lucide-react";
+import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw, Globe, DollarSign, MapPin, Phone, Mail, Calendar as CalendarIcon, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle, Handshake } from "lucide-react";
 import type { User, Section, Permission, NigerianTeamMember, PartnerQuestionnaire } from "@shared/schema";
 import { SUBSECTIONS } from "@shared/schema";
 
@@ -900,9 +900,11 @@ export default function AdminUsers() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <Badge variant={u.role === "admin" ? "default" : "secondary"} data-testid={`badge-role-${u.id}`}>
+                      <Badge variant={u.role === "admin" ? "default" : "secondary"} className={u.role === "partner" ? "bg-amber-600 hover:bg-amber-700 text-white border-amber-600" : ""} data-testid={`badge-role-${u.id}`}>
                         {u.role === "admin" ? (
                           <><Shield className="w-3 h-3 mr-1" />Admin</>
+                        ) : u.role === "partner" ? (
+                          <><Handshake className="w-3 h-3 mr-1" />Partner</>
                         ) : (
                           <><User2 className="w-3 h-3 mr-1" />Team Member</>
                         )}

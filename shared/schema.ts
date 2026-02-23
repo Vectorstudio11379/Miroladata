@@ -3,7 +3,7 @@ import { pgTable, text, varchar, integer, timestamp, boolean, jsonb, pgEnum, uni
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-export const roleEnum = pgEnum("role", ["admin", "team_member"]);
+export const roleEnum = pgEnum("role", ["admin", "team_member", "partner"]);
 export const rowStatusEnum = pgEnum("row_status", ["clean", "flagged"]);
 export const duplicateModeEnum = pgEnum("duplicate_mode", ["STRICT", "STANDARD"]);
 export const sectionTypeEnum = pgEnum("section_type", ["DATA_SHEETS", "CLEANING_OPS", "SALES"]);
@@ -602,8 +602,17 @@ export const partnerQuestionnaires = pgTable("partner_questionnaires", {
   references: text("references_text"),
   referencePhone: text("reference_phone"),
   driverLicenseFile: text("driver_license_file"),
+  driverLicenseData: text("driver_license_data"),
+  driverLicenseName: text("driver_license_name"),
+  driverLicenseMime: text("driver_license_mime"),
   w9File: text("w9_file"),
+  w9Data: text("w9_data"),
+  w9Name: text("w9_name"),
+  w9Mime: text("w9_mime"),
   insuranceFile: text("insurance_file"),
+  insuranceData: text("insurance_data"),
+  insuranceName: text("insurance_name"),
+  insuranceMime: text("insurance_mime"),
   partnershipExpectations: text("partnership_expectations"),
   partnerId: integer("partner_id").references(() => partners.id),
   adminNotes: text("admin_notes"),
