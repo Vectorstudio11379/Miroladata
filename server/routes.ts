@@ -212,7 +212,7 @@ export async function registerRoutes(
 
   app.post("/api/account-requests", async (req: Request, res: Response) => {
     try {
-      const { username, name, password, position } = req.body;
+      const { username, name, password, position, teamType } = req.body;
       if (!username || !name || !password) {
         return res.status(400).json({ message: "Username, name, and password are required" });
       }
@@ -228,8 +228,9 @@ export async function registerRoutes(
       if (alreadyRequested) {
         return res.status(400).json({ message: "An account request with this username is already pending" });
       }
-      const request = await storage.createAccountRequest({ username, name, password, position: position || "", status: "pending" });
-      res.json({ id: request.id, username: request.username, name: request.name, position: request.position, status: request.status, createdAt: request.createdAt });
+      const validTeamType = teamType === "nigerian" ? "nigerian" : "us";
+      const request = await storage.createAccountRequest({ username, name, password, position: position || "", teamType: validTeamType, status: "pending" });
+      res.json({ id: request.id, username: request.username, name: request.name, position: request.position, teamType: request.teamType, status: request.status, createdAt: request.createdAt });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -243,6 +244,7 @@ export async function registerRoutes(
       username: r.username,
       name: r.name,
       position: r.position,
+      teamType: r.teamType,
       status: r.status,
       declineReason: r.declineReason,
       createdAt: r.createdAt,
@@ -256,33 +258,58 @@ export async function registerRoutes(
       if (!request) return res.status(404).json({ message: "Request not found" });
       if (request.status !== "pending") return res.status(400).json({ message: "Request already reviewed" });
 
-      const existingUser = await storage.getUserByUsername(request.username);
-      if (existingUser) {
-        return res.status(400).json({ message: "Username is already taken by another user" });
-      }
+      if (request.teamType === "nigerian") {
+        const { nigerianFields } = req.body;
+        const member = await storage.createNigerianTeamMember({
+          name: request.name,
+          position: request.position || nigerianFields?.position || "",
+          salary: nigerianFields?.salary ?? 0,
+          address: nigerianFields?.address || null,
+          city: nigerianFields?.city || null,
+          state: nigerianFields?.state || null,
+          phone: nigerianFields?.phone || null,
+          email: nigerianFields?.email || null,
+          birthday: nigerianFields?.birthday || null,
+          startDate: nigerianFields?.startDate || null,
+          notes: nigerianFields?.notes || null,
+        });
 
-      const newUser = await db_createUserWithHashedPassword(request.username, request.password, request.name);
+        await storage.updateAccountRequest(request.id, {
+          status: "approved" as any,
+          reviewedBy: req.session.userId!,
+          reviewedAt: new Date(),
+        });
 
-      const { permissions: permList } = req.body;
-      if (permList && Array.isArray(permList)) {
-        for (const p of permList) {
-          await storage.setPermission({
-            userId: newUser.id,
-            sectionId: p.sectionId || null,
-            tableId: p.tableId || null,
-            subsection: p.subsection || null,
-            accessLevel: p.accessLevel,
-          });
+        res.json({ nigerianMember: { id: member.id, name: member.name } });
+      } else {
+        const existingUser = await storage.getUserByUsername(request.username);
+        if (existingUser) {
+          return res.status(400).json({ message: "Username is already taken by another user" });
         }
+
+        const newUser = await db_createUserWithHashedPassword(request.username, request.password, request.name);
+
+        const { permissions: permList } = req.body;
+        if (permList && Array.isArray(permList)) {
+          for (const p of permList) {
+            await storage.setPermission({
+              userId: newUser.id,
+              sectionId: p.sectionId || null,
+              tableId: p.tableId || null,
+              subsection: p.subsection || null,
+              accessLevel: p.accessLevel,
+            });
+          }
+        }
+
+        await storage.updateAccountRequest(request.id, {
+          status: "approved" as any,
+          reviewedBy: req.session.userId!,
+          reviewedAt: new Date(),
+        });
+
+        res.json({ user: { id: newUser.id, username: newUser.username, name: newUser.name, role: newUser.role } });
       }
-
-      await storage.updateAccountRequest(request.id, {
-        status: "approved" as any,
-        reviewedBy: req.session.userId!,
-        reviewedAt: new Date(),
-      });
-
-      res.json({ user: { id: newUser.id, username: newUser.username, name: newUser.name, role: newUser.role } });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -1053,6 +1080,39 @@ export async function registerRoutes(
       if (user.role === "admin") return res.status(400).json({ message: "Cannot delete an admin" });
       await storage.deleteUser(userId);
       res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/admin/users/:userId/switch-to-nigerian", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const userId = Number(req.params.userId);
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(404).json({ message: "User not found" });
+      if (user.role === "admin") return res.status(400).json({ message: "Cannot switch an admin" });
+      if (user.firedAt) return res.status(400).json({ message: "User is already fired" });
+
+      const { salary, address, city, state, phone, email, birthday, startDate, notes, position } = req.body;
+      const member = await storage.createNigerianTeamMember({
+        name: user.name,
+        position: position || "",
+        salary: salary ?? 0,
+        address: address || null,
+        city: city || null,
+        state: state || null,
+        phone: phone || null,
+        email: email || null,
+        birthday: birthday || null,
+        startDate: startDate || null,
+        notes: notes || null,
+      });
+
+      const perms = await storage.getPermissionsByUser(userId);
+      const snapshot = perms.map(p => ({ sectionId: p.sectionId, tableId: p.tableId, accessLevel: p.accessLevel, subsection: p.subsection }));
+      await storage.fireUser(userId, snapshot);
+
+      res.json({ nigerianMember: { id: member.id, name: member.name }, firedUserId: userId });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

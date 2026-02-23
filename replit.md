@@ -15,7 +15,8 @@ Black and red with white accents. Dark sidebar, red primary color (hsl 0 78% 50%
 ## Key Features
 - Username/password authentication with Admin and Team Member roles
 - Separate login flows for Admin and Team Member
-- Account request system: team members request accounts, admin approves/declines with permission assignment
+- Account request system: team members request accounts (choosing US or Nigerian team), admin approves/declines with permission assignment (US) or Nigerian team details (Nigerian)
+- US-to-Nigerian team switching: admin can move US team members to Nigerian team with a dialog collecting salary and details
 - Section-based organization (DATA_SHEETS for leads, CLEANING_OPS for operations)
 - Granular permissions: NONE/VIEW/EDIT per section, subsection, or per table
 - Virtual section permissions for TOOLS and ADMIN (stored with sectionId=null, subsection prefix like tools_section, admin_manage_team)

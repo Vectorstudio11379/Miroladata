@@ -86,6 +86,7 @@ export default function LoginPage() {
   const [reqName, setReqName] = useState("");
   const [reqPosition, setReqPosition] = useState("");
   const [reqPassword, setReqPassword] = useState("");
+  const [reqTeamType, setReqTeamType] = useState<"us" | "nigerian">("us");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { login } = useAuth();
   const [, navigate] = useLocation();
@@ -117,6 +118,7 @@ export default function LoginPage() {
         name: reqName,
         position: reqPosition,
         password: reqPassword,
+        teamType: reqTeamType,
       });
       setMode("request_submitted");
     } catch (err: any) {
@@ -321,6 +323,37 @@ export default function LoginPage() {
             </CardHeader>
             <CardContent>
               <form onSubmit={handleRequestAccount} className="space-y-4">
+                <div className="space-y-2">
+                  <Label>Which team are you joining?</Label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      className={`p-3 rounded-lg border-2 text-center transition-all ${
+                        reqTeamType === "us"
+                          ? "border-red-600 bg-red-600/10 text-foreground"
+                          : "border-muted hover:border-muted-foreground/30 text-muted-foreground"
+                      }`}
+                      onClick={() => setReqTeamType("us")}
+                      data-testid="button-team-us"
+                    >
+                      <span className="text-lg">🇺🇸</span>
+                      <p className="text-sm font-medium mt-1">US Team</p>
+                    </button>
+                    <button
+                      type="button"
+                      className={`p-3 rounded-lg border-2 text-center transition-all ${
+                        reqTeamType === "nigerian"
+                          ? "border-green-600 bg-green-600/10 text-foreground"
+                          : "border-muted hover:border-muted-foreground/30 text-muted-foreground"
+                      }`}
+                      onClick={() => setReqTeamType("nigerian")}
+                      data-testid="button-team-nigerian"
+                    >
+                      <span className="text-lg">🇳🇬</span>
+                      <p className="text-sm font-medium mt-1">Nigerian Team</p>
+                    </button>
+                  </div>
+                </div>
                 <div className="space-y-2">
                   <Label htmlFor="req-name">Full Name</Label>
                   <Input

@@ -188,6 +188,12 @@ const SPECIAL_PATTERNS: { pattern: RegExp; method: string; mapping: RouteMapping
     getTargetId: (m) => m[1],
   },
   {
+    pattern: /^\/api\/admin\/users\/(\d+)\/switch-to-nigerian$/,
+    method: "POST",
+    mapping: { action: "UPDATE", category: "ADMIN", targetType: "user" },
+    getTargetId: (m) => m[1],
+  },
+  {
     pattern: /^\/api\/nigerian-team\/(\d+)\/fire$/,
     method: "POST",
     mapping: { action: "FIRE", category: "ADMIN", targetType: "nigerian_member" },

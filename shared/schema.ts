@@ -31,6 +31,7 @@ export const accountRequests = pgTable("account_requests", {
   name: text("name").notNull(),
   password: text("password").notNull(),
   position: text("position").notNull().default(""),
+  teamType: text("team_type").notNull().default("us"),
   status: requestStatusEnum("status").notNull().default("pending"),
   declineReason: text("decline_reason"),
   reviewedBy: integer("reviewed_by").references(() => users.id),

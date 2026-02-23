@@ -22,6 +22,7 @@ type AccountRequest = {
   username: string;
   name: string;
   position?: string;
+  teamType?: string;
   status: string;
   declineReason?: string;
   createdAt: string;
@@ -86,6 +87,82 @@ function initMapFromPerms(perms: Permission[], sections: Section[]) {
     }
   }
   return map;
+}
+
+type NigerianFieldsType = {
+  salary: number;
+  address: string;
+  city: string;
+  state: string;
+  phone: string;
+  email: string;
+  birthday: string;
+  startDate: string;
+  notes: string;
+  position?: string;
+};
+
+function NigerianFieldsForm({ fields, setFields, showPosition }: {
+  fields: NigerianFieldsType;
+  setFields: (f: NigerianFieldsType) => void;
+  showPosition?: boolean;
+}) {
+  const update = (key: keyof NigerianFieldsType, value: any) => {
+    setFields({ ...fields, [key]: value });
+  };
+  return (
+    <div className="space-y-3">
+      <h4 className="text-sm font-semibold">Nigerian Team Details</h4>
+      {showPosition && (
+        <div className="space-y-1">
+          <Label className="text-xs">Position</Label>
+          <Input value={fields.position || ""} onChange={(e) => update("position", e.target.value)} placeholder="e.g. Team Lead" data-testid="input-ng-position" />
+        </div>
+      )}
+      <div className="space-y-1">
+        <Label className="text-xs">Monthly Salary (₦) *</Label>
+        <Input type="number" value={fields.salary || ""} onChange={(e) => update("salary", Number(e.target.value))} placeholder="e.g. 150000" data-testid="input-ng-salary" />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-1">
+          <Label className="text-xs">Phone</Label>
+          <Input value={fields.phone} onChange={(e) => update("phone", e.target.value)} placeholder="Phone number" data-testid="input-ng-phone" />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">Email</Label>
+          <Input value={fields.email} onChange={(e) => update("email", e.target.value)} placeholder="Email address" data-testid="input-ng-email" />
+        </div>
+      </div>
+      <div className="space-y-1">
+        <Label className="text-xs">Address</Label>
+        <Input value={fields.address} onChange={(e) => update("address", e.target.value)} placeholder="Street address" data-testid="input-ng-address" />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-1">
+          <Label className="text-xs">City</Label>
+          <Input value={fields.city} onChange={(e) => update("city", e.target.value)} placeholder="City" data-testid="input-ng-city" />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">State</Label>
+          <Input value={fields.state} onChange={(e) => update("state", e.target.value)} placeholder="State" data-testid="input-ng-state" />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-1">
+          <Label className="text-xs">Birthday</Label>
+          <Input type="date" value={fields.birthday} onChange={(e) => update("birthday", e.target.value)} data-testid="input-ng-birthday" />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">Start Date</Label>
+          <Input type="date" value={fields.startDate} onChange={(e) => update("startDate", e.target.value)} data-testid="input-ng-startdate" />
+        </div>
+      </div>
+      <div className="space-y-1">
+        <Label className="text-xs">Notes</Label>
+        <Textarea value={fields.notes} onChange={(e) => update("notes", e.target.value)} placeholder="Any additional notes..." rows={2} data-testid="input-ng-notes" />
+      </div>
+    </div>
+  );
 }
 
 function PermissionEditor({ permMap, setPermMap, sections }: {
@@ -422,22 +499,57 @@ export default function AdminUsers() {
 
   const [approveId, setApproveId] = useState<number | null>(null);
   const [approvePermMap, setApprovePermMap] = useState<Record<string, string>>({});
+  const [approveNigerianFields, setApproveNigerianFields] = useState({
+    salary: 0, address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "",
+  });
 
   const approveRequest = pendingRequests?.find(r => r.id === approveId);
 
   const approveMutation = useMutation({
     mutationFn: async () => {
       if (!approveId) return;
-      const permList = buildPermListFromMap(approvePermMap);
-      await apiRequest("POST", `/api/admin/account-requests/${approveId}/approve`, { permissions: permList });
+      if (approveRequest?.teamType === "nigerian") {
+        await apiRequest("POST", `/api/admin/account-requests/${approveId}/approve`, { nigerianFields: approveNigerianFields });
+      } else {
+        const permList = buildPermListFromMap(approvePermMap);
+        await apiRequest("POST", `/api/admin/account-requests/${approveId}/approve`, { permissions: permList });
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/account-requests"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
-      toast({ title: "Account approved", description: "The team member can now sign in." });
+      toast({ title: "Account approved", description: approveRequest?.teamType === "nigerian" ? "Added to Nigerian team." : "The team member can now sign in." });
       setApproveId(null);
       setApprovePermMap({});
+      setApproveNigerianFields({ salary: 0, address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const [switchToNigerianId, setSwitchToNigerianId] = useState<number | null>(null);
+  const [switchFields, setSwitchFields] = useState<NigerianFieldsType>({
+    salary: 0, position: "", address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "",
+  });
+
+  const switchToNigerianUser = users?.find(u => u.id === switchToNigerianId);
+
+  const switchToNigerianMutation = useMutation({
+    mutationFn: async () => {
+      if (!switchToNigerianId) return;
+      await apiRequest("POST", `/api/admin/users/${switchToNigerianId}/switch-to-nigerian`, switchFields);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users/fired"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
+      toast({ title: "Switched to Nigerian team", description: "Team member has been moved to the Nigerian team." });
+      setSwitchToNigerianId(null);
+      setSwitchFields({ salary: 0, position: "", address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "" });
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -622,7 +734,12 @@ export default function AdminUsers() {
                         <Clock className="w-5 h-5" />
                       </div>
                       <div className="min-w-0">
-                        <p className="font-medium truncate">{req.name}</p>
+                        <div className="flex items-center gap-2">
+                          <p className="font-medium truncate">{req.name}</p>
+                          <Badge variant="outline" className={req.teamType === "nigerian" ? "bg-green-600/10 text-green-600 border-green-600/30" : "bg-blue-600/10 text-blue-600 border-blue-600/30"}>
+                            {req.teamType === "nigerian" ? "🇳🇬 Nigerian" : "🇺🇸 US"}
+                          </Badge>
+                        </div>
                         <p className="text-sm text-muted-foreground truncate">Username: {req.username}</p>
                         {req.position && (
                           <p className="text-sm text-muted-foreground truncate">Position: {req.position}</p>
@@ -636,7 +753,7 @@ export default function AdminUsers() {
                       <Button
                         size="sm"
                         variant="default"
-                        onClick={() => { setApproveId(req.id); setApprovePermMap({}); }}
+                        onClick={() => { setApproveId(req.id); setApprovePermMap({}); setApproveNigerianFields({ salary: 0, address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "" }); }}
                         data-testid={`button-approve-${req.id}`}
                       >
                         <Check className="w-4 h-4 mr-1" />
@@ -729,6 +846,19 @@ export default function AdminUsers() {
                           >
                             <Key className="w-3.5 h-3.5 mr-1" />
                             Permissions
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="border-green-600/30 text-green-600 hover:bg-green-600/10"
+                            onClick={() => {
+                              setSwitchToNigerianId(u.id);
+                              setSwitchFields({ salary: 0, position: "", address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "" });
+                            }}
+                            data-testid={`button-switch-nigerian-${u.id}`}
+                          >
+                            <Globe className="w-3.5 h-3.5 mr-1" />
+                            Switch to Nigerian
                           </Button>
                           <Button
                             size="sm"
@@ -1211,13 +1341,26 @@ export default function AdminUsers() {
                 {approveRequest.position && (
                   <p className="text-sm"><span className="font-medium">Position:</span> {approveRequest.position}</p>
                 )}
+                <p className="text-sm">
+                  <span className="font-medium">Team:</span>{" "}
+                  <Badge variant="outline" className={approveRequest.teamType === "nigerian" ? "bg-green-600/10 text-green-600 border-green-600/30" : "bg-blue-600/10 text-blue-600 border-blue-600/30"}>
+                    {approveRequest.teamType === "nigerian" ? "🇳🇬 Nigerian" : "🇺🇸 US"}
+                  </Badge>
+                </p>
                 <p className="text-sm"><span className="font-medium">Requested:</span> {new Date(approveRequest.createdAt).toLocaleDateString()}</p>
               </div>
 
-              <div>
-                <h4 className="text-sm font-semibold mb-3">Assign Access</h4>
-                <PermissionEditor permMap={approvePermMap} setPermMap={setApprovePermMap} sections={sections} />
-              </div>
+              {approveRequest.teamType === "nigerian" ? (
+                <NigerianFieldsForm
+                  fields={approveNigerianFields}
+                  setFields={setApproveNigerianFields}
+                />
+              ) : (
+                <div>
+                  <h4 className="text-sm font-semibold mb-3">Assign Access</h4>
+                  <PermissionEditor permMap={approvePermMap} setPermMap={setApprovePermMap} sections={sections} />
+                </div>
+              )}
 
               <Button
                 onClick={() => approveMutation.mutate()}
@@ -1225,7 +1368,7 @@ export default function AdminUsers() {
                 className="w-full"
                 data-testid="button-confirm-approve"
               >
-                {approveMutation.isPending ? "Approving..." : "Approve & Create Account"}
+                {approveMutation.isPending ? "Approving..." : approveRequest.teamType === "nigerian" ? "Approve & Add to Nigerian Team" : "Approve & Create Account"}
               </Button>
             </div>
           )}
@@ -1267,6 +1410,47 @@ export default function AdminUsers() {
               {declineMutation.isPending ? "Declining..." : "Decline Request"}
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!switchToNigerianId}
+        onOpenChange={(v) => { if (!v) { setSwitchToNigerianId(null); } }}
+      >
+        <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Globe className="w-5 h-5 text-green-600" />
+              Switch to Nigerian Team
+            </DialogTitle>
+            <DialogDescription>
+              Move this team member from the US team to the Nigerian team. They will be removed from the US team and added to the Nigerian team roster.
+            </DialogDescription>
+          </DialogHeader>
+
+          {switchToNigerianUser && (
+            <div className="space-y-4">
+              <div className="bg-muted/50 rounded-lg p-4 space-y-1">
+                <p className="text-sm"><span className="font-medium">Name:</span> {switchToNigerianUser.name}</p>
+                <p className="text-sm"><span className="font-medium">Username:</span> @{switchToNigerianUser.username}</p>
+              </div>
+
+              <NigerianFieldsForm
+                fields={switchFields}
+                setFields={setSwitchFields}
+                showPosition
+              />
+
+              <Button
+                onClick={() => switchToNigerianMutation.mutate()}
+                disabled={switchToNigerianMutation.isPending}
+                className="w-full bg-green-600 hover:bg-green-700"
+                data-testid="button-confirm-switch-nigerian"
+              >
+                {switchToNigerianMutation.isPending ? "Switching..." : "Switch to Nigerian Team"}
+              </Button>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>
