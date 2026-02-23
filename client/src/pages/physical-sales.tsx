@@ -20,7 +20,8 @@ import {
   Send, CheckCircle, XCircle, Clock, DollarSign
 } from "lucide-react";
 import type { Walkthrough, SalespersonProfile, SowArea, SowTask, CleaningScheduleEntry } from "@shared/schema";
-import { X } from "lucide-react";
+import { X, MessageCircle } from "lucide-react";
+import { SiWhatsapp } from "react-icons/si";
 
 type WalkthroughWithAreas = Walkthrough & {
   areas: (SowArea & { tasks: SowTask[] })[];
@@ -705,6 +706,16 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
     toast({ title: "Email draft copied to clipboard" });
   };
 
+  const sendViaWhatsApp = () => {
+    let phone = (data.pocPhone || "").replace(/\D/g, "");
+    if (phone.length === 10) phone = "1" + phone;
+    const message = encodeURIComponent(data.emailBody || "");
+    const url = phone
+      ? `https://wa.me/${phone}?text=${message}`
+      : `https://wa.me/?text=${message}`;
+    window.open(url, "_blank");
+  };
+
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
@@ -817,9 +828,14 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
                 {emailPending ? "Generating..." : "Generate Email Draft"}
               </Button>
               {data.emailBody && (
-                <Button variant="outline" className="w-full justify-start" onClick={() => setShowEmailDraft(true)} data-testid="button-view-email">
-                  <Mail className="w-4 h-4 mr-2" /> View Email Draft
-                </Button>
+                <>
+                  <Button variant="outline" className="w-full justify-start" onClick={() => setShowEmailDraft(true)} data-testid="button-view-email">
+                    <Mail className="w-4 h-4 mr-2" /> View Email Draft
+                  </Button>
+                  <Button variant="outline" className="w-full justify-start text-green-600 hover:text-green-700 hover:bg-green-50 dark:hover:bg-green-950/20" onClick={sendViaWhatsApp} data-testid="button-send-whatsapp">
+                    <SiWhatsapp className="w-4 h-4 mr-2" /> Send via WhatsApp
+                  </Button>
+                </>
               )}
             </CardContent>
           </Card>
@@ -859,9 +875,14 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
               <Label className="text-xs text-muted-foreground">Body</Label>
               <pre className="mt-1 text-sm whitespace-pre-wrap bg-muted/50 p-4 rounded-lg" data-testid="text-email-body">{data.emailBody}</pre>
             </div>
-            <Button onClick={copyEmail} className="w-full" data-testid="button-copy-email">
-              <Copy className="w-4 h-4 mr-2" /> Copy to Clipboard
-            </Button>
+            <div className="flex gap-2">
+              <Button onClick={copyEmail} className="flex-1" data-testid="button-copy-email">
+                <Copy className="w-4 h-4 mr-2" /> Copy to Clipboard
+              </Button>
+              <Button onClick={sendViaWhatsApp} className="flex-1 bg-green-600 hover:bg-green-700 text-white" data-testid="button-whatsapp-dialog">
+                <SiWhatsapp className="w-4 h-4 mr-2" /> Send via WhatsApp
+              </Button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>
