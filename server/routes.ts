@@ -204,6 +204,11 @@ export async function registerRoutes(
     res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt, needsOnboarding });
   });
 
+  app.get("/api/me/permissions", requireAuth, async (req: Request, res: Response) => {
+    const perms = await storage.getPermissionsByUser(req.session.userId!);
+    res.json(perms);
+  });
+
   app.post("/api/auth/logout", async (req: Request, res: Response) => {
     const userId = req.session.userId;
     if (userId) {
@@ -1944,6 +1949,13 @@ export async function registerRoutes(
     if (requiredLevel === "VIEW") return perm.accessLevel === "VIEW" || perm.accessLevel === "EDIT";
     return perm.accessLevel === "EDIT";
   }
+
+  app.get("/api/sales/team-members", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW"))) return res.status(403).json({ message: "No access" });
+    const allUsers = await storage.getAllUsers();
+    const activeTeamMembers = allUsers.filter(u => u.role === "team_member" && !u.firedAt);
+    res.json(activeTeamMembers.map(u => ({ id: u.id, name: u.name, username: u.username })));
+  });
 
   app.get("/api/sales/appointment/members", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSalesAccess(req.session.userId!, "VIEW", "appointment_setting"))) return res.status(403).json({ message: "No access" });

@@ -104,7 +104,8 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 
 ## Sales Module - Appointment Setting
 - Sales section (section_type "SALES") with Appointment Setting and Physical Sales (placeholder) subsections
-- Schema: `sales_appointment_members` (id, name, active) + `sales_appointment_daily_stats` (id, member_id, date, bookings, dms, emails, people_spoken_to, dials, dm_names, callbacks, avg_call_time_seconds) with unique(member_id, date)
+- Schema: `sales_appointment_members` (id, name, active, userId FK to users) + `sales_appointment_daily_stats` (id, member_id, date, bookings, dms, emails, people_spoken_to, dials, dm_names, callbacks, avg_call_time_seconds) with unique(member_id, date)
+- Appointment setters are linked to real user accounts via userId FK; members are added via Sales Team page (not directly from Appointment Setting)
 - Derived metrics computed client-side: total_deliverables = bookings + emails + dm_names + callbacks; percentages = metric / people_spoken_to (display "—" when 0)
 - Weekly totals: Mon-Sun weeks, summed per member and team
 - Cumulative totals: Week 1, Week 1–2, Week 1–3, etc. with both team and individual breakdowns

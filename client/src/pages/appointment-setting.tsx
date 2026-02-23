@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -15,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import {
-  CalendarCheck, Plus, Upload, UserPlus, Trash2, ChevronLeft, ChevronRight,
+  CalendarCheck, Upload, Trash2, ChevronLeft, ChevronRight,
   BarChart3, Users, Phone, Mail, MessageSquare, Target
 } from "lucide-react";
 import type { SalesAppointmentMember, SalesAppointmentDailyStats } from "@shared/schema";
@@ -128,13 +127,6 @@ export default function AppointmentSettingPage() {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   });
-  const [showAddMember, setShowAddMember] = useState(false);
-  const [newMemberName, setNewMemberName] = useState("");
-  const [newMemberStartDate, setNewMemberStartDate] = useState("");
-  const [newMemberPhone, setNewMemberPhone] = useState("");
-  const [newMemberEmail, setNewMemberEmail] = useState("");
-  const [newMemberPosition, setNewMemberPosition] = useState("");
-  const [newMemberNotes, setNewMemberNotes] = useState("");
   const [memberToDelete, setMemberToDelete] = useState<SalesAppointmentMember | null>(null);
   const [showImportCSV, setShowImportCSV] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -201,33 +193,6 @@ export default function AppointmentSettingPage() {
     },
   });
 
-  const resetAddMemberForm = () => {
-    setNewMemberName("");
-    setNewMemberStartDate("");
-    setNewMemberPhone("");
-    setNewMemberEmail("");
-    setNewMemberPosition("");
-    setNewMemberNotes("");
-  };
-
-  const addMemberMutation = useMutation({
-    mutationFn: async () => {
-      const body: any = { name: newMemberName, active: true };
-      if (newMemberStartDate) body.startDate = newMemberStartDate;
-      if (newMemberPhone.trim()) body.phone = newMemberPhone.trim();
-      if (newMemberEmail.trim()) body.email = newMemberEmail.trim();
-      if (newMemberPosition.trim()) body.position = newMemberPosition.trim();
-      if (newMemberNotes.trim()) body.notes = newMemberNotes.trim();
-      await apiRequest("POST", "/api/sales/appointment/members", body);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/members"] });
-      resetAddMemberForm();
-      setShowAddMember(false);
-      toast({ title: "Member added" });
-    },
-  });
-
   const deleteMemberMutation = useMutation({
     mutationFn: async (id: number) => {
       await apiRequest("DELETE", `/api/sales/appointment/members/${id}`);
@@ -274,6 +239,25 @@ export default function AppointmentSettingPage() {
   const activeMembers = members.filter(m => m.active);
   const isAdmin = user?.role === "admin";
 
+  const { data: userPerms = [] } = useQuery<{ sectionId: number | null; subsection: string | null; accessLevel: string }[]>({
+    queryKey: ["/api/me/permissions"],
+    enabled: !isAdmin,
+  });
+
+  const { data: sections = [] } = useQuery<{ id: number; sectionType: string }[]>({
+    queryKey: ["/api/sections"],
+    enabled: !isAdmin,
+  });
+
+  const canEdit = isAdmin || (() => {
+    const salesSection = sections.find(s => s.sectionType === "SALES");
+    if (!salesSection) return false;
+    const subPerm = userPerms.find(p => p.sectionId === salesSection.id && p.subsection === "appointment_setting");
+    if (subPerm) return subPerm.accessLevel === "EDIT";
+    const sectionPerm = userPerms.find(p => p.sectionId === salesSection.id && !p.subsection);
+    return sectionPerm?.accessLevel === "EDIT" || false;
+  })();
+
   function getStatForMember(memberId: number, stats: SalesAppointmentDailyStats[]): SalesAppointmentDailyStats | undefined {
     return stats.find(s => s.memberId === memberId);
   }
@@ -305,15 +289,10 @@ export default function AppointmentSettingPage() {
           <h1 className="text-2xl font-bold" data-testid="text-appointment-title">Appointment Setting</h1>
         </div>
         <div className="flex gap-2 flex-wrap">
-          {isAdmin && (
-            <>
-              <Button variant="outline" size="sm" onClick={() => setShowImportCSV(true)} data-testid="button-import-csv">
-                <Upload className="w-4 h-4 mr-1" /> Import CSV
-              </Button>
-              <Button size="sm" onClick={() => setShowAddMember(true)} data-testid="button-add-member">
-                <UserPlus className="w-4 h-4 mr-1" /> Add Member
-              </Button>
-            </>
+          {canEdit && (
+            <Button variant="outline" size="sm" onClick={() => setShowImportCSV(true)} data-testid="button-import-csv">
+              <Upload className="w-4 h-4 mr-1" /> Import CSV
+            </Button>
           )}
         </div>
       </div>
@@ -336,7 +315,7 @@ export default function AppointmentSettingPage() {
             members={activeMembers}
             stats={dailyStats}
             onCellChange={handleCellChange}
-            isAdmin={isAdmin}
+            isAdmin={canEdit}
             onDeleteMember={isAdmin ? (m) => setMemberToDelete(m) : undefined}
           />
         </TabsContent>
@@ -375,50 +354,11 @@ export default function AppointmentSettingPage() {
           <TeamRosterTab
             members={members}
             allStats={allTimeStats}
-            isAdmin={isAdmin}
+            isAdmin={canEdit}
             onDeleteMember={isAdmin ? (m) => setMemberToDelete(m) : undefined}
           />
         </TabsContent>
       </Tabs>
-
-      <Dialog open={showAddMember} onOpenChange={(open) => { setShowAddMember(open); if (!open) resetAddMemberForm(); }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Add Team Member</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={(e) => { e.preventDefault(); addMemberMutation.mutate(); }} className="space-y-4">
-            <div className="space-y-2">
-              <Label>Name *</Label>
-              <Input data-testid="input-member-name" value={newMemberName} onChange={e => setNewMemberName(e.target.value)} placeholder="e.g., Samuel" required />
-            </div>
-            <div className="space-y-2">
-              <Label>Position / Role</Label>
-              <Input data-testid="input-member-position" value={newMemberPosition} onChange={e => setNewMemberPosition(e.target.value)} placeholder="e.g., Sales Rep, Team Lead" />
-            </div>
-            <div className="space-y-2">
-              <Label>Start Date</Label>
-              <Input type="date" data-testid="input-member-start-date" value={newMemberStartDate} onChange={e => setNewMemberStartDate(e.target.value)} />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label>Phone</Label>
-                <Input data-testid="input-member-phone" value={newMemberPhone} onChange={e => setNewMemberPhone(e.target.value)} placeholder="(555) 555-5555" />
-              </div>
-              <div className="space-y-2">
-                <Label>Email</Label>
-                <Input type="email" data-testid="input-member-email" value={newMemberEmail} onChange={e => setNewMemberEmail(e.target.value)} placeholder="name@email.com" />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label>Notes</Label>
-              <Textarea data-testid="input-member-notes" value={newMemberNotes} onChange={e => setNewMemberNotes(e.target.value)} placeholder="Any additional notes..." rows={2} />
-            </div>
-            <Button type="submit" disabled={addMemberMutation.isPending || !newMemberName.trim()} data-testid="button-save-member" className="w-full">
-              {addMemberMutation.isPending ? "Adding..." : "Add Member"}
-            </Button>
-          </form>
-        </DialogContent>
-      </Dialog>
 
       <AlertDialog open={!!memberToDelete} onOpenChange={(open) => { if (!open) setMemberToDelete(null); }}>
         <AlertDialogContent>

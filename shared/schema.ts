@@ -273,6 +273,7 @@ export const salesAppointmentMembers = pgTable("sales_appointment_members", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   name: text("name").notNull(),
   active: boolean("active").notNull().default(true),
+  userId: integer("user_id").references(() => users.id),
   startDate: text("start_date"),
   phone: text("phone"),
   email: text("email"),
