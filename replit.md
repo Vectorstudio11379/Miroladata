@@ -148,6 +148,16 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 - Tools (Sheet Cleaner, Mirowatch)
 - Admin (Manage Team)
 
+## Nigerian Team Hierarchy
+- 3-tier hierarchy: Executive (highest), Commander (middle), Agent (lowest)
+- `hierarchyLevel` field on `nigerian_team_members` table (default: "agent")
+- Executives can see all details about all team members
+- Commanders can see all details EXCEPT salary of members ranked above them (Executives)
+- Agents get the label but no access to team management (won't have nigerian_team VIEW permission)
+- Backend filters salary to null for members ranked above the requesting user
+- Hierarchy level set during Nigerian account approval and editable via edit dialog
+- Hierarchy badge shown on Nigerian team cards (gold for Executive, blue for Commander, gray for Agent)
+
 ## Permissions System
 - DB sections (DATA_SHEETS, CLEANING_OPS, SALES): permissions stored with sectionId reference
 - Virtual sections (TOOLS, ADMIN): permissions stored with sectionId=null, subsection key prefixed (e.g., tools_section, tools_sheet_cleaner, admin_section, admin_manage_team, admin_nigerian_team)

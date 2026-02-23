@@ -553,6 +553,7 @@ export const nigerianTeamMembers = pgTable("nigerian_team_members", {
   salary: real("salary").notNull().default(0),
   startDate: text("start_date"),
   status: text("nigerian_member_status").notNull().default("active"),
+  hierarchyLevel: text("hierarchy_level").notNull().default("agent"),
   notes: text("notes"),
   onboardingCompleted: boolean("onboarding_completed").notNull().default(false),
   firedAt: timestamp("fired_at"),

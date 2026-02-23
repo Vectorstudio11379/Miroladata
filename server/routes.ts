@@ -329,6 +329,7 @@ export async function registerRoutes(
           name: request.name,
           position: request.position || nigerianFields?.position || "",
           salary: nigerianFields?.salary ?? 0,
+          hierarchyLevel: nigerianFields?.hierarchyLevel || "agent",
           address: nigerianFields?.address || null,
           city: nigerianFields?.city || null,
           state: nigerianFields?.state || null,
@@ -1250,9 +1251,26 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/nigerian-team", requireVirtualAccess("ADMIN", "nigerian_team", "VIEW"), async (_req: Request, res: Response) => {
+  app.get("/api/nigerian-team", requireVirtualAccess("ADMIN", "nigerian_team", "VIEW"), async (req: Request, res: Response) => {
     const members = await storage.getNigerianTeamMembers();
-    res.json(members);
+    const requestingUser = await storage.getUser(req.session.userId!);
+    if (requestingUser?.role === "admin") {
+      return res.json(members);
+    }
+    const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+    const requesterLevel = requesterNigerian?.hierarchyLevel || "agent";
+
+    const HIERARCHY_RANK: Record<string, number> = { agent: 0, commander: 1, executive: 2 };
+    const requesterRank = HIERARCHY_RANK[requesterLevel] ?? 0;
+
+    const filtered = members.map(m => {
+      const memberRank = HIERARCHY_RANK[m.hierarchyLevel || "agent"] ?? 0;
+      if (memberRank > requesterRank) {
+        return { ...m, salary: null };
+      }
+      return m;
+    });
+    res.json(filtered);
   });
 
   app.get("/api/nigerian-team/:id", requireVirtualAccess("ADMIN", "nigerian_team", "VIEW"), async (req: Request, res: Response) => {

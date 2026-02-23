@@ -100,6 +100,7 @@ type NigerianFieldsType = {
   startDate: string;
   notes: string;
   position?: string;
+  hierarchyLevel?: string;
 };
 
 function NigerianFieldsForm({ fields, setFields, showPosition }: {
@@ -119,9 +120,24 @@ function NigerianFieldsForm({ fields, setFields, showPosition }: {
           <Input value={fields.position || ""} onChange={(e) => update("position", e.target.value)} placeholder="e.g. Team Lead" data-testid="input-ng-position" />
         </div>
       )}
-      <div className="space-y-1">
-        <Label className="text-xs">Monthly Salary (₦) *</Label>
-        <Input type="number" value={fields.salary || ""} onChange={(e) => update("salary", Number(e.target.value))} placeholder="e.g. 150000" data-testid="input-ng-salary" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className="space-y-1">
+          <Label className="text-xs">Monthly Salary (₦) *</Label>
+          <Input type="number" value={fields.salary || ""} onChange={(e) => update("salary", Number(e.target.value))} placeholder="e.g. 150000" data-testid="input-ng-salary" />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">Hierarchy Level</Label>
+          <select
+            className="w-full rounded-md border bg-background px-3 py-2 text-sm h-9"
+            value={fields.hierarchyLevel || "agent"}
+            onChange={(e) => update("hierarchyLevel", e.target.value)}
+            data-testid="select-ng-hierarchy"
+          >
+            <option value="agent">Agent</option>
+            <option value="commander">Commander</option>
+            <option value="executive">Executive</option>
+          </select>
+        </div>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div className="space-y-1">
@@ -500,7 +516,7 @@ export default function AdminUsers() {
   const [approveId, setApproveId] = useState<number | null>(null);
   const [approvePermMap, setApprovePermMap] = useState<Record<string, string>>({});
   const [approveNigerianFields, setApproveNigerianFields] = useState({
-    salary: 0, address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "",
+    salary: 0, address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "", hierarchyLevel: "agent",
   });
 
   const approveRequest = pendingRequests?.find(r => r.id === approveId);
@@ -523,7 +539,7 @@ export default function AdminUsers() {
       toast({ title: "Account approved", description: approveRequest?.teamType === "nigerian" ? "Added to Nigerian team. They can now sign in." : "The team member can now sign in." });
       setApproveId(null);
       setApprovePermMap({});
-      setApproveNigerianFields({ salary: 0, address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "" });
+      setApproveNigerianFields({ salary: 0, address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "", hierarchyLevel: "agent" });
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -532,7 +548,7 @@ export default function AdminUsers() {
 
   const [switchToNigerianId, setSwitchToNigerianId] = useState<number | null>(null);
   const [switchFields, setSwitchFields] = useState<NigerianFieldsType>({
-    salary: 0, position: "", address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "",
+    salary: 0, position: "", address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "", hierarchyLevel: "agent",
   });
 
   const switchToNigerianUser = users?.find(u => u.id === switchToNigerianId);
@@ -589,11 +605,11 @@ export default function AdminUsers() {
   const [showNigerianForm, setShowNigerianForm] = useState(false);
   const [editingNigerianId, setEditingNigerianId] = useState<number | null>(null);
   const [nigerianForm, setNigerianForm] = useState({
-    name: "", birthday: "", address: "", city: "", state: "", phone: "", email: "", position: "", salary: 0, startDate: "", status: "active", notes: "",
+    name: "", birthday: "", address: "", city: "", state: "", phone: "", email: "", position: "", salary: 0, startDate: "", status: "active", notes: "", hierarchyLevel: "agent",
   });
 
   const resetNigerianForm = () => {
-    setNigerianForm({ name: "", birthday: "", address: "", city: "", state: "", phone: "", email: "", position: "", salary: 0, startDate: "", status: "active", notes: "" });
+    setNigerianForm({ name: "", birthday: "", address: "", city: "", state: "", phone: "", email: "", position: "", salary: 0, startDate: "", status: "active", notes: "", hierarchyLevel: "agent" });
     setEditingNigerianId(null);
     setShowNigerianForm(false);
   };
@@ -603,6 +619,7 @@ export default function AdminUsers() {
       name: m.name, birthday: m.birthday || "", address: m.address || "", city: m.city || "", state: m.state || "",
       phone: m.phone || "", email: m.email || "", position: m.position || "",
       salary: m.salary, startDate: m.startDate || "", status: m.status, notes: m.notes || "",
+      hierarchyLevel: m.hierarchyLevel || "agent",
     });
     setEditingNigerianId(m.id);
     setShowNigerianForm(true);
@@ -1053,6 +1070,18 @@ export default function AdminUsers() {
                               </Badge>
                             </div>
                             {m.position && <p className="text-sm text-muted-foreground" data-testid={`text-nigerian-position-${m.id}`}>{m.position}</p>}
+                            {m.hierarchyLevel && (
+                              <Badge
+                                className={
+                                  m.hierarchyLevel === "executive" ? "bg-amber-600 text-white" :
+                                  m.hierarchyLevel === "commander" ? "bg-blue-600 text-white" :
+                                  "bg-gray-500 text-white"
+                                }
+                                data-testid={`badge-hierarchy-${m.id}`}
+                              >
+                                {m.hierarchyLevel.charAt(0).toUpperCase() + m.hierarchyLevel.slice(1)}
+                              </Badge>
+                            )}
                             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                               {(m.address || m.city || m.state) && <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{[m.address, m.city, m.state].filter(Boolean).join(", ")}</span>}
                               {m.phone && <span className="flex items-center gap-1"><Phone className="w-3 h-3" />{m.phone}</span>}
@@ -1060,10 +1089,16 @@ export default function AdminUsers() {
                               {m.birthday && <span className="flex items-center gap-1"><CalendarIcon className="w-3 h-3" />Born: {m.birthday}</span>}
                               {m.startDate && <span className="flex items-center gap-1"><CalendarIcon className="w-3 h-3" />Started: {m.startDate}</span>}
                             </div>
-                            <p className="text-sm font-semibold text-green-700 dark:text-green-400" data-testid={`text-nigerian-salary-${m.id}`}>
-                              ₦{(m.salary || 0).toLocaleString()}/mo
-                              {ngnToUsd > 0 && <span className="text-muted-foreground font-normal ml-2">(${((m.salary || 0) * ngnToUsd).toFixed(2)} USD)</span>}
-                            </p>
+                            {m.salary != null ? (
+                              <p className="text-sm font-semibold text-green-700 dark:text-green-400" data-testid={`text-nigerian-salary-${m.id}`}>
+                                ₦{(m.salary || 0).toLocaleString()}/mo
+                                {ngnToUsd > 0 && <span className="text-muted-foreground font-normal ml-2">(${((m.salary || 0) * ngnToUsd).toFixed(2)} USD)</span>}
+                              </p>
+                            ) : (
+                              <p className="text-sm text-muted-foreground italic" data-testid={`text-nigerian-salary-${m.id}`}>
+                                Salary hidden
+                              </p>
+                            )}
                             {m.notes && <p className="text-xs text-muted-foreground italic">{m.notes}</p>}
                           </div>
                         </div>
@@ -1141,6 +1176,19 @@ export default function AdminUsers() {
               <div className="space-y-1">
                 <Label>Monthly Salary (₦) *</Label>
                 <Input type="number" min={0} value={nigerianForm.salary || ""} onChange={e => setNigerianForm(p => ({ ...p, salary: Number(e.target.value) }))} required data-testid="input-nigerian-salary" />
+              </div>
+              <div className="space-y-1">
+                <Label>Hierarchy Level</Label>
+                <Select value={nigerianForm.hierarchyLevel || "agent"} onValueChange={v => setNigerianForm(p => ({ ...p, hierarchyLevel: v }))}>
+                  <SelectTrigger data-testid="select-nigerian-hierarchy">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="agent">Agent</SelectItem>
+                    <SelectItem value="commander">Commander</SelectItem>
+                    <SelectItem value="executive">Executive</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-1">
                 <Label>Phone</Label>
