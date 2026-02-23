@@ -295,8 +295,7 @@ export function AppSidebar() {
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
                       ))}
-                      {user?.role === "admin" && (
-                        <>
+                      {canSee("DATA_SHEETS", "create_sheets") && (
                           <SidebarMenuSubItem>
                             <SidebarMenuSubButton
                               onClick={() => handleNewSheet("STATE_SHEET")}
@@ -307,6 +306,8 @@ export function AppSidebar() {
                               <span>New Sheet</span>
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
+                      )}
+                      {canSee("DATA_SHEETS", "upload_sheets") && (
                           <SidebarMenuSubItem>
                             <SidebarMenuSubButton
                               onClick={() => handleUploadSheet("STATE_SHEET")}
@@ -317,9 +318,8 @@ export function AppSidebar() {
                               <span>Upload Sheet</span>
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
-                        </>
                       )}
-                      {(stateSheets || []).length === 0 && !user?.role?.includes("admin") && (
+                      {(stateSheets || []).length === 0 && !canSee("DATA_SHEETS", "create_sheets") && (
                         <p className="text-xs text-muted-foreground px-3 py-1.5">No sheets</p>
                       )}
                     </SidebarMenuSub>
@@ -348,8 +348,7 @@ export function AppSidebar() {
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
                       ))}
-                      {user?.role === "admin" && (
-                        <>
+                      {canSee("DATA_SHEETS", "create_sheets") && (
                           <SidebarMenuSubItem>
                             <SidebarMenuSubButton
                               onClick={() => handleNewSheet("BUSINESS_SHEET")}
@@ -360,6 +359,8 @@ export function AppSidebar() {
                               <span>New Sheet</span>
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
+                      )}
+                      {canSee("DATA_SHEETS", "upload_sheets") && (
                           <SidebarMenuSubItem>
                             <SidebarMenuSubButton
                               onClick={() => handleUploadSheet("BUSINESS_SHEET")}
@@ -370,9 +371,8 @@ export function AppSidebar() {
                               <span>Upload Sheet</span>
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
-                        </>
                       )}
-                      {(businessSheets || []).length === 0 && !user?.role?.includes("admin") && (
+                      {(businessSheets || []).length === 0 && !canSee("DATA_SHEETS", "create_sheets") && (
                         <p className="text-xs text-muted-foreground px-3 py-1.5">No sheets</p>
                       )}
                     </SidebarMenuSub>

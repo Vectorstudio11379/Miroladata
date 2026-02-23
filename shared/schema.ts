@@ -108,6 +108,12 @@ export const permissions = pgTable("permissions", {
 });
 
 export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
+  DATA_SHEETS: [
+    { key: "state_sheets", label: "State Data Sheets" },
+    { key: "business_sheets", label: "Business Data Sheets" },
+    { key: "create_sheets", label: "Create New Sheets" },
+    { key: "upload_sheets", label: "Upload Sheets" },
+  ],
   CLEANING_OPS: [
     { key: "accounts", label: "Accounts / Buildings" },
     { key: "complaints", label: "Complaints" },

@@ -49,6 +49,18 @@ export default function SectionView() {
     queryKey: ["/api/collections"],
   });
 
+  type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
+  const { data: myPerms } = useQuery<MyPermissions>({ queryKey: ["/api/my-permissions"] });
+
+  const canDo = (sectionType: string, subsection: string): boolean => {
+    if (!myPerms) return false;
+    if (myPerms.isAdmin) return true;
+    const sAccess = myPerms.access[sectionType];
+    if (!sAccess) return false;
+    const level = sAccess[subsection] || sAccess._section || "NONE";
+    return level === "EDIT";
+  };
+
   const createTableMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", `/api/sections/${sectionId}/tables`, {
@@ -151,7 +163,7 @@ export default function SectionView() {
             />
           </div>
         </div>
-        {user?.role === "admin" && (
+        {canDo("DATA_SHEETS", "create_sheets") && (
           <Dialog open={showNewTable} onOpenChange={setShowNewTable}>
             <DialogTrigger asChild>
               <Button data-testid="button-new-table">
@@ -317,7 +329,7 @@ export default function SectionView() {
             <p className="text-sm text-muted-foreground mb-4">
               Create a table to start managing data in this section.
             </p>
-            {user?.role === "admin" && (
+            {canDo("DATA_SHEETS", "create_sheets") && (
               <Button onClick={() => setShowNewTable(true)}>
                 <Plus className="w-4 h-4 mr-2" />
                 Create Table
