@@ -147,6 +147,19 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 - Backend `requireVirtualAccess(type, subsection, level)` middleware for route guards
 - `checkVirtualSectionAccess` helper checks virtual section permissions with inheritance
 
+## Mirowatch (Activity Monitoring)
+- Comprehensive activity logging across all team member actions
+- Schema: `activity_logs` table with userId, userName, action, category, targetType, targetId, targetName, details (JSONB), ipAddress, duration, createdAt
+- Middleware: `server/activity-logger.ts` intercepts mutating requests (POST/PATCH/DELETE) and exports, logs successful operations
+- Route mappings define human-readable action descriptions per endpoint
+- Actions tracked: CREATE, UPDATE, DELETE, LOGIN, LOGOUT, IMPORT_CSV, EXPORT, FIRE, REINSTATE, APPROVE, DECLINE, UPLOAD, RUN, SAVE, CONFIGURE, UPDATE_PERMISSIONS, ROLE_CHANGE, BATCH_UPDATE, ADD_SHEET, REMOVE_SHEET
+- Categories: AUTH, DATA_SHEETS, CLEANING_OPS, SALES, TOOLS, ADMIN
+- API: GET `/api/mirowatch/logs` (paginated, filterable), GET `/api/mirowatch/stats` (aggregates), GET `/api/mirowatch/users`
+- Protected by requireVirtualAccess("TOOLS", "mirowatch", "VIEW")
+- Frontend: `/mirowatch` route with `client/src/pages/mirowatch.tsx`
+- Features: real-time feed (30s auto-refresh), filters (user, action, category, search), stats cards, expandable log details, pagination
+- Sidebar: Under Tools section, requires canSee("TOOLS", "mirowatch")
+
 ## Sections
 - DATA_SHEETS: Lead data sheets with metadata (sheetCategory, state, businessType)
 - SALES: Sales tracking (Appointment Setting module)

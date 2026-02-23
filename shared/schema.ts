@@ -121,6 +121,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
   ],
   TOOLS: [
     { key: "sheet_cleaner", label: "Sheet Cleaner" },
+    { key: "mirowatch", label: "Mirowatch" },
   ],
   ADMIN: [
     { key: "manage_team", label: "Manage Team" },
@@ -539,3 +540,22 @@ export const nigerianTeamMembers = pgTable("nigerian_team_members", {
 export const insertNigerianTeamMemberSchema = createInsertSchema(nigerianTeamMembers).omit({ id: true, createdAt: true });
 export type NigerianTeamMember = typeof nigerianTeamMembers.$inferSelect;
 export type InsertNigerianTeamMember = z.infer<typeof insertNigerianTeamMemberSchema>;
+
+export const activityLogs = pgTable("activity_logs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id),
+  userName: text("user_name").notNull(),
+  action: text("action").notNull(),
+  category: text("category").notNull(),
+  targetType: text("target_type"),
+  targetId: text("target_id"),
+  targetName: text("target_name"),
+  details: jsonb("details").$type<Record<string, any>>(),
+  ipAddress: text("ip_address"),
+  duration: integer("duration"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertActivityLogSchema = createInsertSchema(activityLogs).omit({ id: true, createdAt: true });
+export type ActivityLog = typeof activityLogs.$inferSelect;
+export type InsertActivityLog = z.infer<typeof insertActivityLogSchema>;

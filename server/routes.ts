@@ -11,6 +11,7 @@ import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema,
 import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
+import { activityLoggerMiddleware, logLogout } from "./activity-logger";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
 
@@ -161,6 +162,8 @@ export async function registerRoutes(
     })
   );
 
+  app.use(activityLoggerMiddleware);
+
   app.post("/api/auth/login", async (req: Request, res: Response) => {
     try {
       const { username, password } = req.body;
@@ -196,7 +199,13 @@ export async function registerRoutes(
     res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt });
   });
 
-  app.post("/api/auth/logout", (req: Request, res: Response) => {
+  app.post("/api/auth/logout", async (req: Request, res: Response) => {
+    const userId = req.session.userId;
+    if (userId) {
+      const user = await storage.getUser(userId);
+      const ip = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.socket.remoteAddress || undefined;
+      await logLogout(userId, user?.name || user?.username || "Unknown", ip);
+    }
     req.session.destroy(() => {});
     res.json({ ok: true });
   });
@@ -2407,6 +2416,42 @@ ${signature}`;
     if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     await storage.deleteBreakIn(Number(req.params.id));
     res.json({ success: true });
+  });
+
+  app.get("/api/mirowatch/logs", requireVirtualAccess("TOOLS", "mirowatch", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const result = await storage.getActivityLogs({
+        userId: req.query.userId ? Number(req.query.userId) : undefined,
+        action: req.query.action as string | undefined,
+        category: req.query.category as string | undefined,
+        targetType: req.query.targetType as string | undefined,
+        dateFrom: req.query.dateFrom as string | undefined,
+        dateTo: req.query.dateTo as string | undefined,
+        search: req.query.search as string | undefined,
+        page: Number(req.query.page) || 1,
+        limit: Number(req.query.limit) || 50,
+      });
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/mirowatch/stats", requireVirtualAccess("TOOLS", "mirowatch", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const stats = await storage.getActivityLogStats(
+        req.query.dateFrom as string | undefined,
+        req.query.dateTo as string | undefined,
+      );
+      res.json(stats);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/mirowatch/users", requireVirtualAccess("TOOLS", "mirowatch", "VIEW"), async (_req: Request, res: Response) => {
+    const userList = await storage.getAllUsers();
+    res.json(userList.map(u => ({ id: u.id, username: u.username, name: u.name, role: u.role })));
   });
 
   return httpServer;

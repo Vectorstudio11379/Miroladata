@@ -5,7 +5,7 @@ import {
   collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords, cleaningAccounts,
   partners, complaints, salesAppointmentMembers, salesAppointmentDailyStats,
   salespersonProfiles, physicalSalesWalkthroughs, physicalSalesSowAreas, physicalSalesSowTasks,
-  salesBookings, salesBookingRecordings, breakIns, nigerianTeamMembers,
+  salesBookings, salesBookingRecordings, breakIns, nigerianTeamMembers, activityLogs,
   type User, type InsertUser,
   type Section, type InsertSection,
   type Table, type InsertTable,
@@ -32,6 +32,7 @@ import {
   type SalesBookingRecording,
   type BreakIn, type InsertBreakIn,
   type NigerianTeamMember, type InsertNigerianTeamMember,
+  type ActivityLog, type InsertActivityLog,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -201,6 +202,20 @@ export interface IStorage {
   deleteNigerianTeamMember(id: number): Promise<void>;
   fireNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined>;
   reinstateNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined>;
+
+  createActivityLog(data: InsertActivityLog): Promise<ActivityLog>;
+  getActivityLogs(filters: {
+    userId?: number;
+    action?: string;
+    category?: string;
+    targetType?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    search?: string;
+    page: number;
+    limit: number;
+  }): Promise<{ logs: ActivityLog[]; total: number }>;
+  getActivityLogStats(dateFrom?: string, dateTo?: string): Promise<any>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1063,6 +1078,81 @@ export class DatabaseStorage implements IStorage {
   async reinstateNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined> {
     const [reinstated] = await db.update(nigerianTeamMembers).set({ firedAt: null }).where(eq(nigerianTeamMembers.id, id)).returning();
     return reinstated;
+  }
+
+  async createActivityLog(data: InsertActivityLog): Promise<ActivityLog> {
+    const [log] = await db.insert(activityLogs).values(data).returning();
+    return log;
+  }
+
+  async getActivityLogs(filters: {
+    userId?: number;
+    action?: string;
+    category?: string;
+    targetType?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    search?: string;
+    page: number;
+    limit: number;
+  }): Promise<{ logs: ActivityLog[]; total: number }> {
+    const conditions: any[] = [];
+    if (filters.userId) conditions.push(eq(activityLogs.userId, filters.userId));
+    if (filters.action) conditions.push(eq(activityLogs.action, filters.action));
+    if (filters.category) conditions.push(eq(activityLogs.category, filters.category));
+    if (filters.targetType) conditions.push(eq(activityLogs.targetType, filters.targetType));
+    if (filters.dateFrom) conditions.push(sql`${activityLogs.createdAt} >= ${filters.dateFrom}::timestamp`);
+    if (filters.dateTo) conditions.push(sql`${activityLogs.createdAt} <= ${filters.dateTo}::timestamp`);
+    if (filters.search) {
+      conditions.push(or(
+        sql`${activityLogs.targetName} ILIKE ${'%' + filters.search + '%'}`,
+        sql`${activityLogs.userName} ILIKE ${'%' + filters.search + '%'}`
+      ));
+    }
+
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+    const offset = (filters.page - 1) * filters.limit;
+
+    const [totalResult] = await db.select({ count: count() }).from(activityLogs).where(where);
+    const logs = await db.select().from(activityLogs).where(where).orderBy(desc(activityLogs.createdAt)).limit(filters.limit).offset(offset);
+
+    return { logs, total: totalResult?.count || 0 };
+  }
+
+  async getActivityLogStats(dateFrom?: string, dateTo?: string): Promise<any> {
+    const conditions: any[] = [];
+    if (dateFrom) conditions.push(sql`${activityLogs.createdAt} >= ${dateFrom}::timestamp`);
+    if (dateTo) conditions.push(sql`${activityLogs.createdAt} <= ${dateTo}::timestamp`);
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const byUser = await db.select({
+      userId: activityLogs.userId,
+      userName: activityLogs.userName,
+      count: count(),
+    }).from(activityLogs).where(where).groupBy(activityLogs.userId, activityLogs.userName).orderBy(desc(count()));
+
+    const byCategory = await db.select({
+      category: activityLogs.category,
+      count: count(),
+    }).from(activityLogs).where(where).groupBy(activityLogs.category);
+
+    const byAction = await db.select({
+      action: activityLogs.action,
+      count: count(),
+    }).from(activityLogs).where(where).groupBy(activityLogs.action);
+
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const [todayCount] = await db.select({ count: count() }).from(activityLogs).where(
+      sql`${activityLogs.createdAt} >= ${todayStart.toISOString()}::timestamp`
+    );
+
+    return {
+      byUser,
+      byCategory,
+      byAction,
+      todayTotal: todayCount?.count || 0,
+    };
   }
 }
 
