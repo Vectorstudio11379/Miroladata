@@ -1798,8 +1798,6 @@ export async function registerRoutes(
 
   app.post("/api/cleaning-accounts", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "EDIT"))) return res.status(403).json({ message: "No access" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     const parsed = insertCleaningAccountSchema.safeParse({ ...req.body, createdById: req.session.userId });
     if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
     const account = await storage.createCleaningAccount(parsed.data);
@@ -1808,8 +1806,6 @@ export async function registerRoutes(
 
   app.patch("/api/cleaning-accounts/:id", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "EDIT"))) return res.status(403).json({ message: "No access" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     const allowedFields = ["name", "address", "city", "state", "zip", "startDate", "grossRevenue",
       "laborCost", "frequency", "cleaningSchedule", "scopeNotes", "scopeOfWorkFile", "contactName", "contactEmail", "contactPhone",
       "pointOfContact", "buildingType", "status", "notes"];
@@ -1824,8 +1820,6 @@ export async function registerRoutes(
 
   app.delete("/api/cleaning-accounts/:id", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "EDIT"))) return res.status(403).json({ message: "No access" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     await storage.deleteCleaningAccount(Number(req.params.id));
     res.json({ success: true });
   });
@@ -1837,8 +1831,6 @@ export async function registerRoutes(
 
   app.post("/api/cleaning-accounts/:id/scope-pdf", requireAuth, upload.single("file"), async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "EDIT"))) return res.status(403).json({ message: "No access" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     const accountId = Number(req.params.id);
     const account = await storage.getCleaningAccount(accountId);
     if (!account) return res.status(404).json({ message: "Account not found" });
@@ -1873,8 +1865,6 @@ export async function registerRoutes(
 
   app.delete("/api/cleaning-accounts/:id/scope-pdf", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "EDIT"))) return res.status(403).json({ message: "No access" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     const accountId = Number(req.params.id);
     const account = await storage.getCleaningAccount(accountId);
     if (!account || !account.scopeOfWorkFile) return res.status(404).json({ message: "No file to delete" });
@@ -1901,8 +1891,6 @@ export async function registerRoutes(
 
   app.post("/api/partners", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "partners", "EDIT"))) return res.status(403).json({ message: "No access" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     const parsed = insertPartnerSchema.safeParse({ ...req.body, createdById: req.session.userId });
     if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
     const partner = await storage.createPartner(parsed.data);
@@ -1911,8 +1899,6 @@ export async function registerRoutes(
 
   app.patch("/api/partners/:id", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "partners", "EDIT"))) return res.status(403).json({ message: "No access" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     const allowedFields = ["name", "phone", "email", "region", "status", "startDate", "payRate", "notes"];
     const updates: Record<string, any> = {};
     for (const key of allowedFields) {
@@ -1925,8 +1911,6 @@ export async function registerRoutes(
 
   app.delete("/api/partners/:id", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "partners", "EDIT"))) return res.status(403).json({ message: "No access" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     await storage.deletePartner(Number(req.params.id));
     res.json({ success: true });
   });
@@ -1946,8 +1930,6 @@ export async function registerRoutes(
 
   app.post("/api/complaints", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "complaints", "EDIT"))) return res.status(403).json({ message: "No access" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     const parsed = insertComplaintSchema.safeParse({ ...req.body, createdById: req.session.userId });
     if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
     const complaint = await storage.createComplaint(parsed.data);
@@ -1956,8 +1938,6 @@ export async function registerRoutes(
 
   app.patch("/api/complaints/:id", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "complaints", "EDIT"))) return res.status(403).json({ message: "No access" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     const allowedFields = ["dateOfComplaint", "accountId", "accountName", "partnerId", "partnerName",
       "complaintType", "severity", "description", "status", "resolutionNotes"];
     const updates: Record<string, any> = {};
@@ -1971,8 +1951,6 @@ export async function registerRoutes(
 
   app.delete("/api/complaints/:id", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "complaints", "EDIT"))) return res.status(403).json({ message: "No access" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     await storage.deleteComplaint(Number(req.params.id));
     res.json({ success: true });
   });
@@ -2550,8 +2528,6 @@ ${signature}`;
 
   app.delete("/api/sales/bookings/:id", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSalesAccess(req.session.userId!, "EDIT", "sales_calendar"))) return res.status(403).json({ message: "No access" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     const recordings = await storage.getSalesBookingRecordings(Number(req.params.id));
     for (const rec of recordings) {
       const fp = path.join(recordingsDir, rec.filename);
@@ -2635,8 +2611,6 @@ ${signature}`;
 
   app.delete("/api/break-ins/:id", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "cleaning_calendar", "EDIT"))) return res.status(403).json({ message: "No access" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin") return res.status(403).json({ message: "Admin only" });
     await storage.deleteBreakIn(Number(req.params.id));
     res.json({ success: true });
   });
