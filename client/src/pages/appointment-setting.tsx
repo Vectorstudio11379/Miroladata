@@ -205,11 +205,25 @@ export default function AppointmentSettingPage() {
   });
 
   const saveStat = useMutation({
-    mutationFn: async (data: any) => {
-      await apiRequest("POST", "/api/sales/appointment/stats", data);
+    mutationFn: async (data: { memberId: number; date: string; field: string; value: number }) => {
+      const res = await apiRequest("PATCH", "/api/sales/appointment/stats", data);
+      return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/stats"] });
+    onSuccess: (updatedStat: any) => {
+      queryClient.setQueryData(
+        ["/api/sales/appointment/stats", { from: selectedDate, to: selectedDate }],
+        (old: any[] | undefined) => {
+          if (!old) return [updatedStat];
+          const idx = old.findIndex((s: any) => s.memberId === updatedStat.memberId && s.date === updatedStat.date);
+          if (idx >= 0) {
+            const newArr = [...old];
+            newArr[idx] = updatedStat;
+            return newArr;
+          }
+          return [...old, updatedStat];
+        }
+      );
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/stats", "all-time"] });
     },
   });
 
@@ -287,22 +301,8 @@ export default function AppointmentSettingPage() {
   }
 
   function handleCellChange(memberId: number, field: StatKey, value: string) {
-    const existing = getStatForMember(memberId, dailyStats);
     const numVal = field === "avgCallTimeSeconds" ? parseCallTime(value) : (parseInt(value) || 0);
-    const data: any = {
-      memberId,
-      date: selectedDate,
-      bookings: existing?.bookings || 0,
-      dms: existing?.dms || 0,
-      emails: existing?.emails || 0,
-      peopleSpokenTo: existing?.peopleSpokenTo || 0,
-      dials: existing?.dials || 0,
-      dmNames: existing?.dmNames || 0,
-      callbacks: existing?.callbacks || 0,
-      avgCallTimeSeconds: existing?.avgCallTimeSeconds || 0,
-      [field]: numVal,
-    };
-    saveStat.mutate(data);
+    saveStat.mutate({ memberId, date: selectedDate, field, value: numVal });
   }
 
   return (

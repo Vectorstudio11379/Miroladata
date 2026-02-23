@@ -158,6 +158,7 @@ export interface IStorage {
   getAllSalesAppointmentDailyStats(): Promise<SalesAppointmentDailyStats[]>;
   upsertSalesAppointmentDailyStats(data: InsertSalesAppointmentDailyStats): Promise<SalesAppointmentDailyStats>;
   upsertSalesAppointmentDailyStatsBatch(data: InsertSalesAppointmentDailyStats[]): Promise<SalesAppointmentDailyStats[]>;
+  patchSalesAppointmentDailyStat(memberId: number, date: string, field: string, value: number): Promise<SalesAppointmentDailyStats>;
   deleteSalesAppointmentDailyStats(id: number): Promise<void>;
 
   getSalespersonProfile(userId: number): Promise<SalespersonProfile | undefined>;
@@ -885,6 +886,31 @@ export class DatabaseStorage implements IStorage {
       return updated;
     }
     const [created] = await db.insert(salesAppointmentDailyStats).values(data as any).returning();
+    return created;
+  }
+
+  async patchSalesAppointmentDailyStat(memberId: number, date: string, field: string, value: number): Promise<SalesAppointmentDailyStats> {
+    const validFields = ["bookings", "dms", "emails", "peopleSpokenTo", "dials", "dmNames", "callbacks", "avgCallTimeSeconds"];
+    if (!validFields.includes(field)) throw new Error(`Invalid field: ${field}`);
+    const existing = await db.select().from(salesAppointmentDailyStats)
+      .where(and(
+        eq(salesAppointmentDailyStats.memberId, memberId),
+        eq(salesAppointmentDailyStats.date, date)
+      ));
+    if (existing.length > 0) {
+      const [updated] = await db.update(salesAppointmentDailyStats)
+        .set({ [field]: value, updatedAt: new Date() } as any)
+        .where(eq(salesAppointmentDailyStats.id, existing[0].id))
+        .returning();
+      return updated;
+    }
+    const newData: any = {
+      memberId, date,
+      bookings: 0, dms: 0, emails: 0, peopleSpokenTo: 0,
+      dials: 0, dmNames: 0, callbacks: 0, avgCallTimeSeconds: 0,
+      [field]: value,
+    };
+    const [created] = await db.insert(salesAppointmentDailyStats).values(newData).returning();
     return created;
   }
 

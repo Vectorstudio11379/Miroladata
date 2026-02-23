@@ -2047,6 +2047,20 @@ export async function registerRoutes(
     res.json(stat);
   });
 
+  app.patch("/api/sales/appointment/stats", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "appointment_setting"))) return res.status(403).json({ message: "No access" });
+    const { memberId, date, field, value } = req.body;
+    if (!memberId || !date || !field || value === undefined) {
+      return res.status(400).json({ message: "memberId, date, field, and value are required" });
+    }
+    try {
+      const stat = await storage.patchSalesAppointmentDailyStat(memberId, date, field, typeof value === "number" ? value : parseInt(value) || 0);
+      res.json(stat);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
   app.post("/api/sales/appointment/stats/batch", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSalesAccess(req.session.userId!, "EDIT", "appointment_setting"))) return res.status(403).json({ message: "No access" });
     const { entries } = req.body;
