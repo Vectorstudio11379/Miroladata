@@ -590,9 +590,12 @@ export default function AdminUsers() {
     },
   });
 
-  const { data: nigerianTeam, isLoading: loadingNigerian } = useQuery<NigerianTeamMember[]>({
+  const { data: nigerianTeamData, isLoading: loadingNigerian } = useQuery<{ members: NigerianTeamMember[]; requesterHierarchy: string }>({
     queryKey: ["/api/nigerian-team"],
   });
+  const nigerianTeam = nigerianTeamData?.members;
+  const requesterHierarchy = nigerianTeamData?.requesterHierarchy || "agent";
+  const canSeeSalaryTotals = requesterHierarchy === "admin" || requesterHierarchy === "executive";
 
   const { data: firedNigerianTeam } = useQuery<NigerianTeamMember[]>({
     queryKey: ["/api/nigerian-team/fired"],
@@ -769,7 +772,7 @@ export default function AdminUsers() {
                       <Button
                         size="sm"
                         variant="default"
-                        onClick={() => { setApproveId(req.id); setApprovePermMap({}); setApproveNigerianFields({ salary: 0, address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "" }); }}
+                        onClick={() => { setApproveId(req.id); setApprovePermMap({}); setApproveNigerianFields({ salary: 0, address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "", hierarchyLevel: "agent" }); }}
                         data-testid={`button-approve-${req.id}`}
                       >
                         <Check className="w-4 h-4 mr-1" />
@@ -1028,25 +1031,27 @@ export default function AdminUsers() {
               </Button>
             </div>
 
-            <div className="bg-green-50 dark:bg-green-950/20 border-b border-green-600/20 p-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="bg-white dark:bg-green-900/30 rounded-lg p-4 border border-green-200 dark:border-green-800">
-                  <p className="text-xs text-green-600 dark:text-green-400 font-medium uppercase tracking-wider">Total Monthly Cost (NGN)</p>
-                  <p className="text-2xl font-bold text-green-800 dark:text-green-200 mt-1" data-testid="text-total-naira">
-                    ₦{totalNairaSalary.toLocaleString()}
-                  </p>
-                </div>
-                <div className="bg-white dark:bg-green-900/30 rounded-lg p-4 border border-green-200 dark:border-green-800">
-                  <p className="text-xs text-green-600 dark:text-green-400 font-medium uppercase tracking-wider">Converted to USD</p>
-                  <p className="text-2xl font-bold text-green-800 dark:text-green-200 mt-1" data-testid="text-total-usd">
-                    {ngnToUsd > 0 ? `$${(totalNairaSalary * ngnToUsd).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "Loading rate..."}
-                  </p>
-                  {ngnToUsd > 0 && (
-                    <p className="text-xs text-muted-foreground mt-1">Rate: 1 NGN = ${ngnToUsd.toFixed(6)} USD</p>
-                  )}
+            {canSeeSalaryTotals && (
+              <div className="bg-green-50 dark:bg-green-950/20 border-b border-green-600/20 p-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="bg-white dark:bg-green-900/30 rounded-lg p-4 border border-green-200 dark:border-green-800">
+                    <p className="text-xs text-green-600 dark:text-green-400 font-medium uppercase tracking-wider">Total Monthly Cost (NGN)</p>
+                    <p className="text-2xl font-bold text-green-800 dark:text-green-200 mt-1" data-testid="text-total-naira">
+                      ₦{totalNairaSalary.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="bg-white dark:bg-green-900/30 rounded-lg p-4 border border-green-200 dark:border-green-800">
+                    <p className="text-xs text-green-600 dark:text-green-400 font-medium uppercase tracking-wider">Converted to USD</p>
+                    <p className="text-2xl font-bold text-green-800 dark:text-green-200 mt-1" data-testid="text-total-usd">
+                      {ngnToUsd > 0 ? `$${(totalNairaSalary * ngnToUsd).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "Loading rate..."}
+                    </p>
+                    {ngnToUsd > 0 && (
+                      <p className="text-xs text-muted-foreground mt-1">Rate: 1 NGN = ${ngnToUsd.toFixed(6)} USD</p>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             <div className="p-4 space-y-3">
               {loadingNigerian ? (
@@ -1419,6 +1424,20 @@ export default function AdminUsers() {
                   <div className="space-y-1">
                     <Label className="text-xs">Monthly Salary (₦) *</Label>
                     <Input type="number" value={approveNigerianFields.salary || ""} onChange={(e) => setApproveNigerianFields(f => ({ ...f, salary: Number(e.target.value) }))} placeholder="e.g. 150000" data-testid="input-ng-approve-salary" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Hierarchy Level</Label>
+                    <Select value={approveNigerianFields.hierarchyLevel || "agent"} onValueChange={v => setApproveNigerianFields(f => ({ ...f, hierarchyLevel: v }))}>
+                      <SelectTrigger data-testid="select-ng-approve-hierarchy">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="agent">Agent</SelectItem>
+                        <SelectItem value="commander">Commander</SelectItem>
+                        <SelectItem value="executive">Executive</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">Agent = basic, Commander = can manage team (no exec salary visibility), Executive = full access</p>
                   </div>
                 </div>
               )}

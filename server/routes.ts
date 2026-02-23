@@ -1255,7 +1255,7 @@ export async function registerRoutes(
     const members = await storage.getNigerianTeamMembers();
     const requestingUser = await storage.getUser(req.session.userId!);
     if (requestingUser?.role === "admin") {
-      return res.json(members);
+      return res.json({ members, requesterHierarchy: "admin" });
     }
     const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
     const requesterLevel = requesterNigerian?.hierarchyLevel || "agent";
@@ -1270,7 +1270,7 @@ export async function registerRoutes(
       }
       return m;
     });
-    res.json(filtered);
+    res.json({ members: filtered, requesterHierarchy: requesterLevel });
   });
 
   app.get("/api/nigerian-team/:id", requireVirtualAccess("ADMIN", "nigerian_team", "VIEW"), async (req: Request, res: Response) => {
