@@ -75,6 +75,18 @@ const emptyForm: FormData = {
   references: "", referencePhone: "", partnershipExpectations: "",
 };
 
+function FormField({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <Label className="text-white text-sm font-semibold">
+        {label}
+        {required && <span className="text-red-400 ml-1">*</span>}
+      </Label>
+      {children}
+    </div>
+  );
+}
+
 export default function PartnerQuestionnaire() {
   const { user, logout } = useAuth();
   const { toast } = useToast();
@@ -201,7 +213,7 @@ export default function PartnerQuestionnaire() {
 
   if (isLoading) {
     return (
-      <div className="h-screen flex items-center justify-center bg-black">
+      <div className="h-screen flex items-center justify-center bg-neutral-950">
         <Loader2 className="h-8 w-8 animate-spin text-red-500" />
       </div>
     );
@@ -209,13 +221,13 @@ export default function PartnerQuestionnaire() {
 
   if (questionnaire?.status === "submitted") {
     return (
-      <div className="h-screen flex items-center justify-center bg-black p-4">
-        <Card className="max-w-lg w-full bg-zinc-900 border-zinc-800">
+      <div className="h-screen flex items-center justify-center bg-neutral-950 p-4">
+        <Card className="max-w-lg w-full bg-neutral-900 border-neutral-700">
           <CardContent className="pt-8 pb-8 text-center space-y-4">
             <Clock className="h-16 w-16 mx-auto text-yellow-500" />
             <h2 className="text-xl font-bold text-white">Questionnaire Under Review</h2>
-            <p className="text-zinc-400">Your partner questionnaire has been submitted and is being reviewed by the admin team. You'll get access once it's approved.</p>
-            <Button variant="outline" onClick={() => logout()} data-testid="button-logout-pending" className="mt-4">
+            <p className="text-neutral-300">Your partner questionnaire has been submitted and is being reviewed by the admin team. You'll get access once it's approved.</p>
+            <Button variant="outline" onClick={() => logout()} data-testid="button-logout-pending" className="mt-4 border-neutral-600 text-white hover:bg-neutral-800">
               <LogOut className="h-4 w-4 mr-2" /> Sign Out
             </Button>
           </CardContent>
@@ -226,12 +238,12 @@ export default function PartnerQuestionnaire() {
 
   if (questionnaire?.status === "approved") {
     return (
-      <div className="h-screen flex items-center justify-center bg-black p-4">
-        <Card className="max-w-lg w-full bg-zinc-900 border-zinc-800">
+      <div className="h-screen flex items-center justify-center bg-neutral-950 p-4">
+        <Card className="max-w-lg w-full bg-neutral-900 border-neutral-700">
           <CardContent className="pt-8 pb-8 text-center space-y-4">
             <CheckCircle2 className="h-16 w-16 mx-auto text-green-500" />
             <h2 className="text-xl font-bold text-white">You're Approved!</h2>
-            <p className="text-zinc-400">Your partner questionnaire has been approved. Refreshing...</p>
+            <p className="text-neutral-300">Your partner questionnaire has been approved. Refreshing...</p>
           </CardContent>
         </Card>
       </div>
@@ -241,21 +253,27 @@ export default function PartnerQuestionnaire() {
   const isDeclined = questionnaire?.status === "declined";
   const isResubmit = isDeclined;
 
+  const inputStyles = "bg-neutral-800 border-neutral-600 text-white placeholder:text-neutral-500 focus:border-red-500 focus:ring-red-500/20";
+  const selectStyles = "bg-neutral-800 border-neutral-600 text-white";
+  const cardStyles = "bg-neutral-900 border-neutral-700";
+
   return (
-    <div className="min-h-screen bg-black text-white">
-      <div className="max-w-3xl mx-auto p-4 md:p-8 space-y-6">
-        <div className="flex items-center justify-between">
+    <div className="min-h-screen bg-neutral-950">
+      <div className="border-b border-neutral-800 bg-neutral-900/80 backdrop-blur-sm sticky top-0 z-10">
+        <div className="max-w-3xl mx-auto px-4 md:px-8 py-4 flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold">Partner Onboarding Questionnaire</h1>
-            <p className="text-zinc-400 text-sm mt-1">Welcome, {user?.name}. Please complete this form to get started.</p>
+            <h1 className="text-xl md:text-2xl font-bold text-white">Partner Onboarding Questionnaire</h1>
+            <p className="text-neutral-400 text-sm mt-0.5">Welcome, {user?.name}. Please complete this form to get started.</p>
           </div>
-          <Button variant="ghost" size="sm" onClick={() => logout()} data-testid="button-logout-questionnaire">
+          <Button variant="ghost" size="sm" onClick={() => logout()} data-testid="button-logout-questionnaire" className="text-neutral-300 hover:text-white hover:bg-neutral-800">
             <LogOut className="h-4 w-4 mr-2" /> Sign Out
           </Button>
         </div>
+      </div>
 
+      <div className="max-w-3xl mx-auto px-4 md:px-8 py-6 space-y-6">
         {isDeclined && questionnaire?.adminNotes && (
-          <Card className="bg-red-950/50 border-red-800">
+          <Card className="bg-red-950/50 border-red-700">
             <CardContent className="pt-4 pb-4 flex gap-3">
               <AlertTriangle className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
               <div>
@@ -267,55 +285,46 @@ export default function PartnerQuestionnaire() {
           </Card>
         )}
 
-        <Card className="bg-zinc-900 border-zinc-800">
-          <CardHeader>
-            <CardTitle className="text-lg">Company Information</CardTitle>
-            <CardDescription>Tell us about your company or individual operation</CardDescription>
+        <Card className={cardStyles}>
+          <CardHeader className="border-b border-neutral-800 pb-4">
+            <CardTitle className="text-lg text-white">Company Information</CardTitle>
+            <CardDescription className="text-neutral-400">Tell us about your company or individual operation</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Service Type</Label>
-                <Input value={form.serviceType} onChange={e => update("serviceType", e.target.value)} placeholder="e.g., Commercial Cleaning" className="bg-zinc-800 border-zinc-700" data-testid="input-service-type" />
-              </div>
-              <div>
-                <Label>Company or Individual *</Label>
+          <CardContent className="pt-6 space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <FormField label="Service Type">
+                <Input value={form.serviceType} onChange={e => update("serviceType", e.target.value)} placeholder="e.g., Commercial Cleaning" className={inputStyles} data-testid="input-service-type" />
+              </FormField>
+              <FormField label="Company or Individual" required>
                 <Select value={form.companyOrIndividual} onValueChange={v => update("companyOrIndividual", v)}>
-                  <SelectTrigger className="bg-zinc-800 border-zinc-700" data-testid="select-company-individual"><SelectValue placeholder="Select..." /></SelectTrigger>
+                  <SelectTrigger className={selectStyles} data-testid="select-company-individual"><SelectValue placeholder="Select..." /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="company">Company</SelectItem>
                     <SelectItem value="individual">Individual</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-              <div>
-                <Label>Company Name</Label>
-                <Input value={form.companyName} onChange={e => update("companyName", e.target.value)} placeholder="Company name" className="bg-zinc-800 border-zinc-700" data-testid="input-company-name" />
-              </div>
-              <div>
-                <Label>Main Email *</Label>
-                <Input type="email" value={form.mainEmail} onChange={e => update("mainEmail", e.target.value)} placeholder="email@example.com" className="bg-zinc-800 border-zinc-700" data-testid="input-main-email" />
-              </div>
-              <div>
-                <Label>Main Phone *</Label>
-                <Input value={form.mainPhone} onChange={e => update("mainPhone", e.target.value)} placeholder="(555) 123-4567" className="bg-zinc-800 border-zinc-700" data-testid="input-main-phone" />
-              </div>
-              <div>
-                <Label>Mailing Address</Label>
-                <Input value={form.mailingAddress} onChange={e => update("mailingAddress", e.target.value)} placeholder="Full address" className="bg-zinc-800 border-zinc-700" data-testid="input-mailing-address" />
-              </div>
-              <div>
-                <Label>Mailing Zip</Label>
-                <Input value={form.mailingZip} onChange={e => update("mailingZip", e.target.value)} placeholder="12345" className="bg-zinc-800 border-zinc-700" data-testid="input-mailing-zip" />
-              </div>
-              <div>
-                <Label>Year of Formation</Label>
-                <Input value={form.yearOfFormation} onChange={e => update("yearOfFormation", e.target.value)} placeholder="e.g., 2020" className="bg-zinc-800 border-zinc-700" data-testid="input-year-formation" />
-              </div>
-              <div>
-                <Label>Company Type</Label>
+              </FormField>
+              <FormField label="Company Name">
+                <Input value={form.companyName} onChange={e => update("companyName", e.target.value)} placeholder="Company name" className={inputStyles} data-testid="input-company-name" />
+              </FormField>
+              <FormField label="Main Email" required>
+                <Input type="email" value={form.mainEmail} onChange={e => update("mainEmail", e.target.value)} placeholder="email@example.com" className={inputStyles} data-testid="input-main-email" />
+              </FormField>
+              <FormField label="Main Phone" required>
+                <Input value={form.mainPhone} onChange={e => update("mainPhone", e.target.value)} placeholder="(555) 123-4567" className={inputStyles} data-testid="input-main-phone" />
+              </FormField>
+              <FormField label="Mailing Address">
+                <Input value={form.mailingAddress} onChange={e => update("mailingAddress", e.target.value)} placeholder="Full address" className={inputStyles} data-testid="input-mailing-address" />
+              </FormField>
+              <FormField label="Mailing Zip">
+                <Input value={form.mailingZip} onChange={e => update("mailingZip", e.target.value)} placeholder="12345" className={inputStyles} data-testid="input-mailing-zip" />
+              </FormField>
+              <FormField label="Year of Formation">
+                <Input value={form.yearOfFormation} onChange={e => update("yearOfFormation", e.target.value)} placeholder="e.g., 2020" className={inputStyles} data-testid="input-year-formation" />
+              </FormField>
+              <FormField label="Company Type">
                 <Select value={form.companyType} onValueChange={v => update("companyType", v)}>
-                  <SelectTrigger className="bg-zinc-800 border-zinc-700" data-testid="select-company-type"><SelectValue placeholder="Select..." /></SelectTrigger>
+                  <SelectTrigger className={selectStyles} data-testid="select-company-type"><SelectValue placeholder="Select..." /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="llc">LLC</SelectItem>
                     <SelectItem value="sole_proprietorship">Sole Proprietorship</SelectItem>
@@ -324,11 +333,10 @@ export default function PartnerQuestionnaire() {
                     <SelectItem value="other">Other</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-              <div>
-                <Label>Cleaning Staff Size</Label>
+              </FormField>
+              <FormField label="Cleaning Staff Size">
                 <Select value={form.cleaningStaffSize} onValueChange={v => update("cleaningStaffSize", v)}>
-                  <SelectTrigger className="bg-zinc-800 border-zinc-700" data-testid="select-staff-size"><SelectValue placeholder="Select..." /></SelectTrigger>
+                  <SelectTrigger className={selectStyles} data-testid="select-staff-size"><SelectValue placeholder="Select..." /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="1">Just me</SelectItem>
                     <SelectItem value="2-5">2-5</SelectItem>
@@ -338,49 +346,47 @@ export default function PartnerQuestionnaire() {
                     <SelectItem value="50+">50+</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-              <div>
-                <Label>Employee Type</Label>
+              </FormField>
+              <FormField label="Employee Type">
                 <Select value={form.employeeType} onValueChange={v => update("employeeType", v)}>
-                  <SelectTrigger className="bg-zinc-800 border-zinc-700" data-testid="select-employee-type"><SelectValue placeholder="Select..." /></SelectTrigger>
+                  <SelectTrigger className={selectStyles} data-testid="select-employee-type"><SelectValue placeholder="Select..." /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="w2">W-2 Employees</SelectItem>
                     <SelectItem value="1099">1099 Contractors</SelectItem>
                     <SelectItem value="both">Both</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-              <div>
-                <Label>Earliest Start Date</Label>
-                <Input type="date" value={form.startAvailability} onChange={e => update("startAvailability", e.target.value)} className="bg-zinc-800 border-zinc-700" data-testid="input-start-availability" />
-              </div>
+              </FormField>
+              <FormField label="Earliest Start Date">
+                <Input type="date" value={form.startAvailability} onChange={e => update("startAvailability", e.target.value)} className={inputStyles} data-testid="input-start-availability" />
+              </FormField>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="bg-zinc-900 border-zinc-800">
-          <CardHeader>
-            <CardTitle className="text-lg">Services & Capabilities</CardTitle>
-            <CardDescription>What services do you provide and what facility types do you serve?</CardDescription>
+        <Card className={cardStyles}>
+          <CardHeader className="border-b border-neutral-800 pb-4">
+            <CardTitle className="text-lg text-white">Services & Capabilities</CardTitle>
+            <CardDescription className="text-neutral-400">What services do you provide and what facility types do you serve?</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="pt-6 space-y-6">
             <div>
-              <Label className="mb-2 block">Services Provided</Label>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+              <Label className="text-white text-sm font-semibold mb-3 block">Services Provided</Label>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                 {SERVICES_OPTIONS.map(s => (
-                  <label key={s} className="flex items-center gap-2 text-sm cursor-pointer">
-                    <Checkbox checked={form.servicesProvided.includes(s)} onCheckedChange={() => toggleArrayItem("servicesProvided", s)} data-testid={`check-service-${s.toLowerCase().replace(/\s+/g, "-")}`} />
+                  <label key={s} className="flex items-center gap-2.5 text-sm cursor-pointer text-neutral-200 hover:text-white transition-colors">
+                    <Checkbox checked={form.servicesProvided.includes(s)} onCheckedChange={() => toggleArrayItem("servicesProvided", s)} data-testid={`check-service-${s.toLowerCase().replace(/\s+/g, "-")}`} className="border-neutral-500 data-[state=checked]:bg-red-600 data-[state=checked]:border-red-600" />
                     {s}
                   </label>
                 ))}
               </div>
             </div>
             <div>
-              <Label className="mb-2 block">Facility Types Served</Label>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+              <Label className="text-white text-sm font-semibold mb-3 block">Facility Types Served</Label>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                 {FACILITY_TYPE_OPTIONS.map(f => (
-                  <label key={f} className="flex items-center gap-2 text-sm cursor-pointer">
-                    <Checkbox checked={form.facilityTypes.includes(f)} onCheckedChange={() => toggleArrayItem("facilityTypes", f)} data-testid={`check-facility-${f.toLowerCase().replace(/[\s/]+/g, "-")}`} />
+                  <label key={f} className="flex items-center gap-2.5 text-sm cursor-pointer text-neutral-200 hover:text-white transition-colors">
+                    <Checkbox checked={form.facilityTypes.includes(f)} onCheckedChange={() => toggleArrayItem("facilityTypes", f)} data-testid={`check-facility-${f.toLowerCase().replace(/[\s/]+/g, "-")}`} className="border-neutral-500 data-[state=checked]:bg-red-600 data-[state=checked]:border-red-600" />
                     {f}
                   </label>
                 ))}
@@ -389,140 +395,128 @@ export default function PartnerQuestionnaire() {
           </CardContent>
         </Card>
 
-        <Card className="bg-zinc-900 border-zinc-800">
-          <CardHeader>
-            <CardTitle className="text-lg">Location & Availability</CardTitle>
+        <Card className={cardStyles}>
+          <CardHeader className="border-b border-neutral-800 pb-4">
+            <CardTitle className="text-lg text-white">Location & Availability</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="pt-6 space-y-5">
+            <FormField label="Township / Service Area">
+              <Input value={form.township} onChange={e => update("township", e.target.value)} placeholder="Enter your township or service area" className={inputStyles} data-testid="input-township" />
+            </FormField>
             <div>
-              <Label>Township / Service Area</Label>
-              <Input value={form.township} onChange={e => update("township", e.target.value)} placeholder="Enter your township or service area" className="bg-zinc-800 border-zinc-700" data-testid="input-township" />
-            </div>
-            <div>
-              <Label className="mb-2 block">Operating Days</Label>
-              <div className="flex flex-wrap gap-2">
+              <Label className="text-white text-sm font-semibold mb-3 block">Operating Days</Label>
+              <div className="flex flex-wrap gap-3">
                 {DAYS_OF_WEEK.map(d => (
-                  <label key={d} className="flex items-center gap-2 text-sm cursor-pointer">
-                    <Checkbox checked={form.operatingDays.includes(d)} onCheckedChange={() => toggleArrayItem("operatingDays", d)} data-testid={`check-day-${d.toLowerCase()}`} />
+                  <label key={d} className="flex items-center gap-2 text-sm cursor-pointer text-neutral-200 hover:text-white transition-colors">
+                    <Checkbox checked={form.operatingDays.includes(d)} onCheckedChange={() => toggleArrayItem("operatingDays", d)} data-testid={`check-day-${d.toLowerCase()}`} className="border-neutral-500 data-[state=checked]:bg-red-600 data-[state=checked]:border-red-600" />
                     {d}
                   </label>
                 ))}
               </div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="flex items-center gap-2 text-sm cursor-pointer">
-                  <Checkbox checked={form.available247} onCheckedChange={(c) => update("available247", !!c)} data-testid="check-available-247" />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="flex items-center pt-5">
+                <label className="flex items-center gap-2.5 text-sm cursor-pointer text-neutral-200 hover:text-white transition-colors">
+                  <Checkbox checked={form.available247} onCheckedChange={(c) => update("available247", !!c)} data-testid="check-available-247" className="border-neutral-500 data-[state=checked]:bg-red-600 data-[state=checked]:border-red-600" />
                   Available 24/7
                 </label>
               </div>
-              <div>
-                <Label>Operating Hours</Label>
-                <Input value={form.operatingHours} onChange={e => update("operatingHours", e.target.value)} placeholder="e.g., 6am - 10pm" className="bg-zinc-800 border-zinc-700" data-testid="input-operating-hours" />
-              </div>
+              <FormField label="Operating Hours">
+                <Input value={form.operatingHours} onChange={e => update("operatingHours", e.target.value)} placeholder="e.g., 6am - 10pm" className={inputStyles} data-testid="input-operating-hours" />
+              </FormField>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="bg-zinc-900 border-zinc-800">
-          <CardHeader>
-            <CardTitle className="text-lg">Main Point of Contact</CardTitle>
+        <Card className={cardStyles}>
+          <CardHeader className="border-b border-neutral-800 pb-4">
+            <CardTitle className="text-lg text-white">Main Point of Contact</CardTitle>
           </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Name *</Label>
-                <Input value={form.mainContactName} onChange={e => update("mainContactName", e.target.value)} placeholder="Full name" className="bg-zinc-800 border-zinc-700" data-testid="input-main-contact-name" />
-              </div>
-              <div>
-                <Label>Position</Label>
-                <Input value={form.mainContactPosition} onChange={e => update("mainContactPosition", e.target.value)} placeholder="e.g., Owner" className="bg-zinc-800 border-zinc-700" data-testid="input-main-contact-position" />
-              </div>
-              <div>
-                <Label>Phone *</Label>
-                <Input value={form.mainContactPhone} onChange={e => update("mainContactPhone", e.target.value)} placeholder="(555) 123-4567" className="bg-zinc-800 border-zinc-700" data-testid="input-main-contact-phone" />
-              </div>
-              <div>
-                <Label>Email</Label>
-                <Input type="email" value={form.mainContactEmail} onChange={e => update("mainContactEmail", e.target.value)} placeholder="contact@example.com" className="bg-zinc-800 border-zinc-700" data-testid="input-main-contact-email" />
-              </div>
+          <CardContent className="pt-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <FormField label="Name" required>
+                <Input value={form.mainContactName} onChange={e => update("mainContactName", e.target.value)} placeholder="Full name" className={inputStyles} data-testid="input-main-contact-name" />
+              </FormField>
+              <FormField label="Position">
+                <Input value={form.mainContactPosition} onChange={e => update("mainContactPosition", e.target.value)} placeholder="e.g., Owner" className={inputStyles} data-testid="input-main-contact-position" />
+              </FormField>
+              <FormField label="Phone" required>
+                <Input value={form.mainContactPhone} onChange={e => update("mainContactPhone", e.target.value)} placeholder="(555) 123-4567" className={inputStyles} data-testid="input-main-contact-phone" />
+              </FormField>
+              <FormField label="Email">
+                <Input type="email" value={form.mainContactEmail} onChange={e => update("mainContactEmail", e.target.value)} placeholder="contact@example.com" className={inputStyles} data-testid="input-main-contact-email" />
+              </FormField>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="bg-zinc-900 border-zinc-800">
-          <CardHeader>
-            <CardTitle className="text-lg">Secondary Contact</CardTitle>
-            <CardDescription>Optional backup contact person</CardDescription>
+        <Card className={cardStyles}>
+          <CardHeader className="border-b border-neutral-800 pb-4">
+            <CardTitle className="text-lg text-white">Secondary Contact</CardTitle>
+            <CardDescription className="text-neutral-400">Optional backup contact person</CardDescription>
           </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Name</Label>
-                <Input value={form.secondaryContactName} onChange={e => update("secondaryContactName", e.target.value)} className="bg-zinc-800 border-zinc-700" data-testid="input-secondary-contact-name" />
-              </div>
-              <div>
-                <Label>Position</Label>
-                <Input value={form.secondaryContactPosition} onChange={e => update("secondaryContactPosition", e.target.value)} className="bg-zinc-800 border-zinc-700" data-testid="input-secondary-contact-position" />
-              </div>
-              <div>
-                <Label>Phone</Label>
-                <Input value={form.secondaryContactPhone} onChange={e => update("secondaryContactPhone", e.target.value)} className="bg-zinc-800 border-zinc-700" data-testid="input-secondary-contact-phone" />
-              </div>
-              <div>
-                <Label>Email</Label>
-                <Input type="email" value={form.secondaryContactEmail} onChange={e => update("secondaryContactEmail", e.target.value)} className="bg-zinc-800 border-zinc-700" data-testid="input-secondary-contact-email" />
-              </div>
+          <CardContent className="pt-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <FormField label="Name">
+                <Input value={form.secondaryContactName} onChange={e => update("secondaryContactName", e.target.value)} className={inputStyles} data-testid="input-secondary-contact-name" />
+              </FormField>
+              <FormField label="Position">
+                <Input value={form.secondaryContactPosition} onChange={e => update("secondaryContactPosition", e.target.value)} className={inputStyles} data-testid="input-secondary-contact-position" />
+              </FormField>
+              <FormField label="Phone">
+                <Input value={form.secondaryContactPhone} onChange={e => update("secondaryContactPhone", e.target.value)} className={inputStyles} data-testid="input-secondary-contact-phone" />
+              </FormField>
+              <FormField label="Email">
+                <Input type="email" value={form.secondaryContactEmail} onChange={e => update("secondaryContactEmail", e.target.value)} className={inputStyles} data-testid="input-secondary-contact-email" />
+              </FormField>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="bg-zinc-900 border-zinc-800">
-          <CardHeader>
-            <CardTitle className="text-lg">References</CardTitle>
-            <CardDescription>Please provide 2-3 professional references</CardDescription>
+        <Card className={cardStyles}>
+          <CardHeader className="border-b border-neutral-800 pb-4">
+            <CardTitle className="text-lg text-white">References</CardTitle>
+            <CardDescription className="text-neutral-400">Please provide 2-3 professional references</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <Label>References</Label>
-              <Textarea value={form.references} onChange={e => update("references", e.target.value)} placeholder="Name, company, relationship, and contact info for each reference..." rows={4} className="bg-zinc-800 border-zinc-700" data-testid="input-references" />
-            </div>
-            <div>
-              <Label>Reference Phone (primary)</Label>
-              <Input value={form.referencePhone} onChange={e => update("referencePhone", e.target.value)} placeholder="(555) 123-4567" className="bg-zinc-800 border-zinc-700" data-testid="input-reference-phone" />
-            </div>
+          <CardContent className="pt-6 space-y-5">
+            <FormField label="References">
+              <Textarea value={form.references} onChange={e => update("references", e.target.value)} placeholder="Name, company, relationship, and contact info for each reference..." rows={4} className={inputStyles} data-testid="input-references" />
+            </FormField>
+            <FormField label="Reference Phone (primary)">
+              <Input value={form.referencePhone} onChange={e => update("referencePhone", e.target.value)} placeholder="(555) 123-4567" className={inputStyles} data-testid="input-reference-phone" />
+            </FormField>
           </CardContent>
         </Card>
 
-        <Card className="bg-zinc-900 border-zinc-800">
-          <CardHeader>
-            <CardTitle className="text-lg">Document Uploads</CardTitle>
-            <CardDescription>Upload required documents (PDF, JPG, PNG — max 20MB each)</CardDescription>
+        <Card className={cardStyles}>
+          <CardHeader className="border-b border-neutral-800 pb-4">
+            <CardTitle className="text-lg text-white">Document Uploads</CardTitle>
+            <CardDescription className="text-neutral-400">Upload required documents (PDF, JPG, PNG — max 20MB each)</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="pt-6 space-y-3">
             {DOC_FIELDS.map(({ key, label }) => {
               const hasFile = questionnaire && (questionnaire as any)[key];
               return (
-                <div key={key} className="flex items-center justify-between p-3 bg-zinc-800 rounded-lg border border-zinc-700">
+                <div key={key} className="flex items-center justify-between p-4 bg-neutral-800 rounded-lg border border-neutral-700">
                   <div className="flex items-center gap-3">
-                    <FileText className="h-5 w-5 text-zinc-400" />
+                    <FileText className="h-5 w-5 text-neutral-400" />
                     <div>
-                      <p className="text-sm font-medium">{label}</p>
+                      <p className="text-sm font-medium text-white">{label}</p>
                       {hasFile ? (
-                        <p className="text-xs text-green-400">Uploaded</p>
+                        <p className="text-xs text-green-400 font-medium">Uploaded</p>
                       ) : (
-                        <p className="text-xs text-zinc-500">Not uploaded</p>
+                        <p className="text-xs text-neutral-500">Not uploaded</p>
                       )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     {hasFile && (
                       <>
-                        <Button variant="ghost" size="sm" asChild data-testid={`button-download-${key}`}>
+                        <Button variant="ghost" size="sm" asChild data-testid={`button-download-${key}`} className="text-neutral-300 hover:text-white">
                           <a href={`/api/partner-questionnaire/download/${key}`} target="_blank" rel="noreferrer">View</a>
                         </Button>
-                        <Button variant="ghost" size="sm" onClick={() => deleteDocMutation.mutate(key)} data-testid={`button-delete-${key}`}>
-                          <X className="h-4 w-4 text-red-400" />
+                        <Button variant="ghost" size="sm" onClick={() => deleteDocMutation.mutate(key)} data-testid={`button-delete-${key}`} className="text-red-400 hover:text-red-300 hover:bg-red-950/50">
+                          <X className="h-4 w-4" />
                         </Button>
                       </>
                     )}
@@ -538,8 +532,8 @@ export default function PartnerQuestionnaire() {
                         }}
                         data-testid={`input-upload-${key}`}
                       />
-                      <span className="inline-flex items-center gap-1 px-3 py-1.5 text-xs bg-zinc-700 hover:bg-zinc-600 rounded-md transition-colors">
-                        <Upload className="h-3 w-3" /> {hasFile ? "Replace" : "Upload"}
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-neutral-700 hover:bg-neutral-600 text-white rounded-md transition-colors">
+                        <Upload className="h-3.5 w-3.5" /> {hasFile ? "Replace" : "Upload"}
                       </span>
                     </label>
                   </div>
@@ -549,22 +543,22 @@ export default function PartnerQuestionnaire() {
           </CardContent>
         </Card>
 
-        <Card className="bg-zinc-900 border-zinc-800">
-          <CardHeader>
-            <CardTitle className="text-lg">Partnership Expectations</CardTitle>
-            <CardDescription>What do you expect from this partnership?</CardDescription>
+        <Card className={cardStyles}>
+          <CardHeader className="border-b border-neutral-800 pb-4">
+            <CardTitle className="text-lg text-white">Partnership Expectations</CardTitle>
+            <CardDescription className="text-neutral-400">What do you expect from this partnership?</CardDescription>
           </CardHeader>
-          <CardContent>
-            <Textarea value={form.partnershipExpectations} onChange={e => update("partnershipExpectations", e.target.value)} placeholder="Describe your expectations, goals, and anything else you'd like us to know..." rows={4} className="bg-zinc-800 border-zinc-700" data-testid="input-partnership-expectations" />
+          <CardContent className="pt-6">
+            <Textarea value={form.partnershipExpectations} onChange={e => update("partnershipExpectations", e.target.value)} placeholder="Describe your expectations, goals, and anything else you'd like us to know..." rows={4} className={inputStyles} data-testid="input-partnership-expectations" />
           </CardContent>
         </Card>
 
         <div className="flex flex-col sm:flex-row gap-3 pb-8">
-          <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending} className="flex-1" data-testid="button-save-draft">
+          <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending} className="flex-1 border-neutral-600 text-white hover:bg-neutral-800" data-testid="button-save-draft">
             {saveMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
             Save Draft
           </Button>
-          <Button onClick={handleSubmit} disabled={submitMutation.isPending} className="flex-1 bg-red-600 hover:bg-red-700" data-testid="button-submit-questionnaire">
+          <Button onClick={handleSubmit} disabled={submitMutation.isPending} className="flex-1 bg-red-600 hover:bg-red-700 text-white font-semibold" data-testid="button-submit-questionnaire">
             {submitMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
             {isResubmit ? "Resubmit" : "Submit Questionnaire"}
           </Button>
