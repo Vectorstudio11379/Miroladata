@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -449,18 +449,55 @@ function DailyStatInput({ fieldKey, value, type, placeholder, onChange, disabled
   testId: string;
 }) {
   const [localValue, setLocalValue] = useState(value);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSavedRef = useRef(value);
 
   useEffect(() => {
     setLocalValue(value);
+    lastSavedRef.current = value;
   }, [value]);
+
+  const save = useCallback((val: string) => {
+    if (val !== lastSavedRef.current) {
+      lastSavedRef.current = val;
+      onChange(val);
+    }
+  }, [onChange]);
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+        save(localValue);
+      }
+    };
+  }, [localValue, save]);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    setLocalValue(val);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      debounceRef.current = null;
+      save(val);
+    }, 800);
+  };
+
+  const handleBlur = () => {
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    save(localValue);
+  };
 
   return (
     <Input
       type={type}
       className="w-20 h-8 text-center text-xs mx-auto"
       value={localValue}
-      onChange={e => setLocalValue(e.target.value)}
-      onBlur={e => onChange(e.target.value)}
+      onChange={handleChange}
+      onBlur={handleBlur}
       min={type === "number" ? 0 : undefined}
       placeholder={placeholder}
       data-testid={testId}
