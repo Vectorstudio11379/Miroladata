@@ -55,11 +55,14 @@ export default function SalespeoplePage() {
 
   const deleteSetterMutation = useMutation({
     mutationFn: async (id: number) => {
-      await apiRequest("DELETE", `/api/sales/appointment/members/${id}`);
+      await apiRequest("PATCH", `/api/sales/appointment/members/${id}`, {
+        active: false,
+        terminatedAt: new Date().toISOString().split("T")[0],
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/members"] });
-      toast({ title: "Appointment setter removed" });
+      toast({ title: "Appointment setter deactivated" });
       setDeleteSetterTarget(null);
     },
     onError: (err: any) => {
@@ -260,9 +263,9 @@ export default function SalespeoplePage() {
       <AlertDialog open={!!deleteSetterTarget} onOpenChange={() => setDeleteSetterTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove Appointment Setter?</AlertDialogTitle>
+            <AlertDialogTitle>Deactivate Appointment Setter?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will remove "{deleteSetterTarget?.name}" from the appointment setting team and all their recorded stats.
+              This will deactivate "{deleteSetterTarget?.name}" from the appointment setting team. Their stats will be preserved, and they will stop appearing in tracking from today onward.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -272,7 +275,7 @@ export default function SalespeoplePage() {
               onClick={() => deleteSetterTarget && deleteSetterMutation.mutate(deleteSetterTarget.id)}
               data-testid="button-confirm-delete-setter"
             >
-              Remove
+              Deactivate
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -290,13 +293,14 @@ function AddToSalesTeamDialog({ open, onOpenChange, existingSetters, existingPro
   const { toast } = useToast();
   const [selectedUserId, setSelectedUserId] = useState<string>("");
   const [role, setRole] = useState<string>("");
+  const [setterStartDate, setSetterStartDate] = useState(new Date().toISOString().split("T")[0]);
 
   const { data: teamMembers = [] } = useQuery<TeamMemberOption[]>({
     queryKey: ["/api/sales/team-members"],
     enabled: open,
   });
 
-  const existingSetterUserIds = new Set(existingSetters.filter(s => s.userId).map(s => s.userId));
+  const existingSetterUserIds = new Set(existingSetters.filter(s => s.userId && s.active).map(s => s.userId));
   const existingProfileUserIds = new Set(existingProfiles.filter(p => p.userId).map(p => p.userId));
 
   const availableMembers = teamMembers.filter(m => {
@@ -313,6 +317,7 @@ function AddToSalesTeamDialog({ open, onOpenChange, existingSetters, existingPro
         name: member.name,
         userId: member.id,
         active: true,
+        startDate: setterStartDate,
       });
     },
     onSuccess: () => {
@@ -347,6 +352,7 @@ function AddToSalesTeamDialog({ open, onOpenChange, existingSetters, existingPro
   const resetAndClose = () => {
     setSelectedUserId("");
     setRole("");
+    setSetterStartDate(new Date().toISOString().split("T")[0]);
     onOpenChange(false);
   };
 
@@ -378,26 +384,41 @@ function AddToSalesTeamDialog({ open, onOpenChange, existingSetters, existingPro
           </div>
 
           {role && (
-            <div className="space-y-2">
-              <Label>Team Member</Label>
-              {availableMembers.length === 0 ? (
-                <p className="text-sm text-muted-foreground py-2">
-                  No available team members. All current members are already assigned to this role.
-                </p>
-              ) : (
-                <select
-                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                  value={selectedUserId}
-                  onChange={e => setSelectedUserId(e.target.value)}
-                  data-testid="select-team-member"
-                >
-                  <option value="">Select a team member...</option>
-                  {availableMembers.map(m => (
-                    <option key={m.id} value={m.id}>{m.name} (@{m.username})</option>
-                  ))}
-                </select>
+            <>
+              <div className="space-y-2">
+                <Label>Team Member</Label>
+                {availableMembers.length === 0 ? (
+                  <p className="text-sm text-muted-foreground py-2">
+                    No available team members. All current members are already assigned to this role.
+                  </p>
+                ) : (
+                  <select
+                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                    value={selectedUserId}
+                    onChange={e => setSelectedUserId(e.target.value)}
+                    data-testid="select-team-member"
+                  >
+                    <option value="">Select a team member...</option>
+                    {availableMembers.map(m => (
+                      <option key={m.id} value={m.id}>{m.name} (@{m.username})</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              {role === "setter" && (
+                <div className="space-y-2">
+                  <Label>Start Date *</Label>
+                  <Input
+                    type="date"
+                    value={setterStartDate}
+                    onChange={e => setSetterStartDate(e.target.value)}
+                    required
+                    data-testid="input-setter-start-date"
+                  />
+                  <p className="text-xs text-muted-foreground">The member will only appear in stats from this date onward.</p>
+                </div>
               )}
-            </div>
+            </>
           )}
 
           <div className="flex gap-3 pt-2">

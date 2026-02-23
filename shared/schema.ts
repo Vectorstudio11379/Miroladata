@@ -275,6 +275,7 @@ export const salesAppointmentMembers = pgTable("sales_appointment_members", {
   active: boolean("active").notNull().default(true),
   userId: integer("user_id").references(() => users.id),
   startDate: text("start_date"),
+  terminatedAt: text("terminated_at"),
   phone: text("phone"),
   email: text("email"),
   position: text("position"),

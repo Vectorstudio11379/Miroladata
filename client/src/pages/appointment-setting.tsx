@@ -236,6 +236,30 @@ export default function AppointmentSettingPage() {
     },
   });
 
+  function isMemberActiveOnDate(m: SalesAppointmentMember, dateStr: string): boolean {
+    if (m.startDate && dateStr < m.startDate) return false;
+    if (m.terminatedAt && dateStr > m.terminatedAt) return false;
+    return true;
+  }
+
+  function getMembersForDate(dateStr: string): SalesAppointmentMember[] {
+    return members.filter(m => isMemberActiveOnDate(m, dateStr));
+  }
+
+  function getMembersForDateRange(startStr: string, endStr: string): SalesAppointmentMember[] {
+    return members.filter(m => {
+      if (m.startDate && m.startDate > endStr) return false;
+      if (m.terminatedAt && m.terminatedAt < startStr) return false;
+      return true;
+    });
+  }
+
+  const dailyMembers = getMembersForDate(selectedDate);
+  const weeklyMembers = getMembersForDateRange(weekOfDate.from, weekOfDate.to);
+  const monthStart = `${monthDate.year}-${String(monthDate.month).padStart(2, "0")}-01`;
+  const monthEndDate = new Date(monthDate.year, monthDate.month, 0);
+  const monthEnd = `${monthDate.year}-${String(monthDate.month).padStart(2, "0")}-${String(monthEndDate.getDate()).padStart(2, "0")}`;
+  const monthlyMembers = getMembersForDateRange(monthStart, monthEnd);
   const activeMembers = members.filter(m => m.active);
   const isAdmin = user?.role === "admin";
 
@@ -312,7 +336,7 @@ export default function AppointmentSettingPage() {
           <DailyEntryTab
             date={selectedDate}
             onDateChange={setSelectedDate}
-            members={activeMembers}
+            members={dailyMembers}
             stats={dailyStats}
             onCellChange={handleCellChange}
             isAdmin={canEdit}
@@ -324,7 +348,7 @@ export default function AppointmentSettingPage() {
           <WeeklySummaryTab
             date={selectedDate}
             onDateChange={setSelectedDate}
-            members={activeMembers}
+            members={weeklyMembers}
             stats={weeklyStats}
             weekRange={weekOfDate}
           />
@@ -334,15 +358,16 @@ export default function AppointmentSettingPage() {
           <CumulativeSummaryTab
             selectedMonth={selectedMonth}
             onMonthChange={setSelectedMonth}
-            members={activeMembers}
+            members={monthlyMembers}
             stats={monthlyStats}
             weeks={weeks}
+            getMembersForDateRange={getMembersForDateRange}
           />
         </TabsContent>
 
         <TabsContent value="charts">
           <ChartsTab
-            members={activeMembers}
+            members={monthlyMembers}
             stats={monthlyStats}
             weeks={weeks}
             selectedMonth={selectedMonth}
@@ -619,17 +644,18 @@ function WeeklySummaryTab({ date, onDateChange, members, stats, weekRange }: {
   );
 }
 
-function CumulativeSummaryTab({ selectedMonth, onMonthChange, members, stats, weeks }: {
+function CumulativeSummaryTab({ selectedMonth, onMonthChange, members, stats, weeks, getMembersForDateRange }: {
   selectedMonth: string;
   onMonthChange: (m: string) => void;
   members: SalesAppointmentMember[];
   stats: SalesAppointmentDailyStats[];
   weeks: { start: string; end: string; label: string }[];
+  getMembersForDateRange?: (start: string, end: string) => SalesAppointmentMember[];
 }) {
   const [viewMode, setViewMode] = useState<"team" | number>("team");
 
   const cumulativeData = useMemo(() => {
-    const result: { weekLabel: string; team: Record<string, number>; members: Record<number, Record<string, number>> }[] = [];
+    const result: { weekLabel: string; team: Record<string, number>; members: Record<number, Record<string, number>>; activeMembers: SalesAppointmentMember[] }[] = [];
 
     for (let i = 0; i < weeks.length; i++) {
       const cumulEnd = weeks[i].end;
@@ -637,18 +663,19 @@ function CumulativeSummaryTab({ selectedMonth, onMonthChange, members, stats, we
       const cumulLabel = i === 0 ? "Week 1" : `Week 1\u2013${i + 1}`;
 
       const filteredStats = stats.filter(s => s.date >= cumulStart && s.date <= cumulEnd);
+      const weekMembers = getMembersForDateRange ? getMembersForDateRange(cumulStart, cumulEnd) : members;
       const teamTotals = sumStats(filteredStats);
 
       const memberTotals: Record<number, Record<string, number>> = {};
-      for (const member of members) {
+      for (const member of weekMembers) {
         const memberStats = filteredStats.filter(s => s.memberId === member.id);
         memberTotals[member.id] = sumStats(memberStats);
       }
 
-      result.push({ weekLabel: cumulLabel, team: teamTotals, members: memberTotals });
+      result.push({ weekLabel: cumulLabel, team: teamTotals, members: memberTotals, activeMembers: weekMembers });
     }
     return result;
-  }, [stats, weeks, members]);
+  }, [stats, weeks, members, getMembersForDateRange]);
 
   const DISPLAY_FIELDS = [
     ...STAT_FIELDS.filter(f => f.key !== "avgCallTimeSeconds"),
@@ -994,6 +1021,7 @@ function TeamRosterTab({ members, allStats, isAdmin, onDeleteMember }: {
                     <th className="text-left p-2 sticky left-0 bg-background font-medium">Member</th>
                     <th className="text-left p-2 font-medium">Position</th>
                     <th className="text-left p-2 font-medium">Started</th>
+                    <th className="text-left p-2 font-medium">Ended</th>
                     {activeCols.map(col => (
                       <th key={col.key} className="text-center p-2 font-medium min-w-[60px]">{col.label}</th>
                     ))}
@@ -1019,6 +1047,7 @@ function TeamRosterTab({ members, allStats, isAdmin, onDeleteMember }: {
                         </td>
                         <td className="p-2 text-sm text-muted-foreground">{member.position || "—"}</td>
                         <td className="p-2 text-sm text-muted-foreground">{member.startDate || "—"}</td>
+                        <td className="p-2 text-sm text-muted-foreground">{member.terminatedAt || (member.active ? "Active" : "—")}</td>
                         {activeCols.map(col => (
                           <td key={col.key} className="p-2 text-center">
                             {col.key === "avgCallTimeSeconds" ? formatCallTime((ms as any)[col.key]) : (ms as any)[col.key]}
