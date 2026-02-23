@@ -41,8 +41,8 @@ function PartnerListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
   const totalCount = (partnersList || []).length;
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-partners-title">
             <Users className="w-6 h-6 text-primary" />
@@ -56,7 +56,7 @@ function PartnerListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
         </Button>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Card data-testid="stat-total-partners">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-1">
@@ -103,14 +103,14 @@ function PartnerListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
               data-testid={`card-partner-${partner.id}`}
             >
               <CardContent className="p-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
                       <User className="w-5 h-5 text-primary" />
                     </div>
                     <div className="min-w-0">
                       <h3 className="font-semibold truncate" data-testid={`text-partner-name-${partner.id}`}>{partner.name}</h3>
-                      <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5">
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground mt-0.5">
                         {partner.phone && (
                           <span className="flex items-center gap-1">
                             <Phone className="w-3 h-3" />
@@ -178,7 +178,7 @@ function AddPartnerView({ onBack, onCreated }: { onBack: () => void; onCreated: 
   const update = (field: string, value: string) => setForm(f => ({ ...f, [field]: value }));
 
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-add-partner">
           <ArrowLeft className="w-4 h-4" />
@@ -197,7 +197,7 @@ function AddPartnerView({ onBack, onCreated }: { onBack: () => void; onCreated: 
               <Label>Partner Name *</Label>
               <Input data-testid="input-partner-name" value={form.name} onChange={e => update("name", e.target.value)} placeholder="Full name" required />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Phone</Label>
                 <Input data-testid="input-partner-phone" value={form.phone} onChange={e => update("phone", e.target.value)} placeholder="(555) 123-4567" />
@@ -207,7 +207,7 @@ function AddPartnerView({ onBack, onCreated }: { onBack: () => void; onCreated: 
                 <Input data-testid="input-partner-email" type="email" value={form.email} onChange={e => update("email", e.target.value)} placeholder="email@example.com" />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Region</Label>
                 <Input data-testid="input-partner-region" value={form.region} onChange={e => update("region", e.target.value)} placeholder="e.g., North NJ" />
@@ -217,7 +217,7 @@ function AddPartnerView({ onBack, onCreated }: { onBack: () => void; onCreated: 
                 <Input data-testid="input-partner-start-date" type="date" value={form.startDate} onChange={e => update("startDate", e.target.value)} />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Pay Rate</Label>
                 <Input data-testid="input-partner-pay-rate" value={form.payRate} onChange={e => update("payRate", e.target.value)} placeholder="e.g., $25/hr or $500/job" />
@@ -293,7 +293,7 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
     },
   });
 
-  if (isLoading) return <div className="p-6 max-w-4xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
+  if (isLoading) return <div className="p-4 sm:p-6 max-w-4xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
   if (!partner) return null;
 
   const startEdit = () => {
@@ -313,15 +313,15 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   const editUpdate = (field: string, value: string) => setEditForm(f => ({ ...f, [field]: value }));
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-partner-detail">
             <ArrowLeft className="w-4 h-4" />
           </Button>
           <div>
             <h1 className="text-xl font-bold" data-testid="text-partner-detail-name">{partner.name}</h1>
-            <div className="flex items-center gap-2 mt-0.5">
+            <div className="flex flex-wrap items-center gap-2 mt-0.5">
               <Badge variant={partner.status === "active" ? "default" : "secondary"}>{partner.status}</Badge>
               {partner.region && <Badge variant="outline">{partner.region}</Badge>}
             </div>
@@ -404,7 +404,7 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
               <Label>Name</Label>
               <Input data-testid="edit-partner-name" value={editForm.name || ""} onChange={e => editUpdate("name", e.target.value)} />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Phone</Label>
                 <Input data-testid="edit-partner-phone" value={editForm.phone || ""} onChange={e => editUpdate("phone", e.target.value)} />
@@ -414,7 +414,7 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                 <Input data-testid="edit-partner-email" value={editForm.email || ""} onChange={e => editUpdate("email", e.target.value)} />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Region</Label>
                 <Input data-testid="edit-partner-region" value={editForm.region || ""} onChange={e => editUpdate("region", e.target.value)} />
@@ -424,7 +424,7 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                 <Input data-testid="edit-partner-start-date" type="date" value={editForm.startDate || ""} onChange={e => editUpdate("startDate", e.target.value)} />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Pay Rate</Label>
                 <Input data-testid="edit-partner-pay-rate" value={editForm.payRate || ""} onChange={e => editUpdate("payRate", e.target.value)} />

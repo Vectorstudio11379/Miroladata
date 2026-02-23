@@ -79,10 +79,10 @@ export default function CollectionView() {
 
   if (collectionLoading) {
     return (
-      <div className="p-6 max-w-7xl mx-auto space-y-4">
+      <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-4">
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-4 w-32" />
-        <div className="grid grid-cols-3 gap-4 mt-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mt-6">
           {[1, 2, 3].map((i) => <Skeleton key={i} className="h-32" />)}
         </div>
       </div>
@@ -91,7 +91,7 @@ export default function CollectionView() {
 
   if (!collection) {
     return (
-      <div className="p-6 max-w-7xl mx-auto text-center py-20">
+      <div className="p-4 sm:p-6 max-w-7xl mx-auto text-center py-20">
         <h2 className="text-xl font-semibold mb-2">Collection not found</h2>
         <Link href="/"><Button variant="secondary">Back to Dashboard</Button></Link>
       </div>
@@ -118,7 +118,7 @@ export default function CollectionView() {
   const typeLabel = collection.collectionType === "STATE_DATA_SHEETS" ? "State Data Sheets" : "Business Data Sheets";
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={() => navigate("/")} data-testid="button-back-dashboard">

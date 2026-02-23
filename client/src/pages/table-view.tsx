@@ -96,7 +96,7 @@ export default function TableView() {
 
   if (tableLoading) {
     return (
-      <div className="p-6 space-y-4">
+      <div className="p-4 sm:p-6 space-y-4">
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-[500px] w-full" />
       </div>
@@ -105,7 +105,7 @@ export default function TableView() {
 
   if (!table) {
     return (
-      <div className="p-6 text-center py-20">
+      <div className="p-4 sm:p-6 text-center py-20">
         <h2 className="text-xl font-semibold mb-2">Table not found</h2>
         <Button variant="secondary" onClick={() => navigate(`/sections/${sectionId}`)}>Back to Section</Button>
       </div>
@@ -605,7 +605,7 @@ function RulesDialog({ open, onClose, tableId }: { open: boolean; onClose: () =>
                   }}
                   className="space-y-3"
                 >
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <Label className="text-xs">Field</Label>
                       <select

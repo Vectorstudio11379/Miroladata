@@ -298,13 +298,13 @@ export default function AppointmentSettingPage() {
   }
 
   return (
-    <div className="p-6">
-      <div className="flex items-center justify-between mb-6">
+    <div className="p-3 sm:p-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-6">
         <div className="flex items-center gap-3">
           <CalendarCheck className="w-6 h-6 text-primary" />
           <h1 className="text-2xl font-bold" data-testid="text-appointment-title">Appointment Setting</h1>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           {isAdmin && (
             <>
               <Button variant="outline" size="sm" onClick={() => setShowImportCSV(true)} data-testid="button-import-csv">
@@ -319,13 +319,15 @@ export default function AppointmentSettingPage() {
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="mb-4" data-testid="tabs-appointment">
-          <TabsTrigger value="daily" data-testid="tab-daily">Daily Entry</TabsTrigger>
-          <TabsTrigger value="weekly" data-testid="tab-weekly">Weekly Summary</TabsTrigger>
-          <TabsTrigger value="cumulative" data-testid="tab-cumulative">Cumulative Summary</TabsTrigger>
-          <TabsTrigger value="charts" data-testid="tab-charts">Charts</TabsTrigger>
-          <TabsTrigger value="roster" data-testid="tab-roster">Team Roster</TabsTrigger>
-        </TabsList>
+        <div className="overflow-x-auto mb-4">
+          <TabsList className="w-full flex-wrap" data-testid="tabs-appointment">
+            <TabsTrigger value="daily" data-testid="tab-daily">Daily Entry</TabsTrigger>
+            <TabsTrigger value="weekly" data-testid="tab-weekly">Weekly Summary</TabsTrigger>
+            <TabsTrigger value="cumulative" data-testid="tab-cumulative">Cumulative Summary</TabsTrigger>
+            <TabsTrigger value="charts" data-testid="tab-charts">Charts</TabsTrigger>
+            <TabsTrigger value="roster" data-testid="tab-roster">Team Roster</TabsTrigger>
+          </TabsList>
+        </div>
 
         <TabsContent value="daily">
           <DailyEntryTab
@@ -397,7 +399,7 @@ export default function AppointmentSettingPage() {
               <Label>Start Date</Label>
               <Input type="date" data-testid="input-member-start-date" value={newMemberStartDate} onChange={e => setNewMemberStartDate(e.target.value)} />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label>Phone</Label>
                 <Input data-testid="input-member-phone" value={newMemberPhone} onChange={e => setNewMemberPhone(e.target.value)} placeholder="(555) 555-5555" />
@@ -487,7 +489,7 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <CardTitle className="text-lg">Daily Entry - {dayOfWeek}</CardTitle>
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="icon" onClick={() => onDateChange(formatDate(addDays(parseDate(date), -1)))} data-testid="button-prev-day">
@@ -510,13 +512,13 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
                 <tr className="border-b">
                   <th className="text-left p-2 sticky left-0 bg-background font-medium">Member</th>
                   {STAT_FIELDS.map(f => (
-                    <th key={f.key} className="text-center p-2 font-medium min-w-[80px]">{f.short}</th>
+                    <th key={f.key} className="text-center p-2 font-medium min-w-[60px]">{f.short}</th>
                   ))}
-                  <th className="text-center p-2 font-medium min-w-[80px]">Deliv.</th>
-                  <th className="text-center p-2 font-medium min-w-[80px]">%DM</th>
-                  <th className="text-center p-2 font-medium min-w-[80px]">%Email</th>
-                  <th className="text-center p-2 font-medium min-w-[80px]">%DMN</th>
-                  <th className="text-center p-2 font-medium min-w-[80px]">%CB</th>
+                  <th className="text-center p-2 font-medium min-w-[60px]">Deliv.</th>
+                  <th className="text-center p-2 font-medium min-w-[60px]">%DM</th>
+                  <th className="text-center p-2 font-medium min-w-[60px]">%Email</th>
+                  <th className="text-center p-2 font-medium min-w-[60px]">%DMN</th>
+                  <th className="text-center p-2 font-medium min-w-[60px]">%CB</th>
                   {isAdmin && onDeleteMember && <th className="p-2 w-10"></th>}
                 </tr>
               </thead>
@@ -607,7 +609,7 @@ function WeeklySummaryTab({ date, onDateChange, members, stats, weekRange }: {
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <CardTitle className="text-lg">Weekly Summary</CardTitle>
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="icon" onClick={() => navigateWeek(-1)} data-testid="button-prev-week">
@@ -627,7 +629,7 @@ function WeeklySummaryTab({ date, onDateChange, members, stats, weekRange }: {
               <tr className="border-b">
                 <th className="text-left p-2 font-medium">Member</th>
                 {STAT_FIELDS.map(f => (
-                  <th key={f.key} className="text-center p-2 font-medium min-w-[70px]">{f.short}</th>
+                  <th key={f.key} className="text-center p-2 font-medium min-w-[60px]">{f.short}</th>
                 ))}
                 <th className="text-center p-2 font-medium">Deliv.</th>
                 <th className="text-center p-2 font-medium">%DM</th>
@@ -756,7 +758,7 @@ function CumulativeSummaryTab({ selectedMonth, onMonthChange, members, stats, we
               <tr className="border-b">
                 <th className="text-left p-2 font-medium sticky left-0 bg-background">Checkpoint</th>
                 {DISPLAY_FIELDS.map(f => (
-                  <th key={f.key} className="text-center p-2 font-medium min-w-[70px]">{f.short}</th>
+                  <th key={f.key} className="text-center p-2 font-medium min-w-[60px]">{f.short}</th>
                 ))}
                 <th className="text-center p-2 font-medium">%DM</th>
                 <th className="text-center p-2 font-medium">%Email</th>
@@ -1053,7 +1055,7 @@ function TeamRosterTab({ members, allStats, isAdmin, onDeleteMember }: {
                     <th className="text-left p-2 font-medium">Position</th>
                     <th className="text-left p-2 font-medium">Started</th>
                     {activeCols.map(col => (
-                      <th key={col.key} className="text-center p-2 font-medium min-w-[80px]">{col.label}</th>
+                      <th key={col.key} className="text-center p-2 font-medium min-w-[60px]">{col.label}</th>
                     ))}
                     {isAdmin && onDeleteMember && <th className="p-2 w-10"></th>}
                   </tr>
@@ -1190,7 +1192,7 @@ function ChartsTab({ members, stats, weeks, selectedMonth, onMonthChange }: {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">Performance Charts</h2>
         <Input type="month" value={selectedMonth} onChange={e => onMonthChange(e.target.value)} className="w-40" data-testid="input-chart-month" />
       </div>

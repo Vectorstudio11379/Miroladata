@@ -62,8 +62,8 @@ function ComplaintListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (
   };
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-complaints-title">
             <AlertTriangle className="w-6 h-6 text-primary" />
@@ -77,7 +77,7 @@ function ComplaintListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (
         </Button>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Card data-testid="stat-total-complaints">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-1">
@@ -133,7 +133,7 @@ function ComplaintListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (
               data-testid={`card-complaint-${complaint.id}`}
             >
               <CardContent className="p-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
                       <AlertTriangle className="w-5 h-5 text-primary" />
@@ -142,7 +142,7 @@ function ComplaintListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (
                       <h3 className="font-semibold truncate" data-testid={`text-complaint-type-${complaint.id}`}>
                         {complaint.complaintType}
                       </h3>
-                      <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5">
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground mt-0.5">
                         <span className="flex items-center gap-1">
                           <Building2 className="w-3 h-3" />
                           {complaint.accountName}
@@ -158,7 +158,7 @@ function ComplaintListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3 shrink-0">
+                  <div className="flex flex-wrap items-center gap-3 shrink-0">
                     <Badge variant="outline" className={severityColor(complaint.severity)}>
                       {complaint.severity}
                     </Badge>
@@ -342,7 +342,7 @@ function AddComplaintView({ onBack, onCreated }: { onBack: () => void; onCreated
   const canSubmit = form.complaintType.trim() && form.description.trim() && account.name.trim() && partner.name.trim();
 
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-add-complaint">
           <ArrowLeft className="w-4 h-4" />
@@ -357,7 +357,7 @@ function AddComplaintView({ onBack, onCreated }: { onBack: () => void; onCreated
         <Card>
           <CardHeader><CardTitle className="text-base">Complaint Details</CardTitle></CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Date of Complaint *</Label>
                 <Input data-testid="input-complaint-date" type="date" value={form.dateOfComplaint} onChange={e => update("dateOfComplaint", e.target.value)} required />
@@ -390,7 +390,7 @@ function AddComplaintView({ onBack, onCreated }: { onBack: () => void; onCreated
               <PartnerSearchSelect value={partner} onChange={setPartner} />
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Severity</Label>
                 <Select value={form.severity} onValueChange={v => update("severity", v)}>
@@ -480,7 +480,7 @@ function ComplaintDetailView({ id, onBack }: { id: number; onBack: () => void })
     },
   });
 
-  if (isLoading) return <div className="p-6 max-w-4xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
+  if (isLoading) return <div className="p-4 sm:p-6 max-w-4xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
   if (!complaint) return null;
 
   const startEdit = () => {
@@ -507,15 +507,15 @@ function ComplaintDetailView({ id, onBack }: { id: number; onBack: () => void })
   };
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-complaint-detail">
             <ArrowLeft className="w-4 h-4" />
           </Button>
           <div>
             <h1 className="text-xl font-bold" data-testid="text-complaint-detail-type">{complaint.complaintType}</h1>
-            <div className="flex items-center gap-2 mt-0.5">
+            <div className="flex flex-wrap items-center gap-2 mt-0.5">
               <Badge variant={complaint.status === "open" ? "default" : complaint.status === "resolved" ? "secondary" : "outline"}>
                 {complaint.status.replace("_", " ")}
               </Badge>
@@ -578,7 +578,7 @@ function ComplaintDetailView({ id, onBack }: { id: number; onBack: () => void })
             <DialogTitle>Edit Complaint</DialogTitle>
           </DialogHeader>
           <form onSubmit={(e) => { e.preventDefault(); updateMutation.mutate(); }} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Date</Label>
                 <Input data-testid="edit-complaint-date" type="date" value={editForm.dateOfComplaint || ""} onChange={e => editUpdate("dateOfComplaint", e.target.value)} />
@@ -600,7 +600,7 @@ function ComplaintDetailView({ id, onBack }: { id: number; onBack: () => void })
                 </Select>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Severity</Label>
                 <Select value={editForm.severity || "medium"} onValueChange={v => editUpdate("severity", v)}>

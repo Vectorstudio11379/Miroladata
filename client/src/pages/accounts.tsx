@@ -273,8 +273,8 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
   const activeCount = (accounts || []).filter(a => a.status === "active").length;
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
+      <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-accounts-title">
             <Building2 className="w-6 h-6 text-primary" />
@@ -288,7 +288,7 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
         </Button>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
         <Card data-testid="stat-total-accounts">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-1">
@@ -358,7 +358,7 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
                 data-testid={`card-account-${account.id}`}
               >
                 <CardContent className="p-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between flex-wrap gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${inactive ? "bg-muted" : "bg-primary/10"}`}>
                         <Building2 className={`w-5 h-5 ${inactive ? "text-muted-foreground" : "text-primary"}`} />
@@ -390,7 +390,7 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-4 shrink-0">
+                    <div className="flex items-center gap-4 shrink-0 flex-wrap">
                       <div className="text-right">
                         <p className="text-sm text-muted-foreground">Revenue</p>
                         <p className={`font-semibold ${inactive ? "text-muted-foreground" : "text-green-500"}`}>{formatMoney(revenue)}</p>
@@ -455,7 +455,7 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
   const update = (field: string, value: string) => setForm(f => ({ ...f, [field]: value }));
 
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-add">
           <ArrowLeft className="w-4 h-4" />
@@ -474,7 +474,7 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
               <Label>Account Name *</Label>
               <Input data-testid="input-account-name" value={form.name} onChange={e => update("name", e.target.value)} placeholder="e.g., Summit Office Building" required />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Start Date</Label>
                 <Input data-testid="input-start-date" type="date" value={form.startDate} onChange={e => update("startDate", e.target.value)} />
@@ -506,7 +506,7 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
               <Label>Address</Label>
               <Input data-testid="input-address" value={form.address} onChange={e => update("address", e.target.value)} placeholder="Street address" />
             </div>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-2">
                 <Label>City</Label>
                 <Input data-testid="input-city" value={form.city} onChange={e => update("city", e.target.value)} />
@@ -534,7 +534,7 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
         <Card>
           <CardHeader><CardTitle className="text-base">Financials</CardTitle></CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Gross Revenue ($)</Label>
                 <Input data-testid="input-gross-revenue" type="number" step="0.01" value={form.grossRevenue} onChange={e => update("grossRevenue", e.target.value)} placeholder="0.00" />
@@ -545,7 +545,7 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
               </div>
             </div>
             <div className="p-3 rounded-lg bg-muted/50 border">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-medium">Calculated Profit</span>
                 <span className={`text-lg font-bold ${profit >= 0 ? "text-green-500" : "text-red-500"}`} data-testid="text-calculated-profit">
                   {formatMoney(profit)}
@@ -558,7 +558,7 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
         <Card>
           <CardHeader><CardTitle className="text-base">Contact Information</CardTitle></CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Contact Name</Label>
                 <Input data-testid="input-contact-name" value={form.contactName} onChange={e => update("contactName", e.target.value)} placeholder="Full name" />
@@ -568,7 +568,7 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
                 <Input data-testid="input-point-of-contact" value={form.pointOfContact} onChange={e => update("pointOfContact", e.target.value)} placeholder="e.g., Building Manager" />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Email</Label>
                 <Input data-testid="input-contact-email" type="email" value={form.contactEmail} onChange={e => update("contactEmail", e.target.value)} placeholder="email@example.com" />
@@ -652,7 +652,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
     },
   });
 
-  if (isLoading) return <div className="p-6 max-w-4xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
+  if (isLoading) return <div className="p-4 sm:p-6 max-w-4xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
   if (!account) return null;
 
   const revenue = parseMoney(account.grossRevenue);
@@ -692,8 +692,8 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   const editProfit = editRevenue - editLabor;
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
+      <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-detail">
             <ArrowLeft className="w-4 h-4" />
@@ -725,7 +725,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground mb-1">Revenue</p>
@@ -862,7 +862,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                 <Label>Account Name *</Label>
                 <Input data-testid="edit-account-name" value={editForm.name} onChange={e => editUpdate("name", e.target.value)} required />
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Start Date</Label>
                   <Input data-testid="edit-start-date" type="date" value={editForm.startDate} onChange={e => editUpdate("startDate", e.target.value)} />
@@ -894,7 +894,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                 <Label>Address</Label>
                 <Input data-testid="edit-address" value={editForm.address} onChange={e => editUpdate("address", e.target.value)} />
               </div>
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-2">
                   <Label>City</Label>
                   <Input data-testid="edit-city" value={editForm.city} onChange={e => editUpdate("city", e.target.value)} />
@@ -914,7 +914,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                 <SchedulePicker schedule={editSchedule} onChange={setEditSchedule} />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Gross Revenue ($)</Label>
                   <Input data-testid="edit-gross-revenue" type="number" step="0.01" value={editForm.grossRevenue} onChange={e => editUpdate("grossRevenue", e.target.value)} />
@@ -925,14 +925,14 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-muted/50 border">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-medium">Calculated Profit</span>
                   <span className={`text-lg font-bold ${editProfit >= 0 ? "text-green-500" : "text-red-500"}`}>
                     {formatMoney(editProfit)}
                   </span>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Contact Name</Label>
                   <Input data-testid="edit-contact-name" value={editForm.contactName} onChange={e => editUpdate("contactName", e.target.value)} />
@@ -942,7 +942,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                   <Input data-testid="edit-point-of-contact" value={editForm.pointOfContact} onChange={e => editUpdate("pointOfContact", e.target.value)} />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Email</Label>
                   <Input data-testid="edit-contact-email" type="email" value={editForm.contactEmail} onChange={e => editUpdate("contactEmail", e.target.value)} />

@@ -85,7 +85,7 @@ function JobListView({ onSelectJob, onNewJob }: { onSelectJob: (id: number, stat
   });
 
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-cleaner-title">
@@ -238,7 +238,7 @@ function UploadStep({ jobId, onJobCreated, onNext, onBack }: {
   };
 
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-upload">
           <ArrowLeft className="w-4 h-4" />
@@ -349,7 +349,7 @@ function ConfigureStep({ jobId, onNext, onBack }: { jobId: number; onNext: () =>
   });
 
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-configure">
           <ArrowLeft className="w-4 h-4" />
@@ -370,7 +370,7 @@ function ConfigureStep({ jobId, onNext, onBack }: { jobId: number; onNext: () =>
           <CardDescription>Set the expected state and business type for this data</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Target State</Label>
               <Input
@@ -487,7 +487,7 @@ function RunningStep({ jobId, onComplete }: { jobId: number; onComplete: () => v
   }
 
   return (
-    <div className="p-6 max-w-3xl mx-auto">
+    <div className="p-4 sm:p-6 max-w-3xl mx-auto">
       <Card>
         <CardContent className="p-12 text-center">
           <Loader2 className="w-12 h-12 mx-auto text-primary animate-spin mb-4" />
@@ -571,7 +571,7 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
   });
 
   if (jobLoading) {
-    return <div className="p-6 max-w-5xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
+    return <div className="p-4 sm:p-6 max-w-5xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
   }
 
   if (!job) return null;
@@ -579,8 +579,8 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
   const columns = (job.columns as string[]) || [];
 
   return (
-    <div className="p-6 space-y-6" style={{ maxWidth: "100%", width: "100%" }}>
-      <div className="flex items-center justify-between">
+    <div className="p-4 sm:p-6 space-y-6" style={{ maxWidth: "100%", width: "100%" }}>
+      <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-results">
             <ArrowLeft className="w-4 h-4" />
@@ -593,7 +593,7 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
             </p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           <Button variant="outline" onClick={onRerun} data-testid="button-rerun">
             <Play className="w-4 h-4 mr-2" />
             Re-run
@@ -605,7 +605,7 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <StatCard label="Total Rows" value={job.totalRows ?? 0} icon={<FileSpreadsheet className="w-4 h-4" />} />
         <StatCard label="Clean" value={liveCounts?.clean ?? job.cleanRows ?? 0} icon={<CheckCircle2 className="w-4 h-4 text-green-500" />} color="text-green-500" />
         <StatCard label="Flagged" value={liveCounts?.flagged ?? job.flaggedRows ?? 0} icon={<AlertTriangle className="w-4 h-4 text-red-500" />} color="text-red-500" />
@@ -876,7 +876,7 @@ function StatCard({ label, value, icon, color }: { label: string; value: number;
 function StepIndicator({ current }: { current: number }) {
   const steps = ["Upload", "Configure", "Run", "Results"];
   return (
-    <div className="flex items-center gap-2" data-testid="step-indicator">
+    <div className="flex items-center gap-2 flex-wrap" data-testid="step-indicator">
       {steps.map((step, i) => (
         <div key={step} className="flex items-center gap-2">
           <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${

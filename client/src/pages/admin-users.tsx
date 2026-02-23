@@ -123,7 +123,7 @@ function NigerianFieldsForm({ fields, setFields, showPosition }: {
         <Label className="text-xs">Monthly Salary (₦) *</Label>
         <Input type="number" value={fields.salary || ""} onChange={(e) => update("salary", Number(e.target.value))} placeholder="e.g. 150000" data-testid="input-ng-salary" />
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div className="space-y-1">
           <Label className="text-xs">Phone</Label>
           <Input value={fields.phone} onChange={(e) => update("phone", e.target.value)} placeholder="Phone number" data-testid="input-ng-phone" />
@@ -137,7 +137,7 @@ function NigerianFieldsForm({ fields, setFields, showPosition }: {
         <Label className="text-xs">Address</Label>
         <Input value={fields.address} onChange={(e) => update("address", e.target.value)} placeholder="Street address" data-testid="input-ng-address" />
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div className="space-y-1">
           <Label className="text-xs">City</Label>
           <Input value={fields.city} onChange={(e) => update("city", e.target.value)} placeholder="City" data-testid="input-ng-city" />
@@ -147,7 +147,7 @@ function NigerianFieldsForm({ fields, setFields, showPosition }: {
           <Input value={fields.state} onChange={(e) => update("state", e.target.value)} placeholder="State" data-testid="input-ng-state" />
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div className="space-y-1">
           <Label className="text-xs">Birthday</Label>
           <Input type="date" value={fields.birthday} onChange={(e) => update("birthday", e.target.value)} data-testid="input-ng-birthday" />
@@ -676,7 +676,7 @@ export default function AdminUsers() {
   const pendingCount = pendingRequests?.length || 0;
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Manage Team</h1>
         <p className="text-muted-foreground mt-1">Review account requests and manage team member permissions</p>
@@ -748,7 +748,7 @@ export default function AdminUsers() {
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <Button
                         size="sm"
                         variant="default"
@@ -827,7 +827,7 @@ export default function AdminUsers() {
                         <p className="text-sm text-muted-foreground truncate">@{u.username}</p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <Badge variant={u.role === "admin" ? "default" : "secondary"} data-testid={`badge-role-${u.id}`}>
                         {u.role === "admin" ? (
                           <><Shield className="w-3 h-3 mr-1" />Admin</>
@@ -921,7 +921,7 @@ export default function AdminUsers() {
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <Button
                             variant="outline"
                             size="sm"
@@ -1067,7 +1067,7 @@ export default function AdminUsers() {
                             {m.notes && <p className="text-xs text-muted-foreground italic">{m.notes}</p>}
                           </div>
                         </div>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1 flex-wrap">
                           <Button
                             variant="secondary"
                             size="sm"
@@ -1130,8 +1130,8 @@ export default function AdminUsers() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={(e) => { e.preventDefault(); saveNigerianMutation.mutate(); }} className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="col-span-2 space-y-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="col-span-1 sm:col-span-2 space-y-1">
                 <Label>Full Name *</Label>
                 <Input value={nigerianForm.name} onChange={e => setNigerianForm(p => ({ ...p, name: e.target.value }))} required data-testid="input-nigerian-name" />
               </div>
@@ -1151,7 +1151,7 @@ export default function AdminUsers() {
                 <Label>Email</Label>
                 <Input type="email" value={nigerianForm.email} onChange={e => setNigerianForm(p => ({ ...p, email: e.target.value }))} data-testid="input-nigerian-email" />
               </div>
-              <div className="col-span-2 space-y-1">
+              <div className="col-span-1 sm:col-span-2 space-y-1">
                 <Label>Full Address</Label>
                 <Input value={nigerianForm.address} onChange={e => setNigerianForm(p => ({ ...p, address: e.target.value }))} placeholder="Street address" data-testid="input-nigerian-address" />
               </div>
@@ -1167,7 +1167,7 @@ export default function AdminUsers() {
                 <Label>Start Date</Label>
                 <Input type="date" value={nigerianForm.startDate} onChange={e => setNigerianForm(p => ({ ...p, startDate: e.target.value }))} data-testid="input-nigerian-startdate" />
               </div>
-              <div className="col-span-2 space-y-1">
+              <div className="col-span-1 sm:col-span-2 space-y-1">
                 <Label>Status</Label>
                 <Select value={nigerianForm.status} onValueChange={v => setNigerianForm(p => ({ ...p, status: v }))}>
                   <SelectTrigger data-testid="select-nigerian-status">
@@ -1179,7 +1179,7 @@ export default function AdminUsers() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="col-span-2 space-y-1">
+              <div className="col-span-1 sm:col-span-2 space-y-1">
                 <Label>Notes</Label>
                 <Textarea value={nigerianForm.notes} onChange={e => setNigerianForm(p => ({ ...p, notes: e.target.value }))} data-testid="input-nigerian-notes" />
               </div>

@@ -203,7 +203,7 @@ export default function MirowatchPage() {
   const uniqueActions = stats?.byAction?.map(a => a.action) || [];
 
   return (
-    <div className="p-6 space-y-6 max-w-[1400px] mx-auto" data-testid="mirowatch-page">
+    <div className="p-4 sm:p-6 space-y-6 max-w-[1400px] mx-auto" data-testid="mirowatch-page">
       <div className="flex items-center gap-3">
         <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
           <Eye className="w-5 h-5 text-primary" />
@@ -288,7 +288,7 @@ export default function MirowatchPage() {
         </CardHeader>
         <CardContent>
           <div className="flex flex-wrap gap-3">
-            <div className="w-48">
+            <div className="w-full sm:w-48">
               <Select value={filterUser} onValueChange={(v) => { setFilterUser(v); setPage(1); }}>
                 <SelectTrigger data-testid="select-filter-user">
                   <SelectValue placeholder="All Users" />
@@ -302,7 +302,7 @@ export default function MirowatchPage() {
               </Select>
             </div>
 
-            <div className="w-44">
+            <div className="w-full sm:w-44">
               <Select value={filterAction} onValueChange={(v) => { setFilterAction(v); setPage(1); }}>
                 <SelectTrigger data-testid="select-filter-action">
                   <SelectValue placeholder="All Actions" />
@@ -316,7 +316,7 @@ export default function MirowatchPage() {
               </Select>
             </div>
 
-            <div className="w-44">
+            <div className="w-full sm:w-44">
               <Select value={filterCategory} onValueChange={(v) => { setFilterCategory(v); setPage(1); }}>
                 <SelectTrigger data-testid="select-filter-category">
                   <SelectValue placeholder="All Categories" />
@@ -330,7 +330,7 @@ export default function MirowatchPage() {
               </Select>
             </div>
 
-            <div className="flex-1 min-w-48">
+            <div className="w-full sm:flex-1 sm:min-w-48">
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input
@@ -362,7 +362,7 @@ export default function MirowatchPage() {
       <Card>
         <CardContent className="p-0">
           {loadingLogs ? (
-            <div className="p-6 space-y-3">
+            <div className="p-4 sm:p-6 space-y-3">
               {[...Array(8)].map((_, i) => (
                 <div key={i} className="flex items-center gap-3">
                   <Skeleton className="w-8 h-8 rounded-full" />

@@ -103,8 +103,8 @@ export default function SalesCalendarPage() {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-calendar-title">
             <Calendar className="w-6 h-6 text-primary" />
@@ -134,7 +134,7 @@ export default function SalesCalendarPage() {
           {isLoading ? (
             <Skeleton className="h-96 w-full" />
           ) : (
-            <div className="grid grid-cols-7 gap-px bg-border rounded-lg overflow-hidden">
+            <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0"><div className="grid grid-cols-7 gap-px bg-border rounded-lg overflow-hidden min-w-[640px]">
               {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(d => (
                 <div key={d} className="bg-muted p-2 text-center text-xs font-medium text-muted-foreground">{d}</div>
               ))}
@@ -168,7 +168,7 @@ export default function SalesCalendarPage() {
                   </div>
                 );
               })}
-            </div>
+            </div></div>
           )}
         </CardContent>
       </Card>
@@ -322,7 +322,7 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
           <DialogTitle>{isEdit ? "Edit Booking" : "Book a Meeting"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <Label>App Setter *</Label>
               <Select value={form.appSetterName} onValueChange={v => update("appSetterName", v)}>
@@ -347,7 +347,7 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
             <Input value={form.facilityAddress} onChange={e => update("facilityAddress", e.target.value)} data-testid="input-booking-address" />
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <Label>Facility Type</Label>
               <Input value={form.facilityType} onChange={e => update("facilityType", e.target.value)} placeholder="e.g. Office, Gym, Restaurant" data-testid="input-booking-type" />
@@ -362,7 +362,7 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <Label>Date of Walkthrough *</Label>
               <Input type="date" value={form.walkthroughDate} onChange={e => update("walkthroughDate", e.target.value)} required data-testid="input-booking-date" />
@@ -373,7 +373,7 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <Label>POC Name</Label>
               <Input value={form.pocName} onChange={e => update("pocName", e.target.value)} data-testid="input-booking-poc-name" />
@@ -542,7 +542,7 @@ function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: 
             </DialogHeader>
 
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <InfoRow icon={User} label="App Setter" value={booking.appSetterName} testId="text-detail-setter" />
                 <InfoRow icon={Calendar} label="Walkthrough Date" value={booking.walkthroughDate} testId="text-detail-date" />
                 {booking.walkthroughTime && <InfoRow icon={Clock} label="Time" value={booking.walkthroughTime} testId="text-detail-time" />}

@@ -136,7 +136,7 @@ export default function CleaningCalendar() {
   const isLoading = loadingAccounts || loadingBreakIns;
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-4" data-testid="cleaning-calendar-container">
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-4" data-testid="cleaning-calendar-container">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold tracking-tight" data-testid="text-cleaning-calendar-title">Cleaning Calendar</h1>
@@ -168,7 +168,8 @@ export default function CleaningCalendar() {
       ) : (
         <div className="flex gap-4 flex-col lg:flex-row">
           <div className="flex-1">
-            <div className="grid grid-cols-7 gap-px bg-border rounded-lg overflow-hidden">
+            <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
+            <div className="grid grid-cols-7 gap-px bg-border rounded-lg overflow-hidden min-w-[640px]">
               {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(d => (
                 <div key={d} className="bg-muted/50 text-center text-xs font-medium text-muted-foreground py-2">{d}</div>
               ))}
@@ -208,6 +209,7 @@ export default function CleaningCalendar() {
                   </button>
                 );
               })}
+            </div>
             </div>
 
             <div className="flex items-center gap-4 mt-3 text-xs text-muted-foreground">
@@ -425,7 +427,7 @@ function BreakInFormDialog({ breakIn, defaultDate, accounts, partners, onClose }
           <DialogTitle>{isEdit ? "Edit Break-In" : "Add Break-In"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <Label>Date *</Label>
               <Input type="date" value={form.date} onChange={e => update("date", e.target.value)} required data-testid="input-breakin-date" />

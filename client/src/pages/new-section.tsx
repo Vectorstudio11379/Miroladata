@@ -39,7 +39,7 @@ export default function NewSection() {
   });
 
   return (
-    <div className="p-6 max-w-2xl mx-auto">
+    <div className="p-4 sm:p-6 max-w-2xl mx-auto">
       <Button variant="ghost" className="mb-4" onClick={() => navigate("/")} data-testid="button-back">
         <ArrowLeft className="w-4 h-4 mr-2" />
         Back to Dashboard

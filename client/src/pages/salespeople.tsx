@@ -54,7 +54,7 @@ export default function SalespeoplePage() {
   };
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 sm:p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Users className="w-6 h-6 text-primary" />
@@ -254,7 +254,7 @@ function SalespersonForm({ profile, onClose }: {
         <Input value={form.fullName} onChange={e => updateForm("fullName", e.target.value)} required data-testid="input-salesperson-name" />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-2">
           <Label>Phone</Label>
           <Input value={form.phone} onChange={e => updateForm("phone", e.target.value)} data-testid="input-salesperson-phone" />

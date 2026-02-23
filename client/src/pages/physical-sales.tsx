@@ -228,8 +228,8 @@ export default function PhysicalSalesPage() {
   }
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-4 sm:p-6 space-y-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <ShoppingBag className="w-6 h-6 text-primary" />
           <h1 className="text-2xl font-bold" data-testid="text-physical-sales-title">Physical Sales</h1>
@@ -240,8 +240,8 @@ export default function PhysicalSalesPage() {
         </Button>
       </div>
 
-      <div className="flex flex-wrap gap-3 items-end">
-        <div className="relative flex-1 min-w-[200px] max-w-md">
+      <div className="flex flex-col sm:flex-row flex-wrap gap-3 items-stretch sm:items-end">
+        <div className="relative flex-1 min-w-0 max-w-md">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             placeholder="Search by facility name or city..."
@@ -252,7 +252,7 @@ export default function PhysicalSalesPage() {
           />
         </div>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-48" data-testid="select-status-filter">
+          <SelectTrigger className="w-full sm:w-48" data-testid="select-status-filter">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -425,7 +425,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
   });
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 sm:p-6 space-y-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="sm" onClick={onBack} data-testid="button-back">
           <ArrowLeft className="w-4 h-4 mr-1" /> Back
@@ -470,7 +470,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
                 <Label>City</Label>
                 <Input value={form.facilityCity} onChange={e => updateForm("facilityCity", e.target.value)} data-testid="input-facility-city" />
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>State</Label>
                   <Input value={form.facilityState} onChange={e => updateForm("facilityState", e.target.value)} data-testid="input-facility-state" />
@@ -559,7 +559,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
 
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
               <CardTitle className="text-lg flex items-center gap-2"><ClipboardList className="w-5 h-5" /> Statement of Work</CardTitle>
               <Button type="button" variant="outline" size="sm" onClick={addArea} data-testid="button-add-area">
                 <Plus className="w-4 h-4 mr-1" /> Add Area
@@ -615,7 +615,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
             <CardHeader><CardTitle className="text-lg">Status</CardTitle></CardHeader>
             <CardContent>
               <Select value={form.status} onValueChange={v => updateForm("status", v)}>
-                <SelectTrigger className="w-56" data-testid="select-status">
+                <SelectTrigger className="w-full sm:w-56" data-testid="select-status">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -692,7 +692,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
 
   if (isLoading) {
     return (
-      <div className="p-6 space-y-4">
+      <div className="p-4 sm:p-6 space-y-4">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-64 w-full" />
       </div>
@@ -741,9 +741,9 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
   };
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
+    <div className="p-4 sm:p-6 space-y-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <Button variant="ghost" size="sm" onClick={onBack} data-testid="button-back">
             <ArrowLeft className="w-4 h-4 mr-1" /> Back
           </Button>
@@ -980,7 +980,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
               <Label className="text-xs text-muted-foreground">Body</Label>
               <pre className="mt-1 text-sm whitespace-pre-wrap bg-muted/50 p-4 rounded-lg" data-testid="text-email-body">{data.emailBody}</pre>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <Button onClick={copyEmail} className="flex-1" data-testid="button-copy-email">
                 <Copy className="w-4 h-4 mr-2" /> Copy to Clipboard
               </Button>
