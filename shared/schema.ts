@@ -119,12 +119,14 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "complaints", label: "Complaints" },
     { key: "partners", label: "Partners" },
     { key: "cleaning_calendar", label: "Cleaning Calendar" },
+    { key: "ops_call_log", label: "Ops Call Log" },
   ],
   SALES: [
     { key: "appointment_setting", label: "Appointment Setting" },
     { key: "physical_sales", label: "Physical Sales" },
     { key: "sales_calendar", label: "Sales Calendar" },
     { key: "sales_team", label: "Sales Team" },
+    { key: "follow_up_log", label: "Follow-Up Log" },
   ],
   TOOLS: [
     { key: "sheet_cleaner", label: "Sheet Cleaner" },
@@ -645,3 +647,63 @@ export const activityLogs = pgTable("activity_logs", {
 export const insertActivityLogSchema = createInsertSchema(activityLogs).omit({ id: true, createdAt: true });
 export type ActivityLog = typeof activityLogs.$inferSelect;
 export type InsertActivityLog = z.infer<typeof insertActivityLogSchema>;
+
+export const salesFollowUpCalls = pgTable("sales_follow_up_calls", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  createdById: integer("created_by_id").references(() => users.id),
+  walkthroughId: integer("walkthrough_id").references(() => physicalSalesWalkthroughs.id),
+  callDate: text("call_date").notNull(),
+  calledPersonName: text("called_person_name"),
+  spokeTo: text("spoke_to"),
+  callNotes: text("call_notes"),
+  callOutcome: text("call_outcome"),
+  followUpNeeded: boolean("follow_up_needed").default(false),
+  nextFollowUpDate: text("next_follow_up_date"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertSalesFollowUpCallSchema = createInsertSchema(salesFollowUpCalls).omit({ id: true, createdAt: true, updatedAt: true });
+export type SalesFollowUpCall = typeof salesFollowUpCalls.$inferSelect;
+export type InsertSalesFollowUpCall = z.infer<typeof insertSalesFollowUpCallSchema>;
+
+export const salesFollowUpRecordings = pgTable("sales_follow_up_recordings", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  callId: integer("call_id").references(() => salesFollowUpCalls.id, { onDelete: "cascade" }).notNull(),
+  filename: text("filename").notNull(),
+  originalName: text("original_name").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type SalesFollowUpRecording = typeof salesFollowUpRecordings.$inferSelect;
+
+export const opsCallLogs = pgTable("ops_call_logs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  createdById: integer("created_by_id").references(() => users.id),
+  callDate: text("call_date").notNull(),
+  callDirection: text("call_direction").notNull(),
+  contactType: text("contact_type").notNull(),
+  accountId: integer("account_id").references(() => cleaningAccounts.id),
+  partnerId: integer("partner_id").references(() => partners.id),
+  contactName: text("contact_name"),
+  spokeTo: text("spoke_to"),
+  callNature: text("call_nature"),
+  callNotes: text("call_notes"),
+  callOutcome: text("call_outcome"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertOpsCallLogSchema = createInsertSchema(opsCallLogs).omit({ id: true, createdAt: true, updatedAt: true });
+export type OpsCallLog = typeof opsCallLogs.$inferSelect;
+export type InsertOpsCallLog = z.infer<typeof insertOpsCallLogSchema>;
+
+export const opsCallRecordings = pgTable("ops_call_recordings", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  callLogId: integer("call_log_id").references(() => opsCallLogs.id, { onDelete: "cascade" }).notNull(),
+  filename: text("filename").notNull(),
+  originalName: text("original_name").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type OpsCallRecording = typeof opsCallRecordings.$inferSelect;

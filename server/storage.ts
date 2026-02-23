@@ -36,6 +36,9 @@ import {
   partnerQuestionnaires,
   type ActivityLog, type InsertActivityLog,
   type WalkthroughHistoryEntry, type InsertWalkthroughHistory,
+  salesFollowUpCalls, salesFollowUpRecordings, opsCallLogs, opsCallRecordings,
+  type SalesFollowUpCall, type InsertSalesFollowUpCall, type SalesFollowUpRecording,
+  type OpsCallLog, type InsertOpsCallLog, type OpsCallRecording,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -217,6 +220,26 @@ export interface IStorage {
   createPartnerQuestionnaire(data: InsertPartnerQuestionnaire): Promise<PartnerQuestionnaire>;
   updatePartnerQuestionnaire(id: number, data: Partial<PartnerQuestionnaire>): Promise<PartnerQuestionnaire | undefined>;
   deletePartnerQuestionnaire(id: number): Promise<void>;
+
+  createSalesFollowUpCall(data: InsertSalesFollowUpCall): Promise<SalesFollowUpCall>;
+  getSalesFollowUpCalls(filters?: { createdById?: number; walkthroughId?: number }): Promise<SalesFollowUpCall[]>;
+  getSalesFollowUpCall(id: number): Promise<SalesFollowUpCall | undefined>;
+  updateSalesFollowUpCall(id: number, data: Partial<SalesFollowUpCall>): Promise<SalesFollowUpCall | undefined>;
+  deleteSalesFollowUpCall(id: number): Promise<void>;
+  createSalesFollowUpRecording(data: { callId: number; filename: string; originalName: string }): Promise<SalesFollowUpRecording>;
+  getSalesFollowUpRecordings(callId: number): Promise<SalesFollowUpRecording[]>;
+  getSalesFollowUpRecording(id: number): Promise<SalesFollowUpRecording | undefined>;
+  deleteSalesFollowUpRecording(id: number): Promise<void>;
+
+  createOpsCallLog(data: InsertOpsCallLog): Promise<OpsCallLog>;
+  getOpsCallLogs(filters?: { contactType?: string; accountId?: number; partnerId?: number; callDirection?: string; createdById?: number }): Promise<OpsCallLog[]>;
+  getOpsCallLog(id: number): Promise<OpsCallLog | undefined>;
+  updateOpsCallLog(id: number, data: Partial<OpsCallLog>): Promise<OpsCallLog | undefined>;
+  deleteOpsCallLog(id: number): Promise<void>;
+  createOpsCallRecording(data: { callLogId: number; filename: string; originalName: string }): Promise<OpsCallRecording>;
+  getOpsCallRecordings(callLogId: number): Promise<OpsCallRecording[]>;
+  getOpsCallRecording(id: number): Promise<OpsCallRecording | undefined>;
+  deleteOpsCallRecording(id: number): Promise<void>;
 
   createActivityLog(data: InsertActivityLog): Promise<ActivityLog>;
   getActivityLogs(filters: {
@@ -1270,6 +1293,103 @@ export class DatabaseStorage implements IStorage {
 
   async deletePartnerQuestionnaire(id: number): Promise<void> {
     await db.delete(partnerQuestionnaires).where(eq(partnerQuestionnaires.id, id));
+  }
+
+  async createSalesFollowUpCall(data: InsertSalesFollowUpCall): Promise<SalesFollowUpCall> {
+    const [c] = await db.insert(salesFollowUpCalls).values(data).returning();
+    return c;
+  }
+
+  async getSalesFollowUpCalls(filters?: { createdById?: number; walkthroughId?: number }): Promise<SalesFollowUpCall[]> {
+    const conditions = [];
+    if (filters?.createdById) conditions.push(eq(salesFollowUpCalls.createdById, filters.createdById));
+    if (filters?.walkthroughId) conditions.push(eq(salesFollowUpCalls.walkthroughId, filters.walkthroughId));
+    if (conditions.length > 0) {
+      return db.select().from(salesFollowUpCalls).where(and(...conditions)).orderBy(desc(salesFollowUpCalls.createdAt));
+    }
+    return db.select().from(salesFollowUpCalls).orderBy(desc(salesFollowUpCalls.createdAt));
+  }
+
+  async getSalesFollowUpCall(id: number): Promise<SalesFollowUpCall | undefined> {
+    const [c] = await db.select().from(salesFollowUpCalls).where(eq(salesFollowUpCalls.id, id));
+    return c;
+  }
+
+  async updateSalesFollowUpCall(id: number, data: Partial<SalesFollowUpCall>): Promise<SalesFollowUpCall | undefined> {
+    const [c] = await db.update(salesFollowUpCalls).set({ ...data, updatedAt: new Date() }).where(eq(salesFollowUpCalls.id, id)).returning();
+    return c;
+  }
+
+  async deleteSalesFollowUpCall(id: number): Promise<void> {
+    await db.delete(salesFollowUpCalls).where(eq(salesFollowUpCalls.id, id));
+  }
+
+  async createSalesFollowUpRecording(data: { callId: number; filename: string; originalName: string }): Promise<SalesFollowUpRecording> {
+    const [r] = await db.insert(salesFollowUpRecordings).values(data).returning();
+    return r;
+  }
+
+  async getSalesFollowUpRecordings(callId: number): Promise<SalesFollowUpRecording[]> {
+    return db.select().from(salesFollowUpRecordings).where(eq(salesFollowUpRecordings.callId, callId)).orderBy(desc(salesFollowUpRecordings.createdAt));
+  }
+
+  async getSalesFollowUpRecording(id: number): Promise<SalesFollowUpRecording | undefined> {
+    const [r] = await db.select().from(salesFollowUpRecordings).where(eq(salesFollowUpRecordings.id, id));
+    return r;
+  }
+
+  async deleteSalesFollowUpRecording(id: number): Promise<void> {
+    await db.delete(salesFollowUpRecordings).where(eq(salesFollowUpRecordings.id, id));
+  }
+
+  async createOpsCallLog(data: InsertOpsCallLog): Promise<OpsCallLog> {
+    const [c] = await db.insert(opsCallLogs).values(data).returning();
+    return c;
+  }
+
+  async getOpsCallLogs(filters?: { contactType?: string; accountId?: number; partnerId?: number; callDirection?: string; createdById?: number }): Promise<OpsCallLog[]> {
+    const conditions = [];
+    if (filters?.contactType) conditions.push(eq(opsCallLogs.contactType, filters.contactType));
+    if (filters?.accountId) conditions.push(eq(opsCallLogs.accountId, filters.accountId));
+    if (filters?.partnerId) conditions.push(eq(opsCallLogs.partnerId, filters.partnerId));
+    if (filters?.callDirection) conditions.push(eq(opsCallLogs.callDirection, filters.callDirection));
+    if (filters?.createdById) conditions.push(eq(opsCallLogs.createdById, filters.createdById));
+    if (conditions.length > 0) {
+      return db.select().from(opsCallLogs).where(and(...conditions)).orderBy(desc(opsCallLogs.createdAt));
+    }
+    return db.select().from(opsCallLogs).orderBy(desc(opsCallLogs.createdAt));
+  }
+
+  async getOpsCallLog(id: number): Promise<OpsCallLog | undefined> {
+    const [c] = await db.select().from(opsCallLogs).where(eq(opsCallLogs.id, id));
+    return c;
+  }
+
+  async updateOpsCallLog(id: number, data: Partial<OpsCallLog>): Promise<OpsCallLog | undefined> {
+    const [c] = await db.update(opsCallLogs).set({ ...data, updatedAt: new Date() }).where(eq(opsCallLogs.id, id)).returning();
+    return c;
+  }
+
+  async deleteOpsCallLog(id: number): Promise<void> {
+    await db.delete(opsCallLogs).where(eq(opsCallLogs.id, id));
+  }
+
+  async createOpsCallRecording(data: { callLogId: number; filename: string; originalName: string }): Promise<OpsCallRecording> {
+    const [r] = await db.insert(opsCallRecordings).values(data).returning();
+    return r;
+  }
+
+  async getOpsCallRecordings(callLogId: number): Promise<OpsCallRecording[]> {
+    return db.select().from(opsCallRecordings).where(eq(opsCallRecordings.callLogId, callLogId)).orderBy(desc(opsCallRecordings.createdAt));
+  }
+
+  async getOpsCallRecording(id: number): Promise<OpsCallRecording | undefined> {
+    const [r] = await db.select().from(opsCallRecordings).where(eq(opsCallRecordings.id, id));
+    return r;
+  }
+
+  async deleteOpsCallRecording(id: number): Promise<void> {
+    await db.delete(opsCallRecordings).where(eq(opsCallRecordings.id, id));
   }
 }
 

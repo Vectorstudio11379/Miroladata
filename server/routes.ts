@@ -2893,6 +2893,358 @@ ${signature}`;
     }
   });
 
+  // ===== Sales Follow-Up Log Routes =====
+  app.get("/api/sales/follow-up-calls", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    try {
+      const filters: any = {};
+      if (req.query.createdById) filters.createdById = Number(req.query.createdById);
+      if (req.query.walkthroughId) filters.walkthroughId = Number(req.query.walkthroughId);
+      const calls = await storage.getSalesFollowUpCalls(filters);
+      const walkthroughs = await storage.getWalkthroughs();
+      const users = await storage.getAllUsers();
+      const enriched = await Promise.all(calls.map(async (c) => {
+        const recordings = await storage.getSalesFollowUpRecordings(c.id);
+        const wt = c.walkthroughId ? walkthroughs.find(w => w.id === c.walkthroughId) : null;
+        const creator = c.createdById ? users.find(u => u.id === c.createdById) : null;
+        return {
+          ...c,
+          recordings,
+          walkthroughFacilityName: wt?.facilityName || null,
+          walkthroughFacilityAddress: wt?.facilityAddress || null,
+          walkthroughStatus: wt?.status || null,
+          createdByName: creator?.name || creator?.username || null,
+        };
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/sales/follow-up-calls", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    try {
+      const call = await storage.createSalesFollowUpCall({ ...req.body, createdById: req.session.userId });
+      res.status(201).json(call);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/sales/follow-up-calls/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    try {
+      const updated = await storage.updateSalesFollowUpCall(Number(req.params.id), req.body);
+      if (!updated) return res.status(404).json({ message: "Not found" });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/sales/follow-up-calls/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    try {
+      const recordings = await storage.getSalesFollowUpRecordings(Number(req.params.id));
+      for (const rec of recordings) {
+        const fp = path.join(recordingsDir, rec.filename);
+        if (fs.existsSync(fp)) fs.unlinkSync(fp);
+      }
+      await storage.deleteSalesFollowUpCall(Number(req.params.id));
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/sales/follow-up-calls/:id/recordings", requireAuth, upload.single("file"), async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+    try {
+      const call = await storage.getSalesFollowUpCall(Number(req.params.id));
+      if (!call) return res.status(404).json({ message: "Call not found" });
+      const filename = `followup_${call.id}_${Date.now()}_${req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+      fs.writeFileSync(path.join(recordingsDir, filename), req.file.buffer);
+      const recording = await storage.createSalesFollowUpRecording({ callId: call.id, filename, originalName: req.file.originalname });
+      res.status(201).json(recording);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/sales/follow-up-calls/:callId/recordings/:recId/download", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    try {
+      const rec = await storage.getSalesFollowUpRecording(Number(req.params.recId));
+      if (!rec || rec.callId !== Number(req.params.callId)) return res.status(404).json({ message: "Recording not found" });
+      const filePath = path.join(recordingsDir, rec.filename);
+      if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
+      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Content-Disposition", `attachment; filename="${rec.originalName}"`);
+      fs.createReadStream(filePath).pipe(res);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/sales/follow-up-calls/:callId/recordings/:recId", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    try {
+      const rec = await storage.getSalesFollowUpRecording(Number(req.params.recId));
+      if (!rec) return res.status(404).json({ message: "Not found" });
+      const fp = path.join(recordingsDir, rec.filename);
+      if (fs.existsSync(fp)) fs.unlinkSync(fp);
+      await storage.deleteSalesFollowUpRecording(rec.id);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/sales/follow-up-stats", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      const filters: any = {};
+      if (user?.role !== "admin" && !req.query.all) filters.createdById = req.session.userId;
+      const calls = await storage.getSalesFollowUpCalls(filters);
+      const now = new Date();
+      const startOfWeek = new Date(now);
+      startOfWeek.setDate(now.getDate() - now.getDay());
+      startOfWeek.setHours(0, 0, 0, 0);
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      const thisWeek = calls.filter(c => new Date(c.callDate) >= startOfWeek);
+      const thisMonth = calls.filter(c => new Date(c.callDate) >= startOfMonth);
+      const pendingFollowUps = calls.filter(c => c.followUpNeeded && c.nextFollowUpDate && new Date(c.nextFollowUpDate) >= now);
+      const outcomeBreakdown: Record<string, number> = {};
+      calls.forEach(c => {
+        const outcome = c.callOutcome || "unspecified";
+        outcomeBreakdown[outcome] = (outcomeBreakdown[outcome] || 0) + 1;
+      });
+      const perWalkthrough: Record<string, number> = {};
+      calls.forEach(c => {
+        if (c.walkthroughId) perWalkthrough[c.walkthroughId] = (perWalkthrough[c.walkthroughId] || 0) + 1;
+      });
+      res.json({
+        totalCalls: calls.length,
+        callsThisWeek: thisWeek.length,
+        callsThisMonth: thisMonth.length,
+        pendingFollowUps: pendingFollowUps.length,
+        outcomeBreakdown,
+        callsPerWalkthrough: perWalkthrough,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/sales/meeting-history", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    try {
+      const walkthroughs = await storage.getWalkthroughs();
+      const user = await storage.getUser(req.session.userId!);
+      let filtered = walkthroughs;
+      if (user?.role !== "admin") {
+        filtered = walkthroughs.filter(w => w.salespersonId === req.session.userId);
+      }
+      filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      const result = filtered.map(w => ({
+        id: w.id,
+        facilityName: w.facilityName,
+        facilityAddress: [w.facilityAddress, w.facilityCity, w.facilityState, w.facilityZip].filter(Boolean).join(", "),
+        meetingDate: w.meetingDate || w.createdAt,
+        pocName: w.pocName,
+        pocTitle: w.pocTitle,
+        status: w.status,
+        mileageDistance: w.mileageDistance,
+        mileagePay: w.mileagePay,
+      }));
+      const totalMileagePay = result.reduce((sum, w) => sum + (parseFloat(w.mileagePay as any) || 0), 0);
+      const wonCount = result.filter(w => w.status === "won").length;
+      res.json({
+        meetings: result,
+        stats: {
+          totalMeetings: result.length,
+          meetingsThisMonth: result.filter(w => {
+            const d = new Date(w.meetingDate);
+            const now = new Date();
+            return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+          }).length,
+          totalMileagePay,
+          winRate: result.length > 0 ? ((wonCount / result.length) * 100).toFixed(1) : "0",
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ===== Ops Call Log Routes =====
+  app.get("/api/ops/call-logs", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "ops_call_log", "VIEW"))) return res.status(403).json({ message: "No access" });
+    try {
+      const filters: any = {};
+      if (req.query.contactType) filters.contactType = req.query.contactType;
+      if (req.query.accountId) filters.accountId = Number(req.query.accountId);
+      if (req.query.partnerId) filters.partnerId = Number(req.query.partnerId);
+      if (req.query.callDirection) filters.callDirection = req.query.callDirection;
+      const logs = await storage.getOpsCallLogs(filters);
+      const accounts = await storage.getCleaningAccounts();
+      const allPartners = await storage.getPartners();
+      const allUsers = await storage.getAllUsers();
+      const enriched = await Promise.all(logs.map(async (l) => {
+        const recordings = await storage.getOpsCallRecordings(l.id);
+        const account = l.accountId ? accounts.find(a => a.id === l.accountId) : null;
+        const partner = l.partnerId ? allPartners.find(p => p.id === l.partnerId) : null;
+        const creator = l.createdById ? allUsers.find(u => u.id === l.createdById) : null;
+        return {
+          ...l,
+          recordings,
+          accountName: account?.name || null,
+          partnerName: partner?.name || null,
+          createdByName: creator?.name || creator?.username || null,
+        };
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/ops/call-logs", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "ops_call_log", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const log = await storage.createOpsCallLog({ ...req.body, createdById: req.session.userId });
+      res.status(201).json(log);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/ops/call-logs/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "ops_call_log", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const updated = await storage.updateOpsCallLog(Number(req.params.id), req.body);
+      if (!updated) return res.status(404).json({ message: "Not found" });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/ops/call-logs/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "ops_call_log", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const recordings = await storage.getOpsCallRecordings(Number(req.params.id));
+      for (const rec of recordings) {
+        const fp = path.join(recordingsDir, rec.filename);
+        if (fs.existsSync(fp)) fs.unlinkSync(fp);
+      }
+      await storage.deleteOpsCallLog(Number(req.params.id));
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/ops/call-logs/:id/recordings", requireAuth, upload.single("file"), async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "ops_call_log", "EDIT"))) return res.status(403).json({ message: "No access" });
+    if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+    try {
+      const log = await storage.getOpsCallLog(Number(req.params.id));
+      if (!log) return res.status(404).json({ message: "Call log not found" });
+      const filename = `ops_${log.id}_${Date.now()}_${req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+      fs.writeFileSync(path.join(recordingsDir, filename), req.file.buffer);
+      const recording = await storage.createOpsCallRecording({ callLogId: log.id, filename, originalName: req.file.originalname });
+      res.status(201).json(recording);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ops/call-logs/:logId/recordings/:recId/download", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "ops_call_log", "VIEW"))) return res.status(403).json({ message: "No access" });
+    try {
+      const rec = await storage.getOpsCallRecording(Number(req.params.recId));
+      if (!rec || rec.callLogId !== Number(req.params.logId)) return res.status(404).json({ message: "Recording not found" });
+      const filePath = path.join(recordingsDir, rec.filename);
+      if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
+      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Content-Disposition", `attachment; filename="${rec.originalName}"`);
+      fs.createReadStream(filePath).pipe(res);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/ops/call-logs/:logId/recordings/:recId", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "ops_call_log", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const rec = await storage.getOpsCallRecording(Number(req.params.recId));
+      if (!rec) return res.status(404).json({ message: "Not found" });
+      const fp = path.join(recordingsDir, rec.filename);
+      if (fs.existsSync(fp)) fs.unlinkSync(fp);
+      await storage.deleteOpsCallRecording(rec.id);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ops/call-stats", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "ops_call_log", "VIEW"))) return res.status(403).json({ message: "No access" });
+    try {
+      const logs = await storage.getOpsCallLogs();
+      const now = new Date();
+      const startOfWeek = new Date(now);
+      startOfWeek.setDate(now.getDate() - now.getDay());
+      startOfWeek.setHours(0, 0, 0, 0);
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      const thisWeek = logs.filter(l => new Date(l.callDate) >= startOfWeek);
+      const thisMonth = logs.filter(l => new Date(l.callDate) >= startOfMonth);
+      const inbound = logs.filter(l => l.callDirection === "inbound").length;
+      const outbound = logs.filter(l => l.callDirection === "outbound").length;
+      const clientCalls = logs.filter(l => l.contactType === "client").length;
+      const partnerCalls = logs.filter(l => l.contactType === "partner").length;
+      const natureBreakdown: Record<string, number> = {};
+      logs.forEach(l => {
+        const nature = l.callNature || "unspecified";
+        natureBreakdown[nature] = (natureBreakdown[nature] || 0) + 1;
+      });
+      const perAccount: Record<string, number> = {};
+      const perPartner: Record<string, number> = {};
+      const accounts = await storage.getCleaningAccounts();
+      const partners = await storage.getPartners();
+      logs.forEach(l => {
+        if (l.accountId) {
+          const acc = accounts.find(a => a.id === l.accountId);
+          const name = acc?.name || `Account #${l.accountId}`;
+          perAccount[name] = (perAccount[name] || 0) + 1;
+        }
+        if (l.partnerId) {
+          const p = partners.find(p => p.id === l.partnerId);
+          const name = p?.name || `Partner #${l.partnerId}`;
+          perPartner[name] = (perPartner[name] || 0) + 1;
+        }
+      });
+      res.json({
+        totalCalls: logs.length,
+        callsThisWeek: thisWeek.length,
+        callsThisMonth: thisMonth.length,
+        inbound,
+        outbound,
+        clientCalls,
+        partnerCalls,
+        natureBreakdown,
+        perAccount,
+        perPartner,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/admin/maps-key", requireAdmin, (_req: Request, res: Response) => {
     res.json({ key: process.env.GOOGLE_MAPS_API_KEY || "" });
   });

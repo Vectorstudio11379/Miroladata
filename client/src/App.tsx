@@ -28,6 +28,8 @@ import NigerianOnboarding from "@/pages/nigerian-onboarding";
 import PartnerQuestionnairePage from "@/pages/partner-questionnaire";
 import PartnerDashboard from "@/pages/partner-dashboard";
 import MiroMapPage from "@/pages/miro-map";
+import SalesFollowUpPage from "@/pages/sales-follow-up";
+import OpsCallLogPage from "@/pages/ops-call-log";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function AuthenticatedLayout() {
@@ -90,9 +92,11 @@ function AuthenticatedLayout() {
               <Route path="/sales/physical" component={PhysicalSalesPage} />
               <Route path="/sales/team" component={SalespeoplePage} />
               <Route path="/sales/calendar" component={SalesCalendarPage} />
+              <Route path="/sales/follow-ups" component={SalesFollowUpPage} />
               <Route path="/mirowatch" component={MirowatchPage} />
               <Route path="/admin/users" component={AdminUsers} />
               <Route path="/miro-map" component={MiroMapPage} />
+              <Route path="/ops/call-log" component={OpsCallLogPage} />
               <Route component={NotFound} />
             </Switch>
           </main>

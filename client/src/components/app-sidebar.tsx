@@ -29,7 +29,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -208,6 +208,16 @@ export function AppSidebar() {
                 </SidebarMenuButton>
               </SidebarMenuItem>
               )}
+              {canSee("CLEANING_OPS", "ops_call_log") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/ops/call-log"}>
+                  <Link href="/ops/call-log" data-testid="link-ops-call-log">
+                    <PhoneForwarded className="w-4 h-4" />
+                    <span>Ops Call Log</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
@@ -247,6 +257,16 @@ export function AppSidebar() {
                   <Link href="/sales/calendar" data-testid="link-sales-calendar">
                     <Calendar className="w-4 h-4" />
                     <span>Sales Calendar</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+              {canSee("SALES", "follow_up_log") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/sales/follow-ups" || location.startsWith("/sales/follow-ups")}>
+                  <Link href="/sales/follow-ups" data-testid="link-follow-up-log">
+                    <PhoneCall className="w-4 h-4" />
+                    <span>Follow-Up Log</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
