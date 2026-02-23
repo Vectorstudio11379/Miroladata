@@ -202,10 +202,38 @@ export default function PartnerQuestionnaire() {
   };
 
   const handleSubmit = () => {
-    const required = ["companyOrIndividual", "mainEmail", "mainPhone", "mainContactName", "mainContactPhone"] as const;
-    const missing = required.filter(f => !form[f]);
-    if (missing.length > 0) {
-      toast({ title: "Missing required fields", description: "Please fill in all required fields before submitting.", variant: "destructive" });
+    const requiredText: (keyof FormData)[] = [
+      "serviceType", "companyOrIndividual", "companyName", "mainEmail", "mainPhone",
+      "mailingAddress", "mailingZip", "yearOfFormation", "companyType", "cleaningStaffSize",
+      "employeeType", "startAvailability",
+      "township", "operatingHours",
+      "mainContactName", "mainContactPosition", "mainContactPhone", "mainContactEmail",
+      "references", "referencePhone",
+      "partnershipExpectations",
+    ];
+    const missingText = requiredText.filter(f => !form[f]);
+
+    const missingArrays: string[] = [];
+    if (form.servicesProvided.length === 0) missingArrays.push("Services Provided");
+    if (form.facilityTypes.length === 0) missingArrays.push("Facility Types");
+    if (form.operatingDays.length === 0) missingArrays.push("Operating Days");
+
+    const missingDocs: string[] = [];
+    if (questionnaire) {
+      if (!(questionnaire as any).driverLicenseFile) missingDocs.push("Driver's License");
+      if (!(questionnaire as any).w9File) missingDocs.push("W-9 Form");
+      if (!(questionnaire as any).insuranceFile) missingDocs.push("Insurance Certificate");
+    } else {
+      missingDocs.push("Driver's License", "W-9 Form", "Insurance Certificate");
+    }
+
+    const totalMissing = missingText.length + missingArrays.length + missingDocs.length;
+    if (totalMissing > 0) {
+      const parts: string[] = [];
+      if (missingText.length > 0) parts.push(`${missingText.length} required field(s) not filled in`);
+      if (missingArrays.length > 0) parts.push(`select at least one: ${missingArrays.join(", ")}`);
+      if (missingDocs.length > 0) parts.push(`upload required: ${missingDocs.join(", ")}`);
+      toast({ title: "Missing required fields", description: parts.join(". ") + ".", variant: "destructive" });
       return;
     }
     submitMutation.mutate();
@@ -292,7 +320,7 @@ export default function PartnerQuestionnaire() {
           </CardHeader>
           <CardContent className="pt-6 space-y-5">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <FormField label="Service Type">
+              <FormField label="Service Type" required>
                 <Input value={form.serviceType} onChange={e => update("serviceType", e.target.value)} placeholder="e.g., Commercial Cleaning" className={inputStyles} data-testid="input-service-type" />
               </FormField>
               <FormField label="Company or Individual" required>
@@ -304,7 +332,7 @@ export default function PartnerQuestionnaire() {
                   </SelectContent>
                 </Select>
               </FormField>
-              <FormField label="Company Name">
+              <FormField label="Company Name" required>
                 <Input value={form.companyName} onChange={e => update("companyName", e.target.value)} placeholder="Company name" className={inputStyles} data-testid="input-company-name" />
               </FormField>
               <FormField label="Main Email" required>
@@ -313,16 +341,16 @@ export default function PartnerQuestionnaire() {
               <FormField label="Main Phone" required>
                 <Input value={form.mainPhone} onChange={e => update("mainPhone", e.target.value)} placeholder="(555) 123-4567" className={inputStyles} data-testid="input-main-phone" />
               </FormField>
-              <FormField label="Mailing Address">
+              <FormField label="Mailing Address" required>
                 <Input value={form.mailingAddress} onChange={e => update("mailingAddress", e.target.value)} placeholder="Full address" className={inputStyles} data-testid="input-mailing-address" />
               </FormField>
-              <FormField label="Mailing Zip">
+              <FormField label="Mailing Zip" required>
                 <Input value={form.mailingZip} onChange={e => update("mailingZip", e.target.value)} placeholder="12345" className={inputStyles} data-testid="input-mailing-zip" />
               </FormField>
-              <FormField label="Year of Formation">
+              <FormField label="Year of Formation" required>
                 <Input value={form.yearOfFormation} onChange={e => update("yearOfFormation", e.target.value)} placeholder="e.g., 2020" className={inputStyles} data-testid="input-year-formation" />
               </FormField>
-              <FormField label="Company Type">
+              <FormField label="Company Type" required>
                 <Select value={form.companyType} onValueChange={v => update("companyType", v)}>
                   <SelectTrigger className={selectStyles} data-testid="select-company-type"><SelectValue placeholder="Select..." /></SelectTrigger>
                   <SelectContent>
@@ -334,7 +362,7 @@ export default function PartnerQuestionnaire() {
                   </SelectContent>
                 </Select>
               </FormField>
-              <FormField label="Cleaning Staff Size">
+              <FormField label="Cleaning Staff Size" required>
                 <Select value={form.cleaningStaffSize} onValueChange={v => update("cleaningStaffSize", v)}>
                   <SelectTrigger className={selectStyles} data-testid="select-staff-size"><SelectValue placeholder="Select..." /></SelectTrigger>
                   <SelectContent>
@@ -347,7 +375,7 @@ export default function PartnerQuestionnaire() {
                   </SelectContent>
                 </Select>
               </FormField>
-              <FormField label="Employee Type">
+              <FormField label="Employee Type" required>
                 <Select value={form.employeeType} onValueChange={v => update("employeeType", v)}>
                   <SelectTrigger className={selectStyles} data-testid="select-employee-type"><SelectValue placeholder="Select..." /></SelectTrigger>
                   <SelectContent>
@@ -357,7 +385,7 @@ export default function PartnerQuestionnaire() {
                   </SelectContent>
                 </Select>
               </FormField>
-              <FormField label="Earliest Start Date">
+              <FormField label="Earliest Start Date" required>
                 <Input type="date" value={form.startAvailability} onChange={e => update("startAvailability", e.target.value)} className={inputStyles} data-testid="input-start-availability" />
               </FormField>
             </div>
@@ -371,7 +399,7 @@ export default function PartnerQuestionnaire() {
           </CardHeader>
           <CardContent className="pt-6 space-y-6">
             <div>
-              <Label className="text-white text-sm font-semibold mb-3 block">Services Provided</Label>
+              <Label className="text-white text-sm font-semibold mb-3 block">Services Provided <span className="text-red-400">*</span></Label>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                 {SERVICES_OPTIONS.map(s => (
                   <label key={s} className="flex items-center gap-2.5 text-sm cursor-pointer text-neutral-200 hover:text-white transition-colors">
@@ -382,7 +410,7 @@ export default function PartnerQuestionnaire() {
               </div>
             </div>
             <div>
-              <Label className="text-white text-sm font-semibold mb-3 block">Facility Types Served</Label>
+              <Label className="text-white text-sm font-semibold mb-3 block">Facility Types Served <span className="text-red-400">*</span></Label>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                 {FACILITY_TYPE_OPTIONS.map(f => (
                   <label key={f} className="flex items-center gap-2.5 text-sm cursor-pointer text-neutral-200 hover:text-white transition-colors">
@@ -400,11 +428,11 @@ export default function PartnerQuestionnaire() {
             <CardTitle className="text-lg text-white">Location & Availability</CardTitle>
           </CardHeader>
           <CardContent className="pt-6 space-y-5">
-            <FormField label="Township / Service Area">
+            <FormField label="Township / Service Area" required>
               <Input value={form.township} onChange={e => update("township", e.target.value)} placeholder="Enter your township or service area" className={inputStyles} data-testid="input-township" />
             </FormField>
             <div>
-              <Label className="text-white text-sm font-semibold mb-3 block">Operating Days</Label>
+              <Label className="text-white text-sm font-semibold mb-3 block">Operating Days <span className="text-red-400">*</span></Label>
               <div className="flex flex-wrap gap-3">
                 {DAYS_OF_WEEK.map(d => (
                   <label key={d} className="flex items-center gap-2 text-sm cursor-pointer text-neutral-200 hover:text-white transition-colors">
@@ -421,7 +449,7 @@ export default function PartnerQuestionnaire() {
                   Available 24/7
                 </label>
               </div>
-              <FormField label="Operating Hours">
+              <FormField label="Operating Hours" required>
                 <Input value={form.operatingHours} onChange={e => update("operatingHours", e.target.value)} placeholder="e.g., 6am - 10pm" className={inputStyles} data-testid="input-operating-hours" />
               </FormField>
             </div>
@@ -437,13 +465,13 @@ export default function PartnerQuestionnaire() {
               <FormField label="Name" required>
                 <Input value={form.mainContactName} onChange={e => update("mainContactName", e.target.value)} placeholder="Full name" className={inputStyles} data-testid="input-main-contact-name" />
               </FormField>
-              <FormField label="Position">
+              <FormField label="Position" required>
                 <Input value={form.mainContactPosition} onChange={e => update("mainContactPosition", e.target.value)} placeholder="e.g., Owner" className={inputStyles} data-testid="input-main-contact-position" />
               </FormField>
               <FormField label="Phone" required>
                 <Input value={form.mainContactPhone} onChange={e => update("mainContactPhone", e.target.value)} placeholder="(555) 123-4567" className={inputStyles} data-testid="input-main-contact-phone" />
               </FormField>
-              <FormField label="Email">
+              <FormField label="Email" required>
                 <Input type="email" value={form.mainContactEmail} onChange={e => update("mainContactEmail", e.target.value)} placeholder="contact@example.com" className={inputStyles} data-testid="input-main-contact-email" />
               </FormField>
             </div>
@@ -479,10 +507,10 @@ export default function PartnerQuestionnaire() {
             <CardDescription className="text-neutral-400">Please provide 2-3 professional references</CardDescription>
           </CardHeader>
           <CardContent className="pt-6 space-y-5">
-            <FormField label="References">
+            <FormField label="References" required>
               <Textarea value={form.references} onChange={e => update("references", e.target.value)} placeholder="Name, company, relationship, and contact info for each reference..." rows={4} className={inputStyles} data-testid="input-references" />
             </FormField>
-            <FormField label="Reference Phone (primary)">
+            <FormField label="Reference Phone (primary)" required>
               <Input value={form.referencePhone} onChange={e => update("referencePhone", e.target.value)} placeholder="(555) 123-4567" className={inputStyles} data-testid="input-reference-phone" />
             </FormField>
           </CardContent>
@@ -490,8 +518,8 @@ export default function PartnerQuestionnaire() {
 
         <Card className={cardStyles}>
           <CardHeader className="border-b border-neutral-800 pb-4">
-            <CardTitle className="text-lg text-white">Document Uploads</CardTitle>
-            <CardDescription className="text-neutral-400">Upload required documents (PDF, JPG, PNG — max 20MB each)</CardDescription>
+            <CardTitle className="text-lg text-white">Document Uploads <span className="text-red-400 text-sm font-normal">*</span></CardTitle>
+            <CardDescription className="text-neutral-400">Upload all required documents (PDF, JPG, PNG — max 20MB each)</CardDescription>
           </CardHeader>
           <CardContent className="pt-6 space-y-3">
             {DOC_FIELDS.map(({ key, label }) => {
@@ -545,7 +573,7 @@ export default function PartnerQuestionnaire() {
 
         <Card className={cardStyles}>
           <CardHeader className="border-b border-neutral-800 pb-4">
-            <CardTitle className="text-lg text-white">Partnership Expectations</CardTitle>
+            <CardTitle className="text-lg text-white">Partnership Expectations <span className="text-red-400 text-sm font-normal">*</span></CardTitle>
             <CardDescription className="text-neutral-400">What do you expect from this partnership?</CardDescription>
           </CardHeader>
           <CardContent className="pt-6">
