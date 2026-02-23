@@ -12,6 +12,7 @@ import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
 import { activityLoggerMiddleware, logLogout } from "./activity-logger";
+import { transcribeAudioFile, summarizeTranscription } from "./transcribe";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
 
@@ -2495,6 +2496,52 @@ ${signature}`;
   const recordingsDir = path.join(process.cwd(), "uploads", "recordings");
   if (!fs.existsSync(recordingsDir)) fs.mkdirSync(recordingsDir, { recursive: true });
 
+  async function processOpsRecordingTranscription(logId: number, recordingId: number, filePath: string) {
+    try {
+      await storage.updateOpsCallLog(logId, { aiProcessing: true });
+      const transcription = await transcribeAudioFile(filePath);
+      await storage.updateOpsCallRecording(recordingId, { transcription });
+      const allRecordings = await storage.getOpsCallRecordings(logId);
+      const allTranscriptions = allRecordings
+        .filter(r => r.transcription)
+        .map(r => r.transcription!)
+        .join("\n\n---\n\n");
+      if (allTranscriptions) {
+        const { aiNotes, aiNextSteps } = await summarizeTranscription(allTranscriptions);
+        await storage.updateOpsCallLog(logId, { aiNotes, aiNextSteps, aiProcessing: false });
+      } else {
+        await storage.updateOpsCallLog(logId, { aiProcessing: false });
+      }
+      console.log(`[AI] Transcription complete for ops call log ${logId}, recording ${recordingId}`);
+    } catch (err) {
+      console.error(`[AI] Transcription failed for ops call log ${logId}:`, err);
+      await storage.updateOpsCallLog(logId, { aiProcessing: false }).catch(() => {});
+    }
+  }
+
+  async function processFollowUpRecordingTranscription(callId: number, recordingId: number, filePath: string) {
+    try {
+      await storage.updateSalesFollowUpCall(callId, { aiProcessing: true });
+      const transcription = await transcribeAudioFile(filePath);
+      await storage.updateSalesFollowUpRecording(recordingId, { transcription });
+      const allRecordings = await storage.getSalesFollowUpRecordings(callId);
+      const allTranscriptions = allRecordings
+        .filter(r => r.transcription)
+        .map(r => r.transcription!)
+        .join("\n\n---\n\n");
+      if (allTranscriptions) {
+        const { aiNotes, aiNextSteps } = await summarizeTranscription(allTranscriptions);
+        await storage.updateSalesFollowUpCall(callId, { aiNotes, aiNextSteps, aiProcessing: false });
+      } else {
+        await storage.updateSalesFollowUpCall(callId, { aiProcessing: false });
+      }
+      console.log(`[AI] Transcription complete for follow-up call ${callId}, recording ${recordingId}`);
+    } catch (err) {
+      console.error(`[AI] Transcription failed for follow-up call ${callId}:`, err);
+      await storage.updateSalesFollowUpCall(callId, { aiProcessing: false }).catch(() => {});
+    }
+  }
+
   function serveAudioFile(req: Request, res: Response, filePath: string, originalName: string) {
     const stat = fs.statSync(filePath);
     const fileSize = stat.size;
@@ -2924,6 +2971,29 @@ ${signature}`;
     }
   });
 
+  app.get("/api/sales/follow-up-calls/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    try {
+      const call = await storage.getSalesFollowUpCall(Number(req.params.id));
+      if (!call) return res.status(404).json({ message: "Not found" });
+      const recordings = await storage.getSalesFollowUpRecordings(call.id);
+      const walkthroughs = await storage.getWalkthroughs();
+      const users = await storage.getAllUsers();
+      const wt = call.walkthroughId ? walkthroughs.find(w => w.id === call.walkthroughId) : null;
+      const creator = call.createdById ? users.find(u => u.id === call.createdById) : null;
+      res.json({
+        ...call,
+        recordings,
+        walkthroughFacilityName: wt?.facilityName || null,
+        walkthroughFacilityAddress: wt?.facilityAddress || null,
+        walkthroughStatus: wt?.status || null,
+        createdByName: creator?.name || creator?.username || null,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.post("/api/sales/follow-up-calls", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSalesAccess(req.session.userId!, "EDIT", "follow_up_log"))) return res.status(403).json({ message: "No access" });
     try {
@@ -2967,9 +3037,11 @@ ${signature}`;
       const call = await storage.getSalesFollowUpCall(Number(req.params.id));
       if (!call) return res.status(404).json({ message: "Call not found" });
       const filename = `followup_${call.id}_${Date.now()}_${req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-      fs.writeFileSync(path.join(recordingsDir, filename), req.file.buffer);
+      const savedPath = path.join(recordingsDir, filename);
+      fs.writeFileSync(savedPath, req.file.buffer);
       const recording = await storage.createSalesFollowUpRecording({ callId: call.id, filename, originalName: req.file.originalname });
       res.status(201).json(recording);
+      processFollowUpRecordingTranscription(call.id, recording.id, savedPath);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -3179,9 +3251,11 @@ ${signature}`;
       const log = await storage.getOpsCallLog(Number(req.params.id));
       if (!log) return res.status(404).json({ message: "Call log not found" });
       const filename = `ops_${log.id}_${Date.now()}_${req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-      fs.writeFileSync(path.join(recordingsDir, filename), req.file.buffer);
+      const savedPath = path.join(recordingsDir, filename);
+      fs.writeFileSync(savedPath, req.file.buffer);
       const recording = await storage.createOpsCallRecording({ callLogId: log.id, filename, originalName: req.file.originalname });
       res.status(201).json(recording);
+      processOpsRecordingTranscription(log.id, recording.id, savedPath);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -3209,6 +3283,78 @@ ${signature}`;
       if (fs.existsSync(fp)) fs.unlinkSync(fp);
       await storage.deleteOpsCallRecording(rec.id);
       res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/ops/call-logs/:id/retranscribe", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "ops_call_log", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const log = await storage.getOpsCallLog(Number(req.params.id));
+      if (!log) return res.status(404).json({ message: "Not found" });
+      const recordings = await storage.getOpsCallRecordings(log.id);
+      if (recordings.length === 0) return res.status(400).json({ message: "No recordings to transcribe" });
+      await storage.updateOpsCallLog(log.id, { aiProcessing: true });
+      res.json({ message: "Re-transcription started" });
+      (async () => {
+        try {
+          for (const rec of recordings) {
+            const filePath = path.join(recordingsDir, rec.filename);
+            if (fs.existsSync(filePath)) {
+              const transcription = await transcribeAudioFile(filePath);
+              await storage.updateOpsCallRecording(rec.id, { transcription });
+            }
+          }
+          const allRecs = await storage.getOpsCallRecordings(log.id);
+          const allTranscriptions = allRecs.filter(r => r.transcription).map(r => r.transcription!).join("\n\n---\n\n");
+          if (allTranscriptions) {
+            const { aiNotes, aiNextSteps } = await summarizeTranscription(allTranscriptions);
+            await storage.updateOpsCallLog(log.id, { aiNotes, aiNextSteps, aiProcessing: false });
+          } else {
+            await storage.updateOpsCallLog(log.id, { aiProcessing: false });
+          }
+        } catch (err) {
+          console.error(`[AI] Re-transcription failed for ops call log ${log.id}:`, err);
+          await storage.updateOpsCallLog(log.id, { aiProcessing: false }).catch(() => {});
+        }
+      })();
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/sales/follow-up-calls/:id/retranscribe", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    try {
+      const call = await storage.getSalesFollowUpCall(Number(req.params.id));
+      if (!call) return res.status(404).json({ message: "Not found" });
+      const recordings = await storage.getSalesFollowUpRecordings(call.id);
+      if (recordings.length === 0) return res.status(400).json({ message: "No recordings to transcribe" });
+      await storage.updateSalesFollowUpCall(call.id, { aiProcessing: true });
+      res.json({ message: "Re-transcription started" });
+      (async () => {
+        try {
+          for (const rec of recordings) {
+            const filePath = path.join(recordingsDir, rec.filename);
+            if (fs.existsSync(filePath)) {
+              const transcription = await transcribeAudioFile(filePath);
+              await storage.updateSalesFollowUpRecording(rec.id, { transcription });
+            }
+          }
+          const allRecs = await storage.getSalesFollowUpRecordings(call.id);
+          const allTranscriptions = allRecs.filter(r => r.transcription).map(r => r.transcription!).join("\n\n---\n\n");
+          if (allTranscriptions) {
+            const { aiNotes, aiNextSteps } = await summarizeTranscription(allTranscriptions);
+            await storage.updateSalesFollowUpCall(call.id, { aiNotes, aiNextSteps, aiProcessing: false });
+          } else {
+            await storage.updateSalesFollowUpCall(call.id, { aiProcessing: false });
+          }
+        } catch (err) {
+          console.error(`[AI] Re-transcription failed for follow-up call ${call.id}:`, err);
+          await storage.updateSalesFollowUpCall(call.id, { aiProcessing: false }).catch(() => {});
+        }
+      })();
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

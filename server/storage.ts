@@ -229,6 +229,7 @@ export interface IStorage {
   createSalesFollowUpRecording(data: { callId: number; filename: string; originalName: string }): Promise<SalesFollowUpRecording>;
   getSalesFollowUpRecordings(callId: number): Promise<SalesFollowUpRecording[]>;
   getSalesFollowUpRecording(id: number): Promise<SalesFollowUpRecording | undefined>;
+  updateSalesFollowUpRecording(id: number, data: Partial<SalesFollowUpRecording>): Promise<void>;
   deleteSalesFollowUpRecording(id: number): Promise<void>;
 
   createOpsCallLog(data: InsertOpsCallLog): Promise<OpsCallLog>;
@@ -239,6 +240,7 @@ export interface IStorage {
   createOpsCallRecording(data: { callLogId: number; filename: string; originalName: string }): Promise<OpsCallRecording>;
   getOpsCallRecordings(callLogId: number): Promise<OpsCallRecording[]>;
   getOpsCallRecording(id: number): Promise<OpsCallRecording | undefined>;
+  updateOpsCallRecording(id: number, data: Partial<OpsCallRecording>): Promise<void>;
   deleteOpsCallRecording(id: number): Promise<void>;
 
   createActivityLog(data: InsertActivityLog): Promise<ActivityLog>;
@@ -1338,6 +1340,10 @@ export class DatabaseStorage implements IStorage {
     return r;
   }
 
+  async updateSalesFollowUpRecording(id: number, data: Partial<SalesFollowUpRecording>): Promise<void> {
+    await db.update(salesFollowUpRecordings).set(data).where(eq(salesFollowUpRecordings.id, id));
+  }
+
   async deleteSalesFollowUpRecording(id: number): Promise<void> {
     await db.delete(salesFollowUpRecordings).where(eq(salesFollowUpRecordings.id, id));
   }
@@ -1386,6 +1392,10 @@ export class DatabaseStorage implements IStorage {
   async getOpsCallRecording(id: number): Promise<OpsCallRecording | undefined> {
     const [r] = await db.select().from(opsCallRecordings).where(eq(opsCallRecordings.id, id));
     return r;
+  }
+
+  async updateOpsCallRecording(id: number, data: Partial<OpsCallRecording>): Promise<void> {
+    await db.update(opsCallRecordings).set(data).where(eq(opsCallRecordings.id, id));
   }
 
   async deleteOpsCallRecording(id: number): Promise<void> {

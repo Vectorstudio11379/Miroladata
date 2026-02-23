@@ -18,7 +18,7 @@ import {
 import {
   PhoneForwarded, Plus, Phone, PhoneIncoming, PhoneOutgoing,
   Building2, Users, FileAudio, Upload, Trash2, Download, X, Pencil,
-  Calendar, Hash, TrendingUp,
+  Calendar, Hash, TrendingUp, Sparkles, RefreshCw, Loader2, ClipboardList, ArrowRight,
 } from "lucide-react";
 import type { OpsCallLog, OpsCallRecording, CleaningAccount, Partner } from "@shared/schema";
 
@@ -741,6 +741,10 @@ function CallLogDetailDialog({ logId, onClose, onEdit, onDelete }: {
   const { toast } = useToast();
   const { data: log, isLoading } = useQuery<CallLogEnriched>({
     queryKey: ["/api/ops/call-logs", logId],
+    refetchInterval: (query) => {
+      const data = query.state.data as CallLogEnriched | undefined;
+      return data?.aiProcessing ? 3000 : false;
+    },
   });
 
   const deleteRecMutation = useMutation({
@@ -750,6 +754,16 @@ function CallLogDetailDialog({ logId, onClose, onEdit, onDelete }: {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/ops/call-logs", logId] });
       toast({ title: "Recording deleted" });
+    },
+  });
+
+  const retranscribeMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", `/api/ops/call-logs/${logId}/retranscribe`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/ops/call-logs", logId] });
+      toast({ title: "Re-transcription started" });
     },
   });
 
@@ -847,6 +861,54 @@ function CallLogDetailDialog({ logId, onClose, onEdit, onDelete }: {
                 <div className="space-y-1">
                   <p className="text-xs text-muted-foreground">Logged By</p>
                   <p className="text-sm">{log.createdByName}</p>
+                </div>
+              )}
+
+              {(log.aiProcessing || log.aiNotes || log.aiNextSteps) && (
+                <div className="border-t pt-3 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-amber-500" />
+                      AI Analysis
+                    </p>
+                    {log.recordings?.length > 0 && !log.aiProcessing && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => retranscribeMutation.mutate()}
+                        disabled={retranscribeMutation.isPending}
+                        data-testid="button-retranscribe"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 mr-1" />
+                        Re-analyze
+                      </Button>
+                    )}
+                  </div>
+                  {log.aiProcessing ? (
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground bg-muted/30 rounded p-3" data-testid="ai-processing-indicator">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Transcribing and analyzing recording...
+                    </div>
+                  ) : (
+                    <>
+                      {log.aiNotes && (
+                        <div className="space-y-1">
+                          <p className="text-xs text-muted-foreground flex items-center gap-1">
+                            <ClipboardList className="w-3 h-3" /> Key Points
+                          </p>
+                          <p className="text-sm whitespace-pre-wrap bg-muted/30 rounded p-3" data-testid="ai-notes">{log.aiNotes}</p>
+                        </div>
+                      )}
+                      {log.aiNextSteps && (
+                        <div className="space-y-1">
+                          <p className="text-xs text-muted-foreground flex items-center gap-1">
+                            <ArrowRight className="w-3 h-3" /> Next Steps
+                          </p>
+                          <p className="text-sm whitespace-pre-wrap bg-muted/30 rounded p-3" data-testid="ai-next-steps">{log.aiNextSteps}</p>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
 

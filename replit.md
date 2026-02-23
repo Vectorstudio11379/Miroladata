@@ -42,6 +42,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Address Autocomplete:** Google Places-powered address autocomplete integrated into all address forms (accounts, physical sales, sales calendar, partner questionnaire, Nigerian team members). Reusable `AddressAutocomplete` component auto-fills city/state/zip fields.
 -   **Sales Follow-Up Log:** Call logging for sales reps to track follow-up calls linked to walkthrough proposals. Includes MP3 recording attachments, call outcome tracking, follow-up scheduling, and statistics (total calls, weekly/monthly counts, outcome breakdown, pending follow-ups). Also includes a Meeting History tab showing all walkthroughs with mileage pay info and win rate.
 -   **Ops Call Log:** Operations call logging for tracking inbound/outbound calls with clients (accounts) and partners. Includes MP3 recording attachments, call nature categorization, comprehensive statistics dashboard (direction breakdown, contact type split, per-account/per-partner call counts, nature breakdown).
+-   **AI Call Transcription & Notes:** Automatic transcription of uploaded MP3 recordings using OpenAI (gpt-4o-mini-transcribe) via Replit AI Integrations, with AI-generated key points and next steps summaries (gpt-5.2). Processes asynchronously after upload with real-time polling. Available in both Ops Call Log and Sales Follow-Up Log. Includes re-analyze capability. Pipeline in `server/transcribe.ts`.
 
 ## External Dependencies
 -   **Vite:** Frontend build tool.

@@ -43,3 +43,6 @@ waitForPort = 5000
 
 [userenv.shared]
 GOOGLE_MAPS_API_KEY = "AIzaSyAWo0qIMwAKi_sOdOfMYku-RYj4FJlcnQ0"
+
+[agent]
+integrations = ["javascript_openai_ai_integrations:2.0.0"]

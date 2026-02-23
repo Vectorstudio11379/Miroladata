@@ -17,7 +17,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   PhoneCall, Plus, Pencil, Trash2, Download, Upload, FileAudio, X,
-  Calendar, Building2, MapPin, User, Trophy, DollarSign, Clock
+  Calendar, Building2, MapPin, User, Trophy, DollarSign, Clock,
+  Sparkles, RefreshCw, Loader2, ClipboardList, ArrowRight,
 } from "lucide-react";
 import type { SalesFollowUpCall, SalesFollowUpRecording, Walkthrough } from "@shared/schema";
 
@@ -610,13 +611,36 @@ function CallDetailDialog({ call, onClose, onEdit, onDelete }: {
   onDelete: () => void;
 }) {
   const { toast } = useToast();
+
+  const { data: liveCall } = useQuery<EnrichedCall>({
+    queryKey: ["/api/sales/follow-up-calls", call.id],
+    initialData: call,
+    refetchInterval: (query) => {
+      const data = query.state.data as EnrichedCall | undefined;
+      return data?.aiProcessing ? 3000 : false;
+    },
+  });
+  const c = liveCall || call;
+
   const deleteRecMutation = useMutation({
     mutationFn: async ({ callId, recId }: { callId: number; recId: number }) => {
       await apiRequest("DELETE", `/api/sales/follow-up-calls/${callId}/recordings/${recId}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sales/follow-up-calls"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/follow-up-calls", call.id] });
       toast({ title: "Recording deleted" });
+    },
+  });
+
+  const retranscribeMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", `/api/sales/follow-up-calls/${call.id}/retranscribe`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/follow-up-calls"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/follow-up-calls", call.id] });
+      toast({ title: "Re-transcription started" });
     },
   });
 
@@ -670,6 +694,54 @@ function CallDetailDialog({ call, onClose, onEdit, onDelete }: {
             <div>
               <p className="text-xs text-muted-foreground mb-1">Notes</p>
               <p className="text-sm whitespace-pre-wrap bg-muted/30 rounded p-3" data-testid="detail-notes">{call.callNotes}</p>
+            </div>
+          )}
+
+          {(c.aiProcessing || c.aiNotes || c.aiNextSteps) && (
+            <div className="border-t pt-3 space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-amber-500" />
+                  AI Analysis
+                </p>
+                {c.recordings?.length > 0 && !c.aiProcessing && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => retranscribeMutation.mutate()}
+                    disabled={retranscribeMutation.isPending}
+                    data-testid="button-retranscribe"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 mr-1" />
+                    Re-analyze
+                  </Button>
+                )}
+              </div>
+              {c.aiProcessing ? (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground bg-muted/30 rounded p-3" data-testid="ai-processing-indicator">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Transcribing and analyzing recording...
+                </div>
+              ) : (
+                <>
+                  {c.aiNotes && (
+                    <div className="space-y-1">
+                      <p className="text-xs text-muted-foreground flex items-center gap-1">
+                        <ClipboardList className="w-3 h-3" /> Key Points
+                      </p>
+                      <p className="text-sm whitespace-pre-wrap bg-muted/30 rounded p-3" data-testid="ai-notes">{c.aiNotes}</p>
+                    </div>
+                  )}
+                  {c.aiNextSteps && (
+                    <div className="space-y-1">
+                      <p className="text-xs text-muted-foreground flex items-center gap-1">
+                        <ArrowRight className="w-3 h-3" /> Next Steps
+                      </p>
+                      <p className="text-sm whitespace-pre-wrap bg-muted/30 rounded p-3" data-testid="ai-next-steps">{c.aiNextSteps}</p>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           )}
 

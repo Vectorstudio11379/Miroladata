@@ -659,6 +659,9 @@ export const salesFollowUpCalls = pgTable("sales_follow_up_calls", {
   callOutcome: text("call_outcome"),
   followUpNeeded: boolean("follow_up_needed").default(false),
   nextFollowUpDate: text("next_follow_up_date"),
+  aiNotes: text("ai_notes"),
+  aiNextSteps: text("ai_next_steps"),
+  aiProcessing: boolean("ai_processing").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -672,6 +675,7 @@ export const salesFollowUpRecordings = pgTable("sales_follow_up_recordings", {
   callId: integer("call_id").references(() => salesFollowUpCalls.id, { onDelete: "cascade" }).notNull(),
   filename: text("filename").notNull(),
   originalName: text("original_name").notNull(),
+  transcription: text("transcription"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -690,6 +694,9 @@ export const opsCallLogs = pgTable("ops_call_logs", {
   callNature: text("call_nature"),
   callNotes: text("call_notes"),
   callOutcome: text("call_outcome"),
+  aiNotes: text("ai_notes"),
+  aiNextSteps: text("ai_next_steps"),
+  aiProcessing: boolean("ai_processing").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -703,6 +710,7 @@ export const opsCallRecordings = pgTable("ops_call_recordings", {
   callLogId: integer("call_log_id").references(() => opsCallLogs.id, { onDelete: "cascade" }).notNull(),
   filename: text("filename").notNull(),
   originalName: text("original_name").notNull(),
+  transcription: text("transcription"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
