@@ -2556,7 +2556,7 @@ ${signature}`;
     const filePath = path.join(recordingsDir, rec.filename);
     if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
     res.setHeader("Content-Type", "audio/mpeg");
-    res.setHeader("Content-Disposition", `attachment; filename="${rec.originalName}"`);
+    res.setHeader("Content-Disposition", `inline; filename="${rec.originalName}"`);
     fs.createReadStream(filePath).pipe(res);
   });
 
@@ -2955,7 +2955,7 @@ ${signature}`;
       const filePath = path.join(recordingsDir, rec.filename);
       if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
       res.setHeader("Content-Type", "audio/mpeg");
-      res.setHeader("Content-Disposition", `attachment; filename="${rec.originalName}"`);
+      res.setHeader("Content-Disposition", `inline; filename="${rec.originalName}"`);
       fs.createReadStream(filePath).pipe(res);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -3145,7 +3145,7 @@ ${signature}`;
       const filePath = path.join(recordingsDir, rec.filename);
       if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
       res.setHeader("Content-Type", "audio/mpeg");
-      res.setHeader("Content-Disposition", `attachment; filename="${rec.originalName}"`);
+      res.setHeader("Content-Disposition", `inline; filename="${rec.originalName}"`);
       fs.createReadStream(filePath).pipe(res);
     } catch (err: any) {
       res.status(500).json({ message: err.message });

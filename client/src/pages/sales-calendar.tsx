@@ -602,23 +602,29 @@ function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: 
                 ) : (
                   <div className="space-y-2">
                     {booking.recordings.map(rec => (
-                      <div key={rec.id} className="flex items-center justify-between p-2 bg-muted/30 rounded" data-testid={`recording-${rec.id}`}>
-                        <div className="flex items-center gap-2 min-w-0">
-                          <FileAudio className="w-4 h-4 text-primary shrink-0" />
-                          <span className="text-sm truncate">{rec.originalName}</span>
+                      <div key={rec.id} className="space-y-1 p-2 bg-muted/30 rounded" data-testid={`recording-${rec.id}`}>
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <FileAudio className="w-4 h-4 text-primary shrink-0" />
+                            <span className="text-sm truncate">{rec.originalName}</span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <a href={`/api/sales/bookings/${bookingId}/recordings/${rec.id}/download`} download={rec.originalName}>
+                              <Button variant="ghost" size="sm" data-testid={`button-download-recording-${rec.id}`}>
+                                <Download className="w-3 h-3" />
+                              </Button>
+                            </a>
+                            <Button variant="ghost" size="sm" onClick={() => deleteRecMutation.mutate(rec.id)} data-testid={`button-delete-recording-${rec.id}`}>
+                              <Trash2 className="w-3 h-3" />
+                            </Button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <Button
-                            variant="ghost" size="sm"
-                            onClick={() => window.open(`/api/sales/bookings/${bookingId}/recordings/${rec.id}/download`, "_blank")}
-                            data-testid={`button-download-recording-${rec.id}`}
-                          >
-                            <Download className="w-3 h-3" />
-                          </Button>
-                          <Button variant="ghost" size="sm" onClick={() => deleteRecMutation.mutate(rec.id)} data-testid={`button-delete-recording-${rec.id}`}>
-                            <Trash2 className="w-3 h-3" />
-                          </Button>
-                        </div>
+                        <audio
+                          controls
+                          className="w-full h-8"
+                          src={`/api/sales/bookings/${bookingId}/recordings/${rec.id}/download`}
+                          data-testid={`audio-recording-${rec.id}`}
+                        />
                       </div>
                     ))}
                   </div>
