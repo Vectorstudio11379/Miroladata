@@ -2177,7 +2177,7 @@ export async function registerRoutes(
       const { areas, ...updateData } = req.body;
       const allowedFields = ["facilityName", "facilityAddress", "facilityCity", "facilityState", "facilityZip",
         "pocName", "pocTitle", "pocPhone", "pocEmail", "facilitySchedule", "cleaningSchedule",
-        "desiredStart", "pcaSummary", "priceQuote", "status", "meetingDate", "meetingTime",
+        "pcaSummary", "priceQuote", "status", "meetingDate", "meetingTime",
         "internalNotes", "distanceMiles", "mileagePay", "emailSubject", "emailBody"];
       const updates: Record<string, any> = {};
       for (const key of allowedFields) {
@@ -2260,7 +2260,7 @@ export async function registerRoutes(
 
 It was a pleasure meeting with you to discuss the cleaning needs for ${walkthrough.facilityName}. Thank you for taking the time to walk us through the facility.
 
-${walkthrough.desiredStart ? `As discussed, we are targeting a start date of ${walkthrough.desiredStart}` : ""}${walkthrough.cleaningSchedule ? ` with a ${walkthrough.cleaningSchedule.toLowerCase()} cleaning schedule` : ""}.${focusAreas ? ` Our focus areas will include: ${focusAreas}.` : ""}
+${walkthrough.cleaningSchedule && Array.isArray(walkthrough.cleaningSchedule) && walkthrough.cleaningSchedule.length > 0 ? `As discussed, the cleaning schedule will cover ${walkthrough.cleaningSchedule.map((s: any) => s.day).join(", ")}` : ""}.${focusAreas ? ` Our focus areas will include: ${focusAreas}.` : ""}
 
 Please find the attached proposal outlining our scope of work and pricing for your review.
 

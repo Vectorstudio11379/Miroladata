@@ -19,13 +19,87 @@ import {
   Calendar, User, FileText, Download, Copy, Search, Building2, ClipboardList,
   Send, CheckCircle, XCircle, Clock, DollarSign
 } from "lucide-react";
-import type { Walkthrough, SalespersonProfile, SowArea, SowTask } from "@shared/schema";
+import type { Walkthrough, SalespersonProfile, SowArea, SowTask, CleaningScheduleEntry } from "@shared/schema";
+import { X } from "lucide-react";
 
 type WalkthroughWithAreas = Walkthrough & {
   areas: (SowArea & { tasks: SowTask[] })[];
 };
 
 type AreaInput = { areaName: string; tasks: string[] };
+
+const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const CADENCE_OPTIONS: { value: CleaningScheduleEntry["cadence"]; label: string }[] = [
+  { value: "every", label: "Every week" },
+  { value: "every_other", label: "Every other week" },
+  { value: "1st_and_3rd", label: "1st & 3rd week" },
+  { value: "2nd_and_4th", label: "2nd & 4th week" },
+  { value: "once_a_month", label: "Once a month" },
+];
+
+function SchedulePicker({ schedule, onChange }: {
+  schedule: CleaningScheduleEntry[];
+  onChange: (schedule: CleaningScheduleEntry[]) => void;
+}) {
+  const addDay = (day: string) => {
+    if (schedule.some(s => s.day === day)) return;
+    onChange([...schedule, { day, cadence: "every" }]);
+  };
+  const removeDay = (day: string) => {
+    onChange(schedule.filter(s => s.day !== day));
+  };
+  const updateCadence = (day: string, cadence: CleaningScheduleEntry["cadence"]) => {
+    onChange(schedule.map(s => s.day === day ? { ...s, cadence } : s));
+  };
+  const selectedDays = schedule.map(s => s.day);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-1.5">
+        {DAYS_OF_WEEK.map(day => {
+          const isSelected = selectedDays.includes(day);
+          return (
+            <button
+              key={day}
+              type="button"
+              data-testid={`day-toggle-${day.toLowerCase()}`}
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors border ${
+                isSelected
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-muted/50 text-muted-foreground border-border hover:bg-muted"
+              }`}
+              onClick={() => isSelected ? removeDay(day) : addDay(day)}
+            >
+              {day.slice(0, 3)}
+            </button>
+          );
+        })}
+      </div>
+      {schedule.length > 0 && (
+        <div className="space-y-2">
+          {schedule.map(entry => (
+            <div key={entry.day} className="flex items-center gap-2 p-2 rounded-md bg-muted/30 border">
+              <span className="text-sm font-medium min-w-[80px]">{entry.day}</span>
+              <Select value={entry.cadence} onValueChange={(v) => updateCadence(entry.day, v as CleaningScheduleEntry["cadence"])}>
+                <SelectTrigger className="h-8 text-xs flex-1" data-testid={`cadence-${entry.day.toLowerCase()}`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CADENCE_OPTIONS.map(opt => (
+                    <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={() => removeDay(entry.day)}>
+                <X className="w-3 h-3" />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const STATUS_MAP: Record<string, { label: string; color: string }> = {
   draft: { label: "Draft", color: "bg-gray-500" },
@@ -285,8 +359,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
     pocPhone: editData?.pocPhone || "",
     pocEmail: editData?.pocEmail || "",
     facilitySchedule: editData?.facilitySchedule || "",
-    cleaningSchedule: editData?.cleaningSchedule || "",
-    desiredStart: editData?.desiredStart || "",
+    cleaningSchedule: (editData?.cleaningSchedule as CleaningScheduleEntry[] | null) || [] as CleaningScheduleEntry[],
     pcaSummary: editData?.pcaSummary || "",
     priceQuote: editData?.priceQuote?.toString() || "",
     quoteDetails: editData?.quoteDetails || "",
@@ -434,20 +507,12 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle className="text-lg flex items-center gap-2"><Calendar className="w-5 h-5" /> Schedule & Meeting</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-lg flex items-center gap-2"><Calendar className="w-5 h-5" /> Schedule</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Facility Schedule</Label>
                 <Input value={form.facilitySchedule} onChange={e => updateForm("facilitySchedule", e.target.value)} placeholder="e.g., 24/7" data-testid="input-facility-schedule" />
-              </div>
-              <div className="space-y-2">
-                <Label>Cleaning Schedule Requested</Label>
-                <Input value={form.cleaningSchedule} onChange={e => updateForm("cleaningSchedule", e.target.value)} placeholder="e.g., Bi-Weekly" data-testid="input-cleaning-schedule" />
-              </div>
-              <div className="space-y-2">
-                <Label>Desired Start Date/Month</Label>
-                <Input value={form.desiredStart} onChange={e => updateForm("desiredStart", e.target.value)} placeholder="e.g., March 2026" data-testid="input-desired-start" />
               </div>
               <div className="space-y-2">
                 <Label>Meeting Date</Label>
@@ -457,6 +522,14 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
                 <Label>Meeting Time</Label>
                 <Input type="time" value={form.meetingTime} onChange={e => updateForm("meetingTime", e.target.value)} data-testid="input-meeting-time" />
               </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Cleaning Schedule</Label>
+              <p className="text-xs text-muted-foreground">Select the days and how often cleaning is requested</p>
+              <SchedulePicker
+                schedule={form.cleaningSchedule as CleaningScheduleEntry[]}
+                onChange={(s) => setForm(prev => ({ ...prev, cleaningSchedule: s }))}
+              />
             </div>
           </CardContent>
         </Card>
@@ -660,8 +733,12 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
                 {fullAddress && <DetailRow label="Address" value={fullAddress} icon={<MapPin className="w-3.5 h-3.5" />} />}
                 {data.facilitySchedule && <DetailRow label="Facility Schedule" value={data.facilitySchedule} icon={<Clock className="w-3.5 h-3.5" />} />}
-                {data.cleaningSchedule && <DetailRow label="Cleaning Schedule" value={data.cleaningSchedule} />}
-                {data.desiredStart && <DetailRow label="Desired Start" value={data.desiredStart} />}
+                {data.cleaningSchedule && Array.isArray(data.cleaningSchedule) && data.cleaningSchedule.length > 0 && (
+                  <DetailRow label="Cleaning Schedule" value={data.cleaningSchedule.map((s: CleaningScheduleEntry) => {
+                    const cadenceLabel = CADENCE_OPTIONS.find(o => o.value === s.cadence)?.label || s.cadence;
+                    return `${s.day} (${cadenceLabel})`;
+                  }).join(", ")} />
+                )}
                 {data.meetingDate && <DetailRow label="Meeting Date" value={`${data.meetingDate}${data.meetingTime ? ` at ${data.meetingTime}` : ""}`} icon={<Calendar className="w-3.5 h-3.5" />} />}
                 {data.priceQuote != null && <DetailRow label="Price Quote" value={formatCurrency(data.priceQuote)} />}
                 {data.quoteDetails && <DetailRow label="Quote Details" value={data.quoteDetails} />}
