@@ -1,0 +1,575 @@
+import { useState, useEffect } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { useAuth } from "@/lib/auth";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
+import { useToast } from "@/hooks/use-toast";
+import { Loader2, Upload, X, FileText, CheckCircle2, Clock, AlertTriangle, LogOut } from "lucide-react";
+import type { PartnerQuestionnaire } from "@shared/schema";
+
+const SERVICES_OPTIONS = [
+  "Commercial Cleaning", "Janitorial Services", "Floor Care", "Window Cleaning",
+  "Carpet Cleaning", "Post-Construction Cleanup", "Pressure Washing",
+  "Sanitization/Disinfection", "Restroom Supplies", "Trash Removal", "Other"
+];
+
+const FACILITY_TYPE_OPTIONS = [
+  "Office Buildings", "Medical/Healthcare", "Schools/Education", "Retail Stores",
+  "Restaurants/Food Service", "Warehouses/Industrial", "Government Buildings",
+  "Churches/Religious", "Gyms/Fitness Centers", "Daycares", "Other"
+];
+
+const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+const DOC_FIELDS = [
+  { key: "driverLicenseFile", label: "Driver's License" },
+  { key: "w9File", label: "W-9 Form" },
+  { key: "insuranceFile", label: "Insurance Certificate" },
+] as const;
+
+type FormData = {
+  serviceType: string;
+  companyOrIndividual: string;
+  companyName: string;
+  mainEmail: string;
+  mainPhone: string;
+  mailingAddress: string;
+  mailingZip: string;
+  yearOfFormation: string;
+  companyType: string;
+  cleaningStaffSize: string;
+  employeeType: string;
+  startAvailability: string;
+  servicesProvided: string[];
+  facilityTypes: string[];
+  township: string;
+  operatingDays: string[];
+  available247: boolean;
+  operatingHours: string;
+  mainContactName: string;
+  mainContactPosition: string;
+  mainContactPhone: string;
+  mainContactEmail: string;
+  secondaryContactName: string;
+  secondaryContactPosition: string;
+  secondaryContactPhone: string;
+  secondaryContactEmail: string;
+  references: string;
+  referencePhone: string;
+  partnershipExpectations: string;
+};
+
+const emptyForm: FormData = {
+  serviceType: "", companyOrIndividual: "", companyName: "", mainEmail: "", mainPhone: "",
+  mailingAddress: "", mailingZip: "", yearOfFormation: "", companyType: "", cleaningStaffSize: "",
+  employeeType: "", startAvailability: "", servicesProvided: [], facilityTypes: [],
+  township: "", operatingDays: [], available247: false, operatingHours: "",
+  mainContactName: "", mainContactPosition: "", mainContactPhone: "", mainContactEmail: "",
+  secondaryContactName: "", secondaryContactPosition: "", secondaryContactPhone: "", secondaryContactEmail: "",
+  references: "", referencePhone: "", partnershipExpectations: "",
+};
+
+export default function PartnerQuestionnaire() {
+  const { user, logout } = useAuth();
+  const { toast } = useToast();
+  const [form, setForm] = useState<FormData>(emptyForm);
+  const [initialized, setInitialized] = useState(false);
+
+  const { data: questionnaire, isLoading } = useQuery<PartnerQuestionnaire | null>({
+    queryKey: ["/api/partner-questionnaire"],
+  });
+
+  useEffect(() => {
+    if (questionnaire && !initialized) {
+      setForm({
+        serviceType: questionnaire.serviceType || "",
+        companyOrIndividual: questionnaire.companyOrIndividual || "",
+        companyName: questionnaire.companyName || "",
+        mainEmail: questionnaire.mainEmail || "",
+        mainPhone: questionnaire.mainPhone || "",
+        mailingAddress: questionnaire.mailingAddress || "",
+        mailingZip: questionnaire.mailingZip || "",
+        yearOfFormation: questionnaire.yearOfFormation || "",
+        companyType: questionnaire.companyType || "",
+        cleaningStaffSize: questionnaire.cleaningStaffSize || "",
+        employeeType: questionnaire.employeeType || "",
+        startAvailability: questionnaire.startAvailability || "",
+        servicesProvided: questionnaire.servicesProvided || [],
+        facilityTypes: questionnaire.facilityTypes || [],
+        township: questionnaire.township || "",
+        operatingDays: questionnaire.operatingDays || [],
+        available247: questionnaire.available247 || false,
+        operatingHours: questionnaire.operatingHours || "",
+        mainContactName: questionnaire.mainContactName || "",
+        mainContactPosition: questionnaire.mainContactPosition || "",
+        mainContactPhone: questionnaire.mainContactPhone || "",
+        mainContactEmail: questionnaire.mainContactEmail || "",
+        secondaryContactName: questionnaire.secondaryContactName || "",
+        secondaryContactPosition: questionnaire.secondaryContactPosition || "",
+        secondaryContactPhone: questionnaire.secondaryContactPhone || "",
+        secondaryContactEmail: questionnaire.secondaryContactEmail || "",
+        references: (questionnaire as any).references || "",
+        referencePhone: questionnaire.referencePhone || "",
+        partnershipExpectations: questionnaire.partnershipExpectations || "",
+      });
+      setInitialized(true);
+    }
+  }, [questionnaire, initialized]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/partner-questionnaire", form);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/partner-questionnaire"] });
+      toast({ title: "Draft saved", description: "Your progress has been saved." });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const submitMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/partner-questionnaire/submit", form);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/partner-questionnaire"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      toast({ title: "Submitted", description: "Your questionnaire has been submitted for review." });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const uploadMutation = useMutation({
+    mutationFn: async ({ field, file }: { field: string; file: File }) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`/api/partner-questionnaire/upload/${field}`, {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Upload failed");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/partner-questionnaire"] });
+      toast({ title: "File uploaded" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Upload error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteDocMutation = useMutation({
+    mutationFn: async (field: string) => {
+      await apiRequest("DELETE", `/api/partner-questionnaire/document/${field}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/partner-questionnaire"] });
+      toast({ title: "File removed" });
+    },
+  });
+
+  const update = (key: keyof FormData, value: any) => setForm(f => ({ ...f, [key]: value }));
+
+  const toggleArrayItem = (key: "servicesProvided" | "facilityTypes" | "operatingDays", item: string) => {
+    setForm(f => ({
+      ...f,
+      [key]: f[key].includes(item) ? f[key].filter(i => i !== item) : [...f[key], item],
+    }));
+  };
+
+  const handleSubmit = () => {
+    const required = ["companyOrIndividual", "mainEmail", "mainPhone", "mainContactName", "mainContactPhone"] as const;
+    const missing = required.filter(f => !form[f]);
+    if (missing.length > 0) {
+      toast({ title: "Missing required fields", description: "Please fill in all required fields before submitting.", variant: "destructive" });
+      return;
+    }
+    submitMutation.mutate();
+  };
+
+  if (isLoading) {
+    return (
+      <div className="h-screen flex items-center justify-center bg-black">
+        <Loader2 className="h-8 w-8 animate-spin text-red-500" />
+      </div>
+    );
+  }
+
+  if (questionnaire?.status === "submitted") {
+    return (
+      <div className="h-screen flex items-center justify-center bg-black p-4">
+        <Card className="max-w-lg w-full bg-zinc-900 border-zinc-800">
+          <CardContent className="pt-8 pb-8 text-center space-y-4">
+            <Clock className="h-16 w-16 mx-auto text-yellow-500" />
+            <h2 className="text-xl font-bold text-white">Questionnaire Under Review</h2>
+            <p className="text-zinc-400">Your partner questionnaire has been submitted and is being reviewed by the admin team. You'll get access once it's approved.</p>
+            <Button variant="outline" onClick={() => logout()} data-testid="button-logout-pending" className="mt-4">
+              <LogOut className="h-4 w-4 mr-2" /> Sign Out
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (questionnaire?.status === "approved") {
+    return (
+      <div className="h-screen flex items-center justify-center bg-black p-4">
+        <Card className="max-w-lg w-full bg-zinc-900 border-zinc-800">
+          <CardContent className="pt-8 pb-8 text-center space-y-4">
+            <CheckCircle2 className="h-16 w-16 mx-auto text-green-500" />
+            <h2 className="text-xl font-bold text-white">You're Approved!</h2>
+            <p className="text-zinc-400">Your partner questionnaire has been approved. Refreshing...</p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const isDeclined = questionnaire?.status === "declined";
+  const isResubmit = isDeclined;
+
+  return (
+    <div className="min-h-screen bg-black text-white">
+      <div className="max-w-3xl mx-auto p-4 md:p-8 space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold">Partner Onboarding Questionnaire</h1>
+            <p className="text-zinc-400 text-sm mt-1">Welcome, {user?.name}. Please complete this form to get started.</p>
+          </div>
+          <Button variant="ghost" size="sm" onClick={() => logout()} data-testid="button-logout-questionnaire">
+            <LogOut className="h-4 w-4 mr-2" /> Sign Out
+          </Button>
+        </div>
+
+        {isDeclined && questionnaire?.adminNotes && (
+          <Card className="bg-red-950/50 border-red-800">
+            <CardContent className="pt-4 pb-4 flex gap-3">
+              <AlertTriangle className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold text-red-300">Your submission was declined</p>
+                <p className="text-red-200 text-sm mt-1">{questionnaire.adminNotes}</p>
+                <p className="text-red-300 text-xs mt-2">Please correct the issues and resubmit.</p>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        <Card className="bg-zinc-900 border-zinc-800">
+          <CardHeader>
+            <CardTitle className="text-lg">Company Information</CardTitle>
+            <CardDescription>Tell us about your company or individual operation</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <Label>Service Type</Label>
+                <Input value={form.serviceType} onChange={e => update("serviceType", e.target.value)} placeholder="e.g., Commercial Cleaning" className="bg-zinc-800 border-zinc-700" data-testid="input-service-type" />
+              </div>
+              <div>
+                <Label>Company or Individual *</Label>
+                <Select value={form.companyOrIndividual} onValueChange={v => update("companyOrIndividual", v)}>
+                  <SelectTrigger className="bg-zinc-800 border-zinc-700" data-testid="select-company-individual"><SelectValue placeholder="Select..." /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="company">Company</SelectItem>
+                    <SelectItem value="individual">Individual</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Company Name</Label>
+                <Input value={form.companyName} onChange={e => update("companyName", e.target.value)} placeholder="Company name" className="bg-zinc-800 border-zinc-700" data-testid="input-company-name" />
+              </div>
+              <div>
+                <Label>Main Email *</Label>
+                <Input type="email" value={form.mainEmail} onChange={e => update("mainEmail", e.target.value)} placeholder="email@example.com" className="bg-zinc-800 border-zinc-700" data-testid="input-main-email" />
+              </div>
+              <div>
+                <Label>Main Phone *</Label>
+                <Input value={form.mainPhone} onChange={e => update("mainPhone", e.target.value)} placeholder="(555) 123-4567" className="bg-zinc-800 border-zinc-700" data-testid="input-main-phone" />
+              </div>
+              <div>
+                <Label>Mailing Address</Label>
+                <Input value={form.mailingAddress} onChange={e => update("mailingAddress", e.target.value)} placeholder="Full address" className="bg-zinc-800 border-zinc-700" data-testid="input-mailing-address" />
+              </div>
+              <div>
+                <Label>Mailing Zip</Label>
+                <Input value={form.mailingZip} onChange={e => update("mailingZip", e.target.value)} placeholder="12345" className="bg-zinc-800 border-zinc-700" data-testid="input-mailing-zip" />
+              </div>
+              <div>
+                <Label>Year of Formation</Label>
+                <Input value={form.yearOfFormation} onChange={e => update("yearOfFormation", e.target.value)} placeholder="e.g., 2020" className="bg-zinc-800 border-zinc-700" data-testid="input-year-formation" />
+              </div>
+              <div>
+                <Label>Company Type</Label>
+                <Select value={form.companyType} onValueChange={v => update("companyType", v)}>
+                  <SelectTrigger className="bg-zinc-800 border-zinc-700" data-testid="select-company-type"><SelectValue placeholder="Select..." /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="llc">LLC</SelectItem>
+                    <SelectItem value="sole_proprietorship">Sole Proprietorship</SelectItem>
+                    <SelectItem value="corporation">Corporation</SelectItem>
+                    <SelectItem value="partnership">Partnership</SelectItem>
+                    <SelectItem value="other">Other</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Cleaning Staff Size</Label>
+                <Select value={form.cleaningStaffSize} onValueChange={v => update("cleaningStaffSize", v)}>
+                  <SelectTrigger className="bg-zinc-800 border-zinc-700" data-testid="select-staff-size"><SelectValue placeholder="Select..." /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1">Just me</SelectItem>
+                    <SelectItem value="2-5">2-5</SelectItem>
+                    <SelectItem value="6-10">6-10</SelectItem>
+                    <SelectItem value="11-25">11-25</SelectItem>
+                    <SelectItem value="26-50">26-50</SelectItem>
+                    <SelectItem value="50+">50+</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Employee Type</Label>
+                <Select value={form.employeeType} onValueChange={v => update("employeeType", v)}>
+                  <SelectTrigger className="bg-zinc-800 border-zinc-700" data-testid="select-employee-type"><SelectValue placeholder="Select..." /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="w2">W-2 Employees</SelectItem>
+                    <SelectItem value="1099">1099 Contractors</SelectItem>
+                    <SelectItem value="both">Both</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Earliest Start Date</Label>
+                <Input type="date" value={form.startAvailability} onChange={e => update("startAvailability", e.target.value)} className="bg-zinc-800 border-zinc-700" data-testid="input-start-availability" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-zinc-900 border-zinc-800">
+          <CardHeader>
+            <CardTitle className="text-lg">Services & Capabilities</CardTitle>
+            <CardDescription>What services do you provide and what facility types do you serve?</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div>
+              <Label className="mb-2 block">Services Provided</Label>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                {SERVICES_OPTIONS.map(s => (
+                  <label key={s} className="flex items-center gap-2 text-sm cursor-pointer">
+                    <Checkbox checked={form.servicesProvided.includes(s)} onCheckedChange={() => toggleArrayItem("servicesProvided", s)} data-testid={`check-service-${s.toLowerCase().replace(/\s+/g, "-")}`} />
+                    {s}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div>
+              <Label className="mb-2 block">Facility Types Served</Label>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                {FACILITY_TYPE_OPTIONS.map(f => (
+                  <label key={f} className="flex items-center gap-2 text-sm cursor-pointer">
+                    <Checkbox checked={form.facilityTypes.includes(f)} onCheckedChange={() => toggleArrayItem("facilityTypes", f)} data-testid={`check-facility-${f.toLowerCase().replace(/[\s/]+/g, "-")}`} />
+                    {f}
+                  </label>
+                ))}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-zinc-900 border-zinc-800">
+          <CardHeader>
+            <CardTitle className="text-lg">Location & Availability</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div>
+              <Label>Township / Service Area</Label>
+              <Input value={form.township} onChange={e => update("township", e.target.value)} placeholder="Enter your township or service area" className="bg-zinc-800 border-zinc-700" data-testid="input-township" />
+            </div>
+            <div>
+              <Label className="mb-2 block">Operating Days</Label>
+              <div className="flex flex-wrap gap-2">
+                {DAYS_OF_WEEK.map(d => (
+                  <label key={d} className="flex items-center gap-2 text-sm cursor-pointer">
+                    <Checkbox checked={form.operatingDays.includes(d)} onCheckedChange={() => toggleArrayItem("operatingDays", d)} data-testid={`check-day-${d.toLowerCase()}`} />
+                    {d}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="flex items-center gap-2 text-sm cursor-pointer">
+                  <Checkbox checked={form.available247} onCheckedChange={(c) => update("available247", !!c)} data-testid="check-available-247" />
+                  Available 24/7
+                </label>
+              </div>
+              <div>
+                <Label>Operating Hours</Label>
+                <Input value={form.operatingHours} onChange={e => update("operatingHours", e.target.value)} placeholder="e.g., 6am - 10pm" className="bg-zinc-800 border-zinc-700" data-testid="input-operating-hours" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-zinc-900 border-zinc-800">
+          <CardHeader>
+            <CardTitle className="text-lg">Main Point of Contact</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <Label>Name *</Label>
+                <Input value={form.mainContactName} onChange={e => update("mainContactName", e.target.value)} placeholder="Full name" className="bg-zinc-800 border-zinc-700" data-testid="input-main-contact-name" />
+              </div>
+              <div>
+                <Label>Position</Label>
+                <Input value={form.mainContactPosition} onChange={e => update("mainContactPosition", e.target.value)} placeholder="e.g., Owner" className="bg-zinc-800 border-zinc-700" data-testid="input-main-contact-position" />
+              </div>
+              <div>
+                <Label>Phone *</Label>
+                <Input value={form.mainContactPhone} onChange={e => update("mainContactPhone", e.target.value)} placeholder="(555) 123-4567" className="bg-zinc-800 border-zinc-700" data-testid="input-main-contact-phone" />
+              </div>
+              <div>
+                <Label>Email</Label>
+                <Input type="email" value={form.mainContactEmail} onChange={e => update("mainContactEmail", e.target.value)} placeholder="contact@example.com" className="bg-zinc-800 border-zinc-700" data-testid="input-main-contact-email" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-zinc-900 border-zinc-800">
+          <CardHeader>
+            <CardTitle className="text-lg">Secondary Contact</CardTitle>
+            <CardDescription>Optional backup contact person</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <Label>Name</Label>
+                <Input value={form.secondaryContactName} onChange={e => update("secondaryContactName", e.target.value)} className="bg-zinc-800 border-zinc-700" data-testid="input-secondary-contact-name" />
+              </div>
+              <div>
+                <Label>Position</Label>
+                <Input value={form.secondaryContactPosition} onChange={e => update("secondaryContactPosition", e.target.value)} className="bg-zinc-800 border-zinc-700" data-testid="input-secondary-contact-position" />
+              </div>
+              <div>
+                <Label>Phone</Label>
+                <Input value={form.secondaryContactPhone} onChange={e => update("secondaryContactPhone", e.target.value)} className="bg-zinc-800 border-zinc-700" data-testid="input-secondary-contact-phone" />
+              </div>
+              <div>
+                <Label>Email</Label>
+                <Input type="email" value={form.secondaryContactEmail} onChange={e => update("secondaryContactEmail", e.target.value)} className="bg-zinc-800 border-zinc-700" data-testid="input-secondary-contact-email" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-zinc-900 border-zinc-800">
+          <CardHeader>
+            <CardTitle className="text-lg">References</CardTitle>
+            <CardDescription>Please provide 2-3 professional references</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div>
+              <Label>References</Label>
+              <Textarea value={form.references} onChange={e => update("references", e.target.value)} placeholder="Name, company, relationship, and contact info for each reference..." rows={4} className="bg-zinc-800 border-zinc-700" data-testid="input-references" />
+            </div>
+            <div>
+              <Label>Reference Phone (primary)</Label>
+              <Input value={form.referencePhone} onChange={e => update("referencePhone", e.target.value)} placeholder="(555) 123-4567" className="bg-zinc-800 border-zinc-700" data-testid="input-reference-phone" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-zinc-900 border-zinc-800">
+          <CardHeader>
+            <CardTitle className="text-lg">Document Uploads</CardTitle>
+            <CardDescription>Upload required documents (PDF, JPG, PNG — max 20MB each)</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {DOC_FIELDS.map(({ key, label }) => {
+              const hasFile = questionnaire && (questionnaire as any)[key];
+              return (
+                <div key={key} className="flex items-center justify-between p-3 bg-zinc-800 rounded-lg border border-zinc-700">
+                  <div className="flex items-center gap-3">
+                    <FileText className="h-5 w-5 text-zinc-400" />
+                    <div>
+                      <p className="text-sm font-medium">{label}</p>
+                      {hasFile ? (
+                        <p className="text-xs text-green-400">Uploaded</p>
+                      ) : (
+                        <p className="text-xs text-zinc-500">Not uploaded</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {hasFile && (
+                      <>
+                        <Button variant="ghost" size="sm" asChild data-testid={`button-download-${key}`}>
+                          <a href={`/api/partner-questionnaire/download/${key}`} target="_blank" rel="noreferrer">View</a>
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => deleteDocMutation.mutate(key)} data-testid={`button-delete-${key}`}>
+                          <X className="h-4 w-4 text-red-400" />
+                        </Button>
+                      </>
+                    )}
+                    <label className="cursor-pointer">
+                      <input
+                        type="file"
+                        className="hidden"
+                        accept=".pdf,.jpg,.jpeg,.png"
+                        onChange={e => {
+                          const file = e.target.files?.[0];
+                          if (file) uploadMutation.mutate({ field: key, file });
+                          e.target.value = "";
+                        }}
+                        data-testid={`input-upload-${key}`}
+                      />
+                      <span className="inline-flex items-center gap-1 px-3 py-1.5 text-xs bg-zinc-700 hover:bg-zinc-600 rounded-md transition-colors">
+                        <Upload className="h-3 w-3" /> {hasFile ? "Replace" : "Upload"}
+                      </span>
+                    </label>
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+
+        <Card className="bg-zinc-900 border-zinc-800">
+          <CardHeader>
+            <CardTitle className="text-lg">Partnership Expectations</CardTitle>
+            <CardDescription>What do you expect from this partnership?</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Textarea value={form.partnershipExpectations} onChange={e => update("partnershipExpectations", e.target.value)} placeholder="Describe your expectations, goals, and anything else you'd like us to know..." rows={4} className="bg-zinc-800 border-zinc-700" data-testid="input-partnership-expectations" />
+          </CardContent>
+        </Card>
+
+        <div className="flex flex-col sm:flex-row gap-3 pb-8">
+          <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending} className="flex-1" data-testid="button-save-draft">
+            {saveMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+            Save Draft
+          </Button>
+          <Button onClick={handleSubmit} disabled={submitMutation.isPending} className="flex-1 bg-red-600 hover:bg-red-700" data-testid="button-submit-questionnaire">
+            {submitMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+            {isResubmit ? "Resubmit" : "Submit Questionnaire"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

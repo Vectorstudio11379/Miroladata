@@ -201,7 +201,14 @@ export async function registerRoutes(
     if (nigerianMember && !nigerianMember.onboardingCompleted) {
       needsOnboarding = true;
     }
-    res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt, needsOnboarding });
+    let partnerQuestionnaireStatus: string | null = null;
+    const requests = await storage.getAccountRequests("approved");
+    const userRequest = requests.find(r => r.username === user.username);
+    if (userRequest && userRequest.position === "Partner" && userRequest.teamType === "us") {
+      const pq = await storage.getPartnerQuestionnaireByUserId(user.id);
+      partnerQuestionnaireStatus = pq?.status || "not_started";
+    }
+    res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt, needsOnboarding, partnerQuestionnaireStatus });
   });
 
   app.get("/api/me/permissions", requireAuth, async (req: Request, res: Response) => {
@@ -2636,6 +2643,155 @@ ${signature}`;
   app.get("/api/mirowatch/users", requireVirtualAccess("TOOLS", "mirowatch", "VIEW"), async (_req: Request, res: Response) => {
     const userList = await storage.getAllUsers();
     res.json(userList.map(u => ({ id: u.id, username: u.username, name: u.name, role: u.role })));
+  });
+
+  // Partner Questionnaire Routes
+  app.get("/api/partner-questionnaire", requireAuth, async (req: Request, res: Response) => {
+    const pq = await storage.getPartnerQuestionnaireByUserId(req.session.userId!);
+    res.json(pq || null);
+  });
+
+  app.post("/api/partner-questionnaire", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const existing = await storage.getPartnerQuestionnaireByUserId(req.session.userId!);
+      if (existing) {
+        const { status, adminNotes, reviewedAt, reviewedBy, ...updateData } = req.body;
+        const updated = await storage.updatePartnerQuestionnaire(existing.id, updateData);
+        return res.json(updated);
+      }
+      const pq = await storage.createPartnerQuestionnaire({
+        ...req.body,
+        userId: req.session.userId!,
+        status: "draft",
+      });
+      res.json(pq);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/partner-questionnaire/submit", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const existing = await storage.getPartnerQuestionnaireByUserId(req.session.userId!);
+      if (!existing) return res.status(404).json({ message: "No questionnaire found" });
+      const updated = await storage.updatePartnerQuestionnaire(existing.id, {
+        ...req.body,
+        status: "submitted",
+        submittedAt: new Date(),
+        adminNotes: null,
+      });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  const partnerDocUpload = multer({
+    storage: multer.diskStorage({
+      destination: (_req, _file, cb) => {
+        const dir = path.join(process.cwd(), "uploads", "partner-docs");
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        cb(null, dir);
+      },
+      filename: (_req, file, cb) => {
+        const ext = path.extname(file.originalname);
+        cb(null, `${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`);
+      },
+    }),
+    limits: { fileSize: 20 * 1024 * 1024 },
+  });
+
+  app.post("/api/partner-questionnaire/upload/:field", requireAuth, partnerDocUpload.single("file"), async (req: Request, res: Response) => {
+    try {
+      const field = req.params.field as "driverLicenseFile" | "w9File" | "insuranceFile";
+      if (!["driverLicenseFile", "w9File", "insuranceFile"].includes(field)) {
+        return res.status(400).json({ message: "Invalid field" });
+      }
+      if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+
+      let existing = await storage.getPartnerQuestionnaireByUserId(req.session.userId!);
+      if (!existing) {
+        existing = await storage.createPartnerQuestionnaire({ userId: req.session.userId!, status: "draft" });
+      }
+
+      if ((existing as any)[field]) {
+        const oldPath = path.join(process.cwd(), "uploads", "partner-docs", (existing as any)[field]);
+        if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+      }
+
+      const updated = await storage.updatePartnerQuestionnaire(existing.id, { [field]: req.file.filename } as any);
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/partner-questionnaire/download/:field", requireAuth, async (req: Request, res: Response) => {
+    const field = req.params.field as string;
+    const userId = req.query.userId ? Number(req.query.userId) : req.session.userId!;
+    const pq = await storage.getPartnerQuestionnaireByUserId(userId);
+    if (!pq || !(pq as any)[field]) return res.status(404).json({ message: "File not found" });
+    const filePath = path.join(process.cwd(), "uploads", "partner-docs", (pq as any)[field]);
+    if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found on disk" });
+    res.download(filePath);
+  });
+
+  app.delete("/api/partner-questionnaire/document/:field", requireAuth, async (req: Request, res: Response) => {
+    const field = req.params.field as string;
+    const existing = await storage.getPartnerQuestionnaireByUserId(req.session.userId!);
+    if (!existing || !(existing as any)[field]) return res.status(404).json({ message: "No file to delete" });
+    const filePath = path.join(process.cwd(), "uploads", "partner-docs", (existing as any)[field]);
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    const updated = await storage.updatePartnerQuestionnaire(existing.id, { [field]: null } as any);
+    res.json(updated);
+  });
+
+  // Admin partner questionnaire routes
+  app.get("/api/admin/partner-questionnaires", requireAdmin, async (_req: Request, res: Response) => {
+    const all = await storage.getPartnerQuestionnaires();
+    const withUsers = await Promise.all(all.map(async (pq) => {
+      const user = await storage.getUser(pq.userId);
+      return { ...pq, userName: user?.name || "Unknown", username: user?.username || "" };
+    }));
+    res.json(withUsers);
+  });
+
+  app.get("/api/admin/partner-questionnaires/:id", requireAdmin, async (req: Request, res: Response) => {
+    const pq = await storage.getPartnerQuestionnaire(Number(req.params.id));
+    if (!pq) return res.status(404).json({ message: "Not found" });
+    const user = await storage.getUser(pq.userId);
+    res.json({ ...pq, userName: user?.name || "Unknown", username: user?.username || "" });
+  });
+
+  app.post("/api/admin/partner-questionnaires/:id/approve", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const updated = await storage.updatePartnerQuestionnaire(Number(req.params.id), {
+        status: "approved",
+        reviewedAt: new Date(),
+        reviewedBy: req.session.userId!,
+        adminNotes: null,
+      });
+      if (!updated) return res.status(404).json({ message: "Not found" });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/admin/partner-questionnaires/:id/decline", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { notes } = req.body;
+      const updated = await storage.updatePartnerQuestionnaire(Number(req.params.id), {
+        status: "declined",
+        reviewedAt: new Date(),
+        reviewedBy: req.session.userId!,
+        adminNotes: notes || "Please review and correct your submission.",
+      });
+      if (!updated) return res.status(404).json({ message: "Not found" });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
   });
 
   return httpServer;

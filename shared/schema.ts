@@ -565,6 +565,56 @@ export const insertNigerianTeamMemberSchema = createInsertSchema(nigerianTeamMem
 export type NigerianTeamMember = typeof nigerianTeamMembers.$inferSelect;
 export type InsertNigerianTeamMember = z.infer<typeof insertNigerianTeamMemberSchema>;
 
+export const partnerQuestionnaireStatusEnum = pgEnum("partner_questionnaire_status", ["draft", "submitted", "approved", "declined"]);
+
+export const partnerQuestionnaires = pgTable("partner_questionnaires", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id).notNull().unique(),
+  status: partnerQuestionnaireStatusEnum("status").notNull().default("draft"),
+  serviceType: text("service_type"),
+  companyOrIndividual: text("company_or_individual"),
+  companyName: text("company_name"),
+  mainEmail: text("main_email"),
+  mainPhone: text("main_phone"),
+  mailingAddress: text("mailing_address"),
+  mailingZip: text("mailing_zip"),
+  yearOfFormation: text("year_of_formation"),
+  companyType: text("company_type"),
+  cleaningStaffSize: text("cleaning_staff_size"),
+  employeeType: text("employee_type"),
+  startAvailability: text("start_availability"),
+  servicesProvided: text("services_provided").array(),
+  facilityTypes: text("facility_types").array(),
+  township: text("township"),
+  operatingDays: text("operating_days").array(),
+  available247: boolean("available_247"),
+  operatingHours: text("operating_hours"),
+  mainContactName: text("main_contact_name"),
+  mainContactPosition: text("main_contact_position"),
+  mainContactPhone: text("main_contact_phone"),
+  mainContactEmail: text("main_contact_email"),
+  secondaryContactName: text("secondary_contact_name"),
+  secondaryContactPosition: text("secondary_contact_position"),
+  secondaryContactPhone: text("secondary_contact_phone"),
+  secondaryContactEmail: text("secondary_contact_email"),
+  references: text("references_text"),
+  referencePhone: text("reference_phone"),
+  driverLicenseFile: text("driver_license_file"),
+  w9File: text("w9_file"),
+  insuranceFile: text("insurance_file"),
+  partnershipExpectations: text("partnership_expectations"),
+  adminNotes: text("admin_notes"),
+  submittedAt: timestamp("submitted_at"),
+  reviewedAt: timestamp("reviewed_at"),
+  reviewedBy: integer("reviewed_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertPartnerQuestionnaireSchema = createInsertSchema(partnerQuestionnaires).omit({ id: true, createdAt: true, updatedAt: true });
+export type PartnerQuestionnaire = typeof partnerQuestionnaires.$inferSelect;
+export type InsertPartnerQuestionnaire = z.infer<typeof insertPartnerQuestionnaireSchema>;
+
 export const activityLogs = pgTable("activity_logs", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   userId: integer("user_id").references(() => users.id),

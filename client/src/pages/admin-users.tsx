@@ -13,8 +13,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
-import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw, Globe, DollarSign, MapPin, Phone, Mail, Calendar as CalendarIcon, Pencil, Trash2, Plus } from "lucide-react";
-import type { User, Section, Permission, NigerianTeamMember } from "@shared/schema";
+import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw, Globe, DollarSign, MapPin, Phone, Mail, Calendar as CalendarIcon, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle } from "lucide-react";
+import type { User, Section, Permission, NigerianTeamMember, PartnerQuestionnaire } from "@shared/schema";
 import { SUBSECTIONS } from "@shared/schema";
 
 type AccountRequest = {
@@ -605,6 +605,46 @@ export default function AdminUsers() {
     queryKey: ["/api/exchange-rate/ngn-usd"],
   });
 
+  type PartnerQuestionnaireWithUser = PartnerQuestionnaire & { userName: string; username: string };
+  const { data: partnerApps } = useQuery<PartnerQuestionnaireWithUser[]>({
+    queryKey: ["/api/admin/partner-questionnaires"],
+  });
+  const [viewingPartnerApp, setViewingPartnerApp] = useState<PartnerQuestionnaireWithUser | null>(null);
+  const [declinePartnerNotes, setDeclinePartnerNotes] = useState("");
+  const [showPartnerDeclineDialog, setShowPartnerDeclineDialog] = useState<number | null>(null);
+
+  const approvePartnerMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("POST", `/api/admin/partner-questionnaires/${id}/approve`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/partner-questionnaires"] });
+      toast({ title: "Partner approved", description: "The partner now has full access." });
+      setViewingPartnerApp(null);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const declinePartnerMutation = useMutation({
+    mutationFn: async ({ id, notes }: { id: number; notes: string }) => {
+      await apiRequest("POST", `/api/admin/partner-questionnaires/${id}/decline`, { notes });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/partner-questionnaires"] });
+      toast({ title: "Partner declined", description: "The partner has been notified." });
+      setShowPartnerDeclineDialog(null);
+      setDeclinePartnerNotes("");
+      setViewingPartnerApp(null);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const pendingPartnerCount = partnerApps?.filter(p => p.status === "submitted").length || 0;
+
   const [showNigerianForm, setShowNigerianForm] = useState(false);
   const [editingNigerianId, setEditingNigerianId] = useState<number | null>(null);
   const [nigerianForm, setNigerianForm] = useState({
@@ -732,6 +772,15 @@ export default function AdminUsers() {
             {((firedUsers?.length ?? 0) + (firedNigerianTeam?.length ?? 0)) > 0 && (
               <Badge variant="secondary" className="ml-1 h-5 min-w-5 p-0 flex items-center justify-center text-xs">
                 {(firedUsers?.length ?? 0) + (firedNigerianTeam?.length ?? 0)}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="partners" className="gap-2" data-testid="tab-partners">
+            <FileText className="w-4 h-4" />
+            Partner Applications
+            {pendingPartnerCount > 0 && (
+              <Badge variant="destructive" className="ml-1 h-5 w-5 p-0 flex items-center justify-center text-xs">
+                {pendingPartnerCount}
               </Badge>
             )}
           </TabsTrigger>
@@ -1155,7 +1204,176 @@ export default function AdminUsers() {
             </div>
           </div>
         </TabsContent>
+
+        <TabsContent value="partners" className="space-y-4 mt-4">
+          <h2 className="text-lg font-semibold">Partner Applications</h2>
+          {!partnerApps || partnerApps.length === 0 ? (
+            <Card>
+              <CardContent className="p-8 text-center">
+                <FileText className="w-10 h-10 mx-auto text-muted-foreground/40 mb-3" />
+                <p className="text-muted-foreground">No partner applications yet</p>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="space-y-3">
+              {partnerApps.map(app => (
+                <Card key={app.id} className={app.status === "submitted" ? "border-yellow-500/30" : app.status === "approved" ? "border-green-500/30" : app.status === "declined" ? "border-red-500/30" : "border-zinc-700"} data-testid={`card-partner-app-${app.id}`}>
+                  <CardContent className="p-4">
+                    <div className="flex items-center justify-between">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold">{app.userName}</span>
+                          <span className="text-xs text-muted-foreground">@{app.username}</span>
+                        </div>
+                        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                          {app.companyName && <span>{app.companyName}</span>}
+                          {app.mainEmail && <span>{app.mainEmail}</span>}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={app.status === "submitted" ? "default" : app.status === "approved" ? "default" : app.status === "declined" ? "destructive" : "secondary"} className={app.status === "approved" ? "bg-green-600" : app.status === "submitted" ? "bg-yellow-600" : ""}>
+                          {app.status}
+                        </Badge>
+                        <Button variant="ghost" size="sm" onClick={() => setViewingPartnerApp(app)} data-testid={`button-view-partner-${app.id}`}>
+                          <Eye className="h-4 w-4" />
+                        </Button>
+                        {app.status === "submitted" && (
+                          <>
+                            <Button variant="ghost" size="sm" onClick={() => approvePartnerMutation.mutate(app.id)} disabled={approvePartnerMutation.isPending} data-testid={`button-approve-partner-${app.id}`}>
+                              <CheckCircle2 className="h-4 w-4 text-green-500" />
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => { setShowPartnerDeclineDialog(app.id); setDeclinePartnerNotes(""); }} data-testid={`button-decline-partner-${app.id}`}>
+                              <XCircle className="h-4 w-4 text-red-500" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </TabsContent>
       </Tabs>
+
+      <Dialog open={!!viewingPartnerApp} onOpenChange={(v) => { if (!v) setViewingPartnerApp(null); }}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Partner Application — {viewingPartnerApp?.userName}</DialogTitle>
+            <DialogDescription>Review the partner's questionnaire details below</DialogDescription>
+          </DialogHeader>
+          {viewingPartnerApp && (
+            <div className="space-y-4 text-sm">
+              <div className="grid grid-cols-2 gap-3">
+                <div><span className="text-muted-foreground">Status:</span> <Badge className={viewingPartnerApp.status === "approved" ? "bg-green-600" : viewingPartnerApp.status === "declined" ? "bg-red-600" : "bg-yellow-600"}>{viewingPartnerApp.status}</Badge></div>
+                <div><span className="text-muted-foreground">Company/Individual:</span> {viewingPartnerApp.companyOrIndividual || "—"}</div>
+                <div><span className="text-muted-foreground">Company Name:</span> {viewingPartnerApp.companyName || "—"}</div>
+                <div><span className="text-muted-foreground">Service Type:</span> {viewingPartnerApp.serviceType || "—"}</div>
+                <div><span className="text-muted-foreground">Main Email:</span> {viewingPartnerApp.mainEmail || "—"}</div>
+                <div><span className="text-muted-foreground">Main Phone:</span> {viewingPartnerApp.mainPhone || "—"}</div>
+                <div><span className="text-muted-foreground">Mailing Address:</span> {viewingPartnerApp.mailingAddress || "—"}</div>
+                <div><span className="text-muted-foreground">Zip:</span> {viewingPartnerApp.mailingZip || "—"}</div>
+                <div><span className="text-muted-foreground">Year Founded:</span> {viewingPartnerApp.yearOfFormation || "—"}</div>
+                <div><span className="text-muted-foreground">Company Type:</span> {viewingPartnerApp.companyType || "—"}</div>
+                <div><span className="text-muted-foreground">Staff Size:</span> {viewingPartnerApp.cleaningStaffSize || "—"}</div>
+                <div><span className="text-muted-foreground">Employee Type:</span> {viewingPartnerApp.employeeType || "—"}</div>
+                <div><span className="text-muted-foreground">Start Availability:</span> {viewingPartnerApp.startAvailability || "—"}</div>
+                <div><span className="text-muted-foreground">Township:</span> {viewingPartnerApp.township || "—"}</div>
+                <div><span className="text-muted-foreground">Available 24/7:</span> {viewingPartnerApp.available247 ? "Yes" : "No"}</div>
+                <div><span className="text-muted-foreground">Operating Hours:</span> {viewingPartnerApp.operatingHours || "—"}</div>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Services Provided:</span>
+                <div className="flex flex-wrap gap-1 mt-1">
+                  {viewingPartnerApp.servicesProvided?.length ? viewingPartnerApp.servicesProvided.map(s => <Badge key={s} variant="outline" className="text-xs">{s}</Badge>) : <span className="text-muted-foreground">—</span>}
+                </div>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Facility Types:</span>
+                <div className="flex flex-wrap gap-1 mt-1">
+                  {viewingPartnerApp.facilityTypes?.length ? viewingPartnerApp.facilityTypes.map(f => <Badge key={f} variant="outline" className="text-xs">{f}</Badge>) : <span className="text-muted-foreground">—</span>}
+                </div>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Operating Days:</span>
+                <div className="flex flex-wrap gap-1 mt-1">
+                  {viewingPartnerApp.operatingDays?.length ? viewingPartnerApp.operatingDays.map(d => <Badge key={d} variant="outline" className="text-xs">{d}</Badge>) : <span className="text-muted-foreground">—</span>}
+                </div>
+              </div>
+              <div className="border-t pt-3">
+                <h4 className="font-semibold mb-2">Main Contact</h4>
+                <div className="grid grid-cols-2 gap-2">
+                  <div><span className="text-muted-foreground">Name:</span> {viewingPartnerApp.mainContactName || "—"}</div>
+                  <div><span className="text-muted-foreground">Position:</span> {viewingPartnerApp.mainContactPosition || "—"}</div>
+                  <div><span className="text-muted-foreground">Phone:</span> {viewingPartnerApp.mainContactPhone || "—"}</div>
+                  <div><span className="text-muted-foreground">Email:</span> {viewingPartnerApp.mainContactEmail || "—"}</div>
+                </div>
+              </div>
+              <div className="border-t pt-3">
+                <h4 className="font-semibold mb-2">Secondary Contact</h4>
+                <div className="grid grid-cols-2 gap-2">
+                  <div><span className="text-muted-foreground">Name:</span> {viewingPartnerApp.secondaryContactName || "—"}</div>
+                  <div><span className="text-muted-foreground">Position:</span> {viewingPartnerApp.secondaryContactPosition || "—"}</div>
+                  <div><span className="text-muted-foreground">Phone:</span> {viewingPartnerApp.secondaryContactPhone || "—"}</div>
+                  <div><span className="text-muted-foreground">Email:</span> {viewingPartnerApp.secondaryContactEmail || "—"}</div>
+                </div>
+              </div>
+              <div className="border-t pt-3">
+                <h4 className="font-semibold mb-2">References</h4>
+                <p className="whitespace-pre-wrap">{(viewingPartnerApp as any).references || "—"}</p>
+                <p className="text-muted-foreground mt-1">Phone: {viewingPartnerApp.referencePhone || "—"}</p>
+              </div>
+              <div className="border-t pt-3">
+                <h4 className="font-semibold mb-2">Documents</h4>
+                <div className="flex gap-3">
+                  {viewingPartnerApp.driverLicenseFile ? (
+                    <a href={`/api/partner-questionnaire/download/driverLicenseFile?userId=${viewingPartnerApp.userId}`} target="_blank" rel="noreferrer" className="text-blue-400 hover:underline text-xs">Driver's License</a>
+                  ) : <span className="text-xs text-muted-foreground">No license</span>}
+                  {viewingPartnerApp.w9File ? (
+                    <a href={`/api/partner-questionnaire/download/w9File?userId=${viewingPartnerApp.userId}`} target="_blank" rel="noreferrer" className="text-blue-400 hover:underline text-xs">W-9</a>
+                  ) : <span className="text-xs text-muted-foreground">No W-9</span>}
+                  {viewingPartnerApp.insuranceFile ? (
+                    <a href={`/api/partner-questionnaire/download/insuranceFile?userId=${viewingPartnerApp.userId}`} target="_blank" rel="noreferrer" className="text-blue-400 hover:underline text-xs">Insurance</a>
+                  ) : <span className="text-xs text-muted-foreground">No insurance</span>}
+                </div>
+              </div>
+              <div className="border-t pt-3">
+                <h4 className="font-semibold mb-2">Partnership Expectations</h4>
+                <p className="whitespace-pre-wrap">{viewingPartnerApp.partnershipExpectations || "—"}</p>
+              </div>
+              {viewingPartnerApp.status === "submitted" && (
+                <div className="border-t pt-4 flex gap-3">
+                  <Button onClick={() => approvePartnerMutation.mutate(viewingPartnerApp.id)} disabled={approvePartnerMutation.isPending} className="bg-green-600 hover:bg-green-700" data-testid="button-approve-partner-detail">
+                    <CheckCircle2 className="h-4 w-4 mr-2" /> Approve
+                  </Button>
+                  <Button variant="destructive" onClick={() => { setShowPartnerDeclineDialog(viewingPartnerApp.id); setDeclinePartnerNotes(""); }} data-testid="button-decline-partner-detail">
+                    <XCircle className="h-4 w-4 mr-2" /> Decline
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showPartnerDeclineDialog !== null} onOpenChange={(v) => { if (!v) setShowPartnerDeclineDialog(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Decline Partner Application</DialogTitle>
+            <DialogDescription>Provide notes explaining what needs to be corrected.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <Textarea value={declinePartnerNotes} onChange={e => setDeclinePartnerNotes(e.target.value)} placeholder="Explain what needs to be fixed..." rows={4} data-testid="input-decline-partner-notes" />
+            <div className="flex gap-3 justify-end">
+              <Button variant="outline" onClick={() => setShowPartnerDeclineDialog(null)}>Cancel</Button>
+              <Button variant="destructive" onClick={() => { if (showPartnerDeclineDialog) declinePartnerMutation.mutate({ id: showPartnerDeclineDialog, notes: declinePartnerNotes }); }} disabled={declinePartnerMutation.isPending || !declinePartnerNotes.trim()} data-testid="button-confirm-decline-partner">
+                Decline
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={showNigerianForm} onOpenChange={(v) => { if (!v) resetNigerianForm(); }}>
         <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">

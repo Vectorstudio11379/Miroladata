@@ -25,6 +25,7 @@ import SalesCalendarPage from "@/pages/sales-calendar";
 import CleaningCalendarPage from "@/pages/cleaning-calendar";
 import MirowatchPage from "@/pages/mirowatch";
 import NigerianOnboarding from "@/pages/nigerian-onboarding";
+import PartnerQuestionnairePage from "@/pages/partner-questionnaire";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function AuthenticatedLayout() {
@@ -47,6 +48,10 @@ function AuthenticatedLayout() {
 
   if (user.needsOnboarding) {
     return <NigerianOnboarding />;
+  }
+
+  if (user.partnerQuestionnaireStatus && user.partnerQuestionnaireStatus !== "approved") {
+    return <PartnerQuestionnairePage />;
   }
 
   const style = {

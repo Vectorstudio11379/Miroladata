@@ -85,6 +85,7 @@ export default function LoginPage() {
   const [reqUsername, setReqUsername] = useState("");
   const [reqName, setReqName] = useState("");
   const [reqPosition, setReqPosition] = useState("");
+  const [reqCustomPosition, setReqCustomPosition] = useState("");
   const [reqPassword, setReqPassword] = useState("");
   const [reqTeamType, setReqTeamType] = useState<"us" | "nigerian">("us");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -113,10 +114,11 @@ export default function LoginPage() {
     e.preventDefault();
     setIsSubmitting(true);
     try {
+      const finalPosition = reqPosition === "Other" ? reqCustomPosition : reqPosition;
       await apiRequest("POST", "/api/account-requests", {
         username: reqUsername,
         name: reqName,
-        position: reqPosition,
+        position: finalPosition,
         password: reqPassword,
         teamType: reqTeamType,
       });
@@ -368,14 +370,29 @@ export default function LoginPage() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="req-position">Position in Company</Label>
-                  <Input
+                  <select
                     id="req-position"
                     data-testid="input-req-position"
                     value={reqPosition}
                     onChange={(e) => setReqPosition(e.target.value)}
-                    placeholder="e.g. Sales Manager, Data Entry, etc."
                     required
-                  />
+                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  >
+                    <option value="">Select your position...</option>
+                    <option value="Partner">Partner</option>
+                    <option value="Sales Staff">Sales Staff</option>
+                    <option value="Operations Staff">Operations Staff</option>
+                    <option value="Other">Other</option>
+                  </select>
+                  {reqPosition === "Other" && (
+                    <Input
+                      data-testid="input-req-position-custom"
+                      value={reqCustomPosition}
+                      onChange={(e) => setReqCustomPosition(e.target.value)}
+                      placeholder="Enter your position..."
+                      required
+                    />
+                  )}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="req-username">Username</Label>

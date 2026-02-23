@@ -3,7 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "./queryClient";
 import type { User } from "@shared/schema";
 
-type AuthUser = User & { needsOnboarding?: boolean };
+type AuthUser = User & { needsOnboarding?: boolean; partnerQuestionnaireStatus?: string | null };
 
 type AuthContextType = {
   user: AuthUser | null;

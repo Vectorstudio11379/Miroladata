@@ -32,6 +32,8 @@ import {
   type SalesBookingRecording,
   type BreakIn, type InsertBreakIn,
   type NigerianTeamMember, type InsertNigerianTeamMember,
+  type PartnerQuestionnaire, type InsertPartnerQuestionnaire,
+  partnerQuestionnaires,
   type ActivityLog, type InsertActivityLog,
   type WalkthroughHistoryEntry, type InsertWalkthroughHistory,
   DEFAULT_LEAD_COLUMNS,
@@ -207,6 +209,12 @@ export interface IStorage {
   deleteNigerianTeamMember(id: number): Promise<void>;
   fireNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined>;
   reinstateNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined>;
+
+  getPartnerQuestionnaireByUserId(userId: number): Promise<PartnerQuestionnaire | undefined>;
+  getPartnerQuestionnaire(id: number): Promise<PartnerQuestionnaire | undefined>;
+  getPartnerQuestionnaires(status?: string): Promise<PartnerQuestionnaire[]>;
+  createPartnerQuestionnaire(data: InsertPartnerQuestionnaire): Promise<PartnerQuestionnaire>;
+  updatePartnerQuestionnaire(id: number, data: Partial<PartnerQuestionnaire>): Promise<PartnerQuestionnaire | undefined>;
 
   createActivityLog(data: InsertActivityLog): Promise<ActivityLog>;
   getActivityLogs(filters: {
@@ -1202,6 +1210,33 @@ export class DatabaseStorage implements IStorage {
       byAction,
       todayTotal: todayCount?.count || 0,
     };
+  }
+
+  async getPartnerQuestionnaireByUserId(userId: number): Promise<PartnerQuestionnaire | undefined> {
+    const [q] = await db.select().from(partnerQuestionnaires).where(eq(partnerQuestionnaires.userId, userId));
+    return q;
+  }
+
+  async getPartnerQuestionnaire(id: number): Promise<PartnerQuestionnaire | undefined> {
+    const [q] = await db.select().from(partnerQuestionnaires).where(eq(partnerQuestionnaires.id, id));
+    return q;
+  }
+
+  async getPartnerQuestionnaires(status?: string): Promise<PartnerQuestionnaire[]> {
+    if (status) {
+      return db.select().from(partnerQuestionnaires).where(eq(partnerQuestionnaires.status, status as any)).orderBy(desc(partnerQuestionnaires.createdAt));
+    }
+    return db.select().from(partnerQuestionnaires).orderBy(desc(partnerQuestionnaires.createdAt));
+  }
+
+  async createPartnerQuestionnaire(data: InsertPartnerQuestionnaire): Promise<PartnerQuestionnaire> {
+    const [q] = await db.insert(partnerQuestionnaires).values(data).returning();
+    return q;
+  }
+
+  async updatePartnerQuestionnaire(id: number, data: Partial<PartnerQuestionnaire>): Promise<PartnerQuestionnaire | undefined> {
+    const [q] = await db.update(partnerQuestionnaires).set({ ...data, updatedAt: new Date() }).where(eq(partnerQuestionnaires.id, id)).returning();
+    return q;
   }
 }
 
