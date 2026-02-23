@@ -508,19 +508,19 @@ export default function AdminUsers() {
   const approveMutation = useMutation({
     mutationFn: async () => {
       if (!approveId) return;
+      const permList = buildPermListFromMap(approvePermMap);
+      const body: any = { permissions: permList };
       if (approveRequest?.teamType === "nigerian") {
-        await apiRequest("POST", `/api/admin/account-requests/${approveId}/approve`, { nigerianFields: approveNigerianFields });
-      } else {
-        const permList = buildPermListFromMap(approvePermMap);
-        await apiRequest("POST", `/api/admin/account-requests/${approveId}/approve`, { permissions: permList });
+        body.nigerianFields = approveNigerianFields;
       }
+      await apiRequest("POST", `/api/admin/account-requests/${approveId}/approve`, body);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/account-requests"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
       queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
-      toast({ title: "Account approved", description: approveRequest?.teamType === "nigerian" ? "Added to Nigerian team." : "The team member can now sign in." });
+      toast({ title: "Account approved", description: approveRequest?.teamType === "nigerian" ? "Added to Nigerian team. They can now sign in." : "The team member can now sign in." });
       setApproveId(null);
       setApprovePermMap({});
       setApproveNigerianFields({ salary: 0, address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "" });
@@ -545,9 +545,8 @@ export default function AdminUsers() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
       queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/users/fired"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
-      toast({ title: "Switched to Nigerian team", description: "Team member has been moved to the Nigerian team." });
+      toast({ title: "Added to Nigerian team", description: "Team member has been added to the Nigerian team roster." });
       setSwitchToNigerianId(null);
       setSwitchFields({ salary: 0, position: "", address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "" });
     },
@@ -1350,17 +1349,17 @@ export default function AdminUsers() {
                 <p className="text-sm"><span className="font-medium">Requested:</span> {new Date(approveRequest.createdAt).toLocaleDateString()}</p>
               </div>
 
-              {approveRequest.teamType === "nigerian" ? (
+              {approveRequest.teamType === "nigerian" && (
                 <NigerianFieldsForm
                   fields={approveNigerianFields}
                   setFields={setApproveNigerianFields}
                 />
-              ) : (
-                <div>
-                  <h4 className="text-sm font-semibold mb-3">Assign Access</h4>
-                  <PermissionEditor permMap={approvePermMap} setPermMap={setApprovePermMap} sections={sections} />
-                </div>
               )}
+
+              <div>
+                <h4 className="text-sm font-semibold mb-3">Assign Access</h4>
+                <PermissionEditor permMap={approvePermMap} setPermMap={setApprovePermMap} sections={sections} />
+              </div>
 
               <Button
                 onClick={() => approveMutation.mutate()}
@@ -1424,7 +1423,7 @@ export default function AdminUsers() {
               Switch to Nigerian Team
             </DialogTitle>
             <DialogDescription>
-              Move this team member from the US team to the Nigerian team. They will be removed from the US team and added to the Nigerian team roster.
+              Add this team member to the Nigerian team roster. They will keep their login access and permissions.
             </DialogDescription>
           </DialogHeader>
 

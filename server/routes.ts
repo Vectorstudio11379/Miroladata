@@ -258,9 +258,30 @@ export async function registerRoutes(
       if (!request) return res.status(404).json({ message: "Request not found" });
       if (request.status !== "pending") return res.status(400).json({ message: "Request already reviewed" });
 
+      const existingUser = await storage.getUserByUsername(request.username);
+      if (existingUser) {
+        return res.status(400).json({ message: "Username is already taken by another user" });
+      }
+
+      const newUser = await db_createUserWithHashedPassword(request.username, request.password, request.name);
+
+      const { permissions: permList } = req.body;
+      if (permList && Array.isArray(permList)) {
+        for (const p of permList) {
+          await storage.setPermission({
+            userId: newUser.id,
+            sectionId: p.sectionId || null,
+            tableId: p.tableId || null,
+            subsection: p.subsection || null,
+            accessLevel: p.accessLevel,
+          });
+        }
+      }
+
+      let nigerianMember = null;
       if (request.teamType === "nigerian") {
         const { nigerianFields } = req.body;
-        const member = await storage.createNigerianTeamMember({
+        nigerianMember = await storage.createNigerianTeamMember({
           name: request.name,
           position: request.position || nigerianFields?.position || "",
           salary: nigerianFields?.salary ?? 0,
@@ -273,43 +294,18 @@ export async function registerRoutes(
           startDate: nigerianFields?.startDate || null,
           notes: nigerianFields?.notes || null,
         });
-
-        await storage.updateAccountRequest(request.id, {
-          status: "approved" as any,
-          reviewedBy: req.session.userId!,
-          reviewedAt: new Date(),
-        });
-
-        res.json({ nigerianMember: { id: member.id, name: member.name } });
-      } else {
-        const existingUser = await storage.getUserByUsername(request.username);
-        if (existingUser) {
-          return res.status(400).json({ message: "Username is already taken by another user" });
-        }
-
-        const newUser = await db_createUserWithHashedPassword(request.username, request.password, request.name);
-
-        const { permissions: permList } = req.body;
-        if (permList && Array.isArray(permList)) {
-          for (const p of permList) {
-            await storage.setPermission({
-              userId: newUser.id,
-              sectionId: p.sectionId || null,
-              tableId: p.tableId || null,
-              subsection: p.subsection || null,
-              accessLevel: p.accessLevel,
-            });
-          }
-        }
-
-        await storage.updateAccountRequest(request.id, {
-          status: "approved" as any,
-          reviewedBy: req.session.userId!,
-          reviewedAt: new Date(),
-        });
-
-        res.json({ user: { id: newUser.id, username: newUser.username, name: newUser.name, role: newUser.role } });
       }
+
+      await storage.updateAccountRequest(request.id, {
+        status: "approved" as any,
+        reviewedBy: req.session.userId!,
+        reviewedAt: new Date(),
+      });
+
+      res.json({
+        user: { id: newUser.id, username: newUser.username, name: newUser.name, role: newUser.role },
+        ...(nigerianMember ? { nigerianMember: { id: nigerianMember.id, name: nigerianMember.name } } : {}),
+      });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -1108,11 +1104,7 @@ export async function registerRoutes(
         notes: notes || null,
       });
 
-      const perms = await storage.getPermissionsByUser(userId);
-      const snapshot = perms.map(p => ({ sectionId: p.sectionId, tableId: p.tableId, accessLevel: p.accessLevel, subsection: p.subsection }));
-      await storage.fireUser(userId, snapshot);
-
-      res.json({ nigerianMember: { id: member.id, name: member.name }, firedUserId: userId });
+      res.json({ nigerianMember: { id: member.id, name: member.name }, userId });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

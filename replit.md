@@ -16,6 +16,7 @@ Black and red with white accents. Dark sidebar, red primary color (hsl 0 78% 50%
 - Username/password authentication with Admin and Team Member roles
 - Separate login flows for Admin and Team Member
 - Account request system: team members request accounts (choosing US or Nigerian team), admin approves/declines with permission assignment (US) or Nigerian team details (Nigerian)
+- Both US and Nigerian team members get full user accounts with login + permissions; Nigerian members additionally get a nigerian_team_members record for salary/payroll tracking
 - US-to-Nigerian team switching: admin can move US team members to Nigerian team with a dialog collecting salary and details
 - Section-based organization (DATA_SHEETS for leads, CLEANING_OPS for operations)
 - Granular permissions: NONE/VIEW/EDIT per section, subsection, or per table
