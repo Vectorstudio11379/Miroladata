@@ -282,6 +282,7 @@ export async function registerRoutes(
       if (request.teamType === "nigerian") {
         const { nigerianFields } = req.body;
         nigerianMember = await storage.createNigerianTeamMember({
+          userId: newUser.id,
           name: request.name,
           position: request.position || nigerianFields?.position || "",
           salary: nigerianFields?.salary ?? 0,
@@ -1025,7 +1026,10 @@ export async function registerRoutes(
 
   app.get("/api/admin/users", requireVirtualAccess("ADMIN", "manage_team", "VIEW"), async (_req: Request, res: Response) => {
     const userList = await storage.getAllUsers();
-    res.json(userList.map((u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt })));
+    const nigerianMembers = await storage.getNigerianTeamMembers();
+    const nigerianUserIds = new Set(nigerianMembers.map(m => m.userId).filter(Boolean));
+    const filtered = userList.filter(u => !nigerianUserIds.has(u.id));
+    res.json(filtered.map((u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt })));
   });
 
   app.get("/api/admin/users/:userId/permissions", requireVirtualAccess("ADMIN", "manage_team", "VIEW"), async (req: Request, res: Response) => {
@@ -1091,6 +1095,7 @@ export async function registerRoutes(
 
       const { salary, address, city, state, phone, email, birthday, startDate, notes, position } = req.body;
       const member = await storage.createNigerianTeamMember({
+        userId,
         name: user.name,
         position: position || "",
         salary: salary ?? 0,

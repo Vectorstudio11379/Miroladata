@@ -534,6 +534,7 @@ export type InsertBreakIn = z.infer<typeof insertBreakInSchema>;
 
 export const nigerianTeamMembers = pgTable("nigerian_team_members", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id),
   name: text("name").notNull(),
   birthday: text("birthday"),
   address: text("address"),
