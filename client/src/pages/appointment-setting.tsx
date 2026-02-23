@@ -216,6 +216,10 @@ export default function AppointmentSettingPage() {
           if (!old) return [updatedStat];
           const idx = old.findIndex((s: any) => s.memberId === updatedStat.memberId && s.date === updatedStat.date);
           if (idx >= 0) {
+            const existing = old[idx];
+            if (existing.updatedAt && updatedStat.updatedAt && new Date(updatedStat.updatedAt) < new Date(existing.updatedAt)) {
+              return old;
+            }
             const newArr = [...old];
             newArr[idx] = updatedStat;
             return newArr;
@@ -455,6 +459,10 @@ function DailyStatInput({ fieldKey, value, type, placeholder, onChange, disabled
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedRef = useRef(value);
   const isFocusedRef = useRef(false);
+  const localValueRef = useRef(localValue);
+  const onChangeRef = useRef(onChange);
+  localValueRef.current = localValue;
+  onChangeRef.current = onChange;
 
   useEffect(() => {
     if (!isFocusedRef.current) {
@@ -466,18 +474,22 @@ function DailyStatInput({ fieldKey, value, type, placeholder, onChange, disabled
   const save = useCallback((val: string) => {
     if (val !== lastSavedRef.current) {
       lastSavedRef.current = val;
-      onChange(val);
+      onChangeRef.current(val);
     }
-  }, [onChange]);
+  }, []);
 
   useEffect(() => {
     return () => {
       if (debounceRef.current) {
         clearTimeout(debounceRef.current);
-        save(localValue);
+        const val = localValueRef.current;
+        if (val !== lastSavedRef.current) {
+          lastSavedRef.current = val;
+          onChangeRef.current(val);
+        }
       }
     };
-  }, [localValue, save]);
+  }, []);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
