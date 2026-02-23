@@ -109,6 +109,42 @@ async function checkSubsectionAccess(userId: number, sectionType: string, subsec
   return sectionPerm.accessLevel === "EDIT";
 }
 
+async function checkVirtualSectionAccess(userId: number, virtualType: string, subsectionKey: string | null, requiredLevel: "VIEW" | "EDIT"): Promise<boolean> {
+  const user = await storage.getUser(userId);
+  if (!user) return false;
+  if (user.role === "admin") return true;
+
+  const userPerms = await storage.getPermissionsByUser(userId);
+  const prefix = virtualType.toLowerCase();
+
+  if (subsectionKey) {
+    const subPerm = userPerms.find(p => !p.sectionId && !p.tableId && p.subsection === `${prefix}_${subsectionKey}`);
+    if (subPerm) {
+      if (subPerm.accessLevel === "NONE") return false;
+      if (requiredLevel === "VIEW") return subPerm.accessLevel === "VIEW" || subPerm.accessLevel === "EDIT";
+      return subPerm.accessLevel === "EDIT";
+    }
+  }
+
+  const sectionPerm = userPerms.find(p => !p.sectionId && !p.tableId && p.subsection === `${prefix}_section`);
+  if (!sectionPerm) return false;
+  if (requiredLevel === "VIEW") return sectionPerm.accessLevel === "VIEW" || sectionPerm.accessLevel === "EDIT";
+  return sectionPerm.accessLevel === "EDIT";
+}
+
+function requireVirtualAccess(virtualType: string, subsectionKey: string | null, requiredLevel: "VIEW" | "EDIT") {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+    const hasAccess = await checkVirtualSectionAccess(req.session.userId, virtualType, subsectionKey, requiredLevel);
+    if (!hasAccess) {
+      return res.status(403).json({ message: "Access denied" });
+    }
+    next();
+  };
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -190,7 +226,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/admin/account-requests", requireAdmin, async (req: Request, res: Response) => {
+  app.get("/api/admin/account-requests", requireVirtualAccess("ADMIN", "manage_team", "VIEW"), async (req: Request, res: Response) => {
     const status = req.query.status as string | undefined;
     const requests = await storage.getAccountRequests(status);
     res.json(requests.map(r => ({
@@ -205,7 +241,7 @@ export async function registerRoutes(
     })));
   });
 
-  app.post("/api/admin/account-requests/:id/approve", requireAdmin, async (req: Request, res: Response) => {
+  app.post("/api/admin/account-requests/:id/approve", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const request = await storage.getAccountRequest(Number(req.params.id));
       if (!request) return res.status(404).json({ message: "Request not found" });
@@ -243,7 +279,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/admin/account-requests/:id/decline", requireAdmin, async (req: Request, res: Response) => {
+  app.post("/api/admin/account-requests/:id/decline", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const request = await storage.getAccountRequest(Number(req.params.id));
       if (!request) return res.status(404).json({ message: "Request not found" });
@@ -285,13 +321,28 @@ export async function registerRoutes(
       }
       access[section.sectionType] = subsMap;
     }
+
+    const { SUBSECTIONS } = await import("@shared/schema");
+    for (const virtualSection of ["TOOLS", "ADMIN"] as const) {
+      const sectionPerm = userPerms.find(p => !p.sectionId && !p.tableId && p.subsection === `${virtualSection.toLowerCase()}_section`);
+      const sectionLevel = sectionPerm?.accessLevel || "NONE";
+      const subs = SUBSECTIONS[virtualSection] || [];
+      const subsMap: Record<string, string> = { _section: sectionLevel };
+      for (const sub of subs) {
+        const subPerm = userPerms.find(p => !p.sectionId && !p.tableId && p.subsection === `${virtualSection.toLowerCase()}_${sub.key}`);
+        subsMap[sub.key] = subPerm ? subPerm.accessLevel : sectionLevel;
+      }
+      access[virtualSection] = subsMap;
+    }
+
     res.json({ isAdmin: false, access });
   });
 
   app.get("/api/stats", requireAuth, async (req: Request, res: Response) => {
     const user = await storage.getUser(req.session.userId!);
     const stats = await storage.getStats(req.session.userId!, user?.role === "admin");
-    if (user?.role === "admin") {
+    const hasAdminAccess = user?.role === "admin" || await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "manage_team", "VIEW");
+    if (hasAdminAccess) {
       const pendingRequests = await storage.getAccountRequests("pending");
       (stats as any).pendingRequests = pendingRequests.length;
     }
@@ -940,17 +991,17 @@ export async function registerRoutes(
     res.json({ ok: true });
   });
 
-  app.get("/api/admin/users", requireAdmin, async (_req: Request, res: Response) => {
+  app.get("/api/admin/users", requireVirtualAccess("ADMIN", "manage_team", "VIEW"), async (_req: Request, res: Response) => {
     const userList = await storage.getAllUsers();
     res.json(userList.map((u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt })));
   });
 
-  app.get("/api/admin/users/:userId/permissions", requireAdmin, async (req: Request, res: Response) => {
+  app.get("/api/admin/users/:userId/permissions", requireVirtualAccess("ADMIN", "manage_team", "VIEW"), async (req: Request, res: Response) => {
     const perms = await storage.getPermissionsByUser(Number(req.params.userId));
     res.json(perms);
   });
 
-  app.post("/api/admin/users/:userId/permissions", requireAdmin, async (req: Request, res: Response) => {
+  app.post("/api/admin/users/:userId/permissions", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const userId = Number(req.params.userId);
       const { permissions: permList } = req.body;
@@ -975,7 +1026,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/admin/users/:userId/role", requireAdmin, async (req: Request, res: Response) => {
+  app.patch("/api/admin/users/:userId/role", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const updated = await storage.updateUserRole(Number(req.params.userId), req.body.role);
       if (!updated) return res.status(404).json({ message: "User not found" });
@@ -985,7 +1036,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/admin/users/:userId", requireAdmin, async (req: Request, res: Response) => {
+  app.delete("/api/admin/users/:userId", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const userId = Number(req.params.userId);
       const user = await storage.getUser(userId);
@@ -998,7 +1049,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/admin/users/:userId/fire", requireAdmin, async (req: Request, res: Response) => {
+  app.post("/api/admin/users/:userId/fire", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const userId = Number(req.params.userId);
       const user = await storage.getUser(userId);
@@ -1014,7 +1065,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/admin/users/:userId/reinstate", requireAdmin, async (req: Request, res: Response) => {
+  app.post("/api/admin/users/:userId/reinstate", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const userId = Number(req.params.userId);
       const result = await storage.reinstateUser(userId);
@@ -1030,17 +1081,17 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/admin/fired-users", requireAdmin, async (_req: Request, res: Response) => {
+  app.get("/api/admin/fired-users", requireVirtualAccess("ADMIN", "manage_team", "VIEW"), async (_req: Request, res: Response) => {
     const fired = await storage.getFiredUsers();
     res.json(fired.map(u => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt, firedAt: u.firedAt })));
   });
 
-  app.get("/api/nigerian-team/fired", requireAdmin, async (_req: Request, res: Response) => {
+  app.get("/api/nigerian-team/fired", requireVirtualAccess("ADMIN", "nigerian_team", "VIEW"), async (_req: Request, res: Response) => {
     const fired = await storage.getFiredNigerianTeamMembers();
     res.json(fired);
   });
 
-  app.post("/api/nigerian-team/:id/fire", requireAdmin, async (req: Request, res: Response) => {
+  app.post("/api/nigerian-team/:id/fire", requireVirtualAccess("ADMIN", "nigerian_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const id = Number(req.params.id);
       const member = await storage.getNigerianTeamMember(id);
@@ -1053,7 +1104,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/nigerian-team/:id/reinstate", requireAdmin, async (req: Request, res: Response) => {
+  app.post("/api/nigerian-team/:id/reinstate", requireVirtualAccess("ADMIN", "nigerian_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const id = Number(req.params.id);
       const reinstated = await storage.reinstateNigerianTeamMember(id);
@@ -1088,18 +1139,18 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/nigerian-team", requireAdmin, async (_req: Request, res: Response) => {
+  app.get("/api/nigerian-team", requireVirtualAccess("ADMIN", "nigerian_team", "VIEW"), async (_req: Request, res: Response) => {
     const members = await storage.getNigerianTeamMembers();
     res.json(members);
   });
 
-  app.get("/api/nigerian-team/:id", requireAdmin, async (req: Request, res: Response) => {
+  app.get("/api/nigerian-team/:id", requireVirtualAccess("ADMIN", "nigerian_team", "VIEW"), async (req: Request, res: Response) => {
     const member = await storage.getNigerianTeamMember(Number(req.params.id));
     if (!member) return res.status(404).json({ message: "Member not found" });
     res.json(member);
   });
 
-  app.post("/api/nigerian-team", requireAdmin, async (req: Request, res: Response) => {
+  app.post("/api/nigerian-team", requireVirtualAccess("ADMIN", "nigerian_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const member = await storage.createNigerianTeamMember(req.body);
       res.json(member);
@@ -1108,7 +1159,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/nigerian-team/:id", requireAdmin, async (req: Request, res: Response) => {
+  app.patch("/api/nigerian-team/:id", requireVirtualAccess("ADMIN", "nigerian_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const updated = await storage.updateNigerianTeamMember(Number(req.params.id), req.body);
       if (!updated) return res.status(404).json({ message: "Member not found" });
@@ -1118,7 +1169,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/nigerian-team/:id", requireAdmin, async (req: Request, res: Response) => {
+  app.delete("/api/nigerian-team/:id", requireVirtualAccess("ADMIN", "nigerian_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       await storage.deleteNigerianTeamMember(Number(req.params.id));
       res.json({ success: true });
@@ -1129,7 +1180,7 @@ export async function registerRoutes(
 
   // =================== SHEET CLEANER ROUTES ===================
 
-  app.get("/api/cleaner/jobs", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/cleaner/jobs", requireVirtualAccess("TOOLS", "sheet_cleaner", "VIEW"), async (req: Request, res: Response) => {
     const user = await storage.getUser(req.session.userId!);
     const jobs = user?.role === "admin"
       ? await storage.getCleaningJobs()
@@ -1137,7 +1188,7 @@ export async function registerRoutes(
     res.json(jobs);
   });
 
-  app.get("/api/cleaner/jobs/:id", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/cleaner/jobs/:id", requireVirtualAccess("TOOLS", "sheet_cleaner", "VIEW"), async (req: Request, res: Response) => {
     const job = await storage.getCleaningJob(Number(req.params.id));
     if (!job) return res.status(404).json({ message: "Job not found" });
     const user = await storage.getUser(req.session.userId!);
@@ -1147,7 +1198,7 @@ export async function registerRoutes(
     res.json(job);
   });
 
-  app.post("/api/cleaner/jobs", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/cleaner/jobs", requireVirtualAccess("TOOLS", "sheet_cleaner", "EDIT"), async (req: Request, res: Response) => {
     try {
       const job = await storage.createCleaningJob({
         createdById: req.session.userId!,
@@ -1162,7 +1213,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/cleaner/jobs/:id/upload", requireAuth, upload.single("file"), async (req: Request, res: Response) => {
+  app.post("/api/cleaner/jobs/:id/upload", requireVirtualAccess("TOOLS", "sheet_cleaner", "EDIT"), upload.single("file"), async (req: Request, res: Response) => {
     try {
       const job = await storage.getCleaningJob(Number(req.params.id));
       if (!job) return res.status(404).json({ message: "Job not found" });
@@ -1228,7 +1279,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/cleaner/jobs/:id/configure", requireAuth, async (req: Request, res: Response) => {
+  app.patch("/api/cleaner/jobs/:id/configure", requireVirtualAccess("TOOLS", "sheet_cleaner", "EDIT"), async (req: Request, res: Response) => {
     try {
       const job = await storage.getCleaningJob(Number(req.params.id));
       if (!job) return res.status(404).json({ message: "Job not found" });
@@ -1252,7 +1303,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/cleaner/jobs/:id/run", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/cleaner/jobs/:id/run", requireVirtualAccess("TOOLS", "sheet_cleaner", "EDIT"), async (req: Request, res: Response) => {
     try {
       const job = await storage.getCleaningJob(Number(req.params.id));
       if (!job) return res.status(404).json({ message: "Job not found" });
@@ -1349,14 +1400,14 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/cleaner/jobs/:id/counts", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/cleaner/jobs/:id/counts", requireVirtualAccess("TOOLS", "sheet_cleaner", "VIEW"), async (req: Request, res: Response) => {
     const job = await storage.getCleaningJob(Number(req.params.id));
     if (!job) return res.status(404).json({ message: "Job not found" });
     const counts = await storage.getCleaningJobBucketCounts(job.id);
     res.json(counts);
   });
 
-  app.get("/api/cleaner/jobs/:id/rows", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/cleaner/jobs/:id/rows", requireVirtualAccess("TOOLS", "sheet_cleaner", "VIEW"), async (req: Request, res: Response) => {
     const job = await storage.getCleaningJob(Number(req.params.id));
     if (!job) return res.status(404).json({ message: "Job not found" });
 
@@ -1380,7 +1431,7 @@ export async function registerRoutes(
     });
   });
 
-  app.delete("/api/cleaner/jobs/:id", requireAuth, async (req: Request, res: Response) => {
+  app.delete("/api/cleaner/jobs/:id", requireVirtualAccess("TOOLS", "sheet_cleaner", "EDIT"), async (req: Request, res: Response) => {
     const job = await storage.getCleaningJob(Number(req.params.id));
     if (!job) return res.status(404).json({ message: "Job not found" });
     const user = await storage.getUser(req.session.userId!);
@@ -1391,7 +1442,7 @@ export async function registerRoutes(
     res.json({ ok: true });
   });
 
-  app.post("/api/cleaner/jobs/:id/save", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/cleaner/jobs/:id/save", requireVirtualAccess("TOOLS", "sheet_cleaner", "EDIT"), async (req: Request, res: Response) => {
     try {
       const job = await storage.getCleaningJob(Number(req.params.id));
       if (!job) return res.status(404).json({ message: "Job not found" });
@@ -1457,12 +1508,12 @@ export async function registerRoutes(
   });
 
   // Business type keywords management
-  app.get("/api/cleaner/keywords", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/cleaner/keywords", requireVirtualAccess("TOOLS", "sheet_cleaner", "VIEW"), async (req: Request, res: Response) => {
     const keywords = await storage.getBusinessTypeKeywords();
     res.json(keywords);
   });
 
-  app.post("/api/cleaner/keywords", requireAdmin, async (req: Request, res: Response) => {
+  app.post("/api/cleaner/keywords", requireVirtualAccess("TOOLS", "sheet_cleaner", "EDIT"), async (req: Request, res: Response) => {
     try {
       const { businessType, keywords } = req.body;
       if (!businessType || !keywords) return res.status(400).json({ message: "businessType and keywords required" });
@@ -1473,7 +1524,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/cleaner/keywords/:id", requireAdmin, async (req: Request, res: Response) => {
+  app.delete("/api/cleaner/keywords/:id", requireVirtualAccess("TOOLS", "sheet_cleaner", "EDIT"), async (req: Request, res: Response) => {
     await storage.deleteBusinessTypeKeyword(Number(req.params.id));
     res.json({ ok: true });
   });

@@ -384,6 +384,7 @@ export function AppSidebar() {
         </SidebarGroup>
         )}
 
+        {canSee("TOOLS") && (
         <SidebarGroup>
           <SidebarGroupLabel>
             <Sparkles className="w-3.5 h-3.5 mr-1.5" />
@@ -391,6 +392,7 @@ export function AppSidebar() {
           </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
+              {canSee("TOOLS", "sheet_cleaner") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location.startsWith("/cleaner")}>
                   <Link href="/cleaner" data-testid="link-sheet-cleaner">
@@ -399,15 +401,18 @@ export function AppSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        )}
 
-        {user?.role === "admin" && (
+        {canSee("ADMIN") && (
           <SidebarGroup>
             <SidebarGroupLabel>Admin</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
+                {canSee("ADMIN", "manage_team") && (
                 <SidebarMenuItem>
                   <SidebarMenuButton asChild data-active={location === "/admin/users"}>
                     <Link href="/admin/users">
@@ -421,6 +426,7 @@ export function AppSidebar() {
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+                )}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

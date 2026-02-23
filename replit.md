@@ -17,7 +17,8 @@ Black and red with white accents. Dark sidebar, red primary color (hsl 0 78% 50%
 - Separate login flows for Admin and Team Member
 - Account request system: team members request accounts, admin approves/declines with permission assignment
 - Section-based organization (DATA_SHEETS for leads, CLEANING_OPS for operations)
-- Granular permissions: NONE/VIEW/EDIT per section or per table
+- Granular permissions: NONE/VIEW/EDIT per section, subsection, or per table
+- Virtual section permissions for TOOLS and ADMIN (stored with sectionId=null, subsection prefix like tools_section, admin_manage_team)
 - Tables within sections with spreadsheet-like inline cell editing
 - CSV upload with column mapping
 - Per-table screening rules engine (equals, in_list, not_empty, regex_match, min_digits, contains)
@@ -136,6 +137,15 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 - Sales (Appointment Setting, Physical Sales, Sales Calendar, Sales Team)
 - Tools (Sheet Cleaner)
 - Admin (Manage Team)
+
+## Permissions System
+- DB sections (DATA_SHEETS, CLEANING_OPS, SALES): permissions stored with sectionId reference
+- Virtual sections (TOOLS, ADMIN): permissions stored with sectionId=null, subsection key prefixed (e.g., tools_section, tools_sheet_cleaner, admin_section, admin_manage_team, admin_nigerian_team)
+- SUBSECTIONS map in shared/schema.ts defines all subsections for both DB and virtual sections
+- Frontend uses `virtual_` prefix in permMap keys to distinguish from DB section permissions
+- `buildPermListFromMap` / `initMapFromPerms` handle both DB and virtual permission serialization
+- Backend `requireVirtualAccess(type, subsection, level)` middleware for route guards
+- `checkVirtualSectionAccess` helper checks virtual section permissions with inheritance
 
 ## Sections
 - DATA_SHEETS: Lead data sheets with metadata (sheetCategory, state, businessType)

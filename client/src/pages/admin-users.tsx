@@ -29,15 +29,31 @@ type AccountRequest = {
 };
 
 function buildPermListFromMap(permMap: Record<string, string>) {
-  const permList: { sectionId: number; accessLevel: string; subsection?: string }[] = [];
+  const permList: { sectionId?: number; accessLevel: string; subsection?: string }[] = [];
   for (const [key, level] of Object.entries(permMap)) {
+    if (key.startsWith("virtual_")) {
+      const rest = key.replace("virtual_", "");
+      if (!rest.includes("_sub_")) {
+        if (level !== "NONE") {
+          permList.push({ accessLevel: level, subsection: `${rest}_section` });
+        }
+      } else {
+        const parts = rest.split("_sub_");
+        const virtualType = parts[0];
+        const subKey = parts[1];
+        if (level !== "NONE") {
+          permList.push({ accessLevel: level, subsection: `${virtualType}_${subKey}` });
+        }
+      }
+      continue;
+    }
     if (key.startsWith("section_") && !key.includes("_sub_")) {
       const sectionId = Number(key.replace("section_", ""));
       if (level !== "NONE") {
         permList.push({ sectionId, accessLevel: level });
       }
     }
-    if (key.includes("_sub_")) {
+    if (key.includes("_sub_") && key.startsWith("section_")) {
       const parts = key.split("_sub_");
       const sectionId = Number(parts[0].replace("section_", ""));
       const subsection = parts[1];
@@ -58,6 +74,16 @@ function initMapFromPerms(perms: Permission[], sections: Section[]) {
     if (p.sectionId && p.subsection) {
       map[`section_${p.sectionId}_sub_${p.subsection}`] = p.accessLevel;
     }
+    if (!p.sectionId && !p.tableId && p.subsection) {
+      for (const virtualType of ["tools", "admin"]) {
+        if (p.subsection === `${virtualType}_section`) {
+          map[`virtual_${virtualType}`] = p.accessLevel;
+        } else if (p.subsection.startsWith(`${virtualType}_`) && p.subsection !== `${virtualType}_section`) {
+          const subKey = p.subsection.replace(`${virtualType}_`, "");
+          map[`virtual_${virtualType}_sub_${subKey}`] = p.accessLevel;
+        }
+      }
+    }
   }
   return map;
 }
@@ -67,11 +93,13 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
   setPermMap: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   sections: Section[];
 }) {
-  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const getSectionLabel = (st: string) => {
     if (st === "DATA_SHEETS") return "Data Sheets";
     if (st === "SALES") return "Sales";
+    if (st === "TOOLS") return "Tools";
+    if (st === "ADMIN") return "Administration";
     return "Cleaning Ops";
   };
 
@@ -90,6 +118,15 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
     });
   };
 
+  const handleVirtualSectionChange = (virtualType: string, value: string) => {
+    setPermMap(prev => ({ ...prev, [`virtual_${virtualType}`]: value }));
+  };
+
+  const virtualSections = [
+    { type: "tools", label: "Tools", description: "Tools" },
+    { type: "admin", label: "Admin", description: "Administration" },
+  ];
+
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
@@ -102,7 +139,7 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
       {sections?.map((section) => {
         const subs = SUBSECTIONS[section.sectionType];
         const hasSubs = subs && subs.length > 0;
-        const isOpen = expanded[section.id] || false;
+        const isOpen = expanded[`s_${section.id}`] || false;
         const sectionLevel = permMap[`section_${section.id}`] || "NONE";
 
         return (
@@ -112,7 +149,7 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
                 {hasSubs && (
                   <button
                     type="button"
-                    onClick={() => setExpanded(prev => ({ ...prev, [section.id]: !isOpen }))}
+                    onClick={() => setExpanded(prev => ({ ...prev, [`s_${section.id}`]: !isOpen }))}
                     className="p-0.5 rounded hover:bg-muted transition-colors"
                     data-testid={`toggle-section-${section.id}`}
                   >
@@ -161,6 +198,87 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
                         })}
                       >
                         <SelectTrigger className="w-28" data-testid={`select-perm-sub-${sub.key}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="INHERIT">Inherit ({inheritLabel})</SelectItem>
+                          <SelectItem value="NONE">None</SelectItem>
+                          <SelectItem value="VIEW">View</SelectItem>
+                          <SelectItem value="EDIT">Edit</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {virtualSections.map(({ type, label, description }) => {
+        const subs = SUBSECTIONS[type.toUpperCase()] || [];
+        const hasSubs = subs.length > 0;
+        const expandKey = `v_${type}`;
+        const isOpen = expanded[expandKey] || false;
+        const sectionLevel = permMap[`virtual_${type}`] || "NONE";
+
+        return (
+          <div key={type} className="border rounded-lg overflow-hidden">
+            <div className="flex items-center justify-between gap-3 p-3 bg-muted/20">
+              <div className="flex items-center gap-2 min-w-0">
+                {hasSubs && (
+                  <button
+                    type="button"
+                    onClick={() => setExpanded(prev => ({ ...prev, [expandKey]: !isOpen }))}
+                    className="p-0.5 rounded hover:bg-muted transition-colors"
+                    data-testid={`toggle-virtual-${type}`}
+                  >
+                    <ChevronRight className={`w-4 h-4 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+                  </button>
+                )}
+                <div className="min-w-0">
+                  <p className="text-sm font-medium">{label}</p>
+                  <p className="text-xs text-muted-foreground">{description}</p>
+                </div>
+              </div>
+              <Select
+                value={sectionLevel}
+                onValueChange={(v) => handleVirtualSectionChange(type, v)}
+              >
+                <SelectTrigger className="w-28" data-testid={`select-perm-virtual-${type}`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="NONE">None</SelectItem>
+                  <SelectItem value="VIEW">View</SelectItem>
+                  <SelectItem value="EDIT">Edit</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {hasSubs && isOpen && (
+              <div className="border-t">
+                {subs.map((sub) => {
+                  const subKey = `virtual_${type}_sub_${sub.key}`;
+                  const subLevel = permMap[subKey] || "";
+                  const inheritLabel = sectionLevel === "NONE" ? "None" : sectionLevel === "VIEW" ? "View" : "Edit";
+
+                  return (
+                    <div key={sub.key} className="flex items-center justify-between gap-3 px-3 py-2 pl-10 border-b last:border-b-0 bg-background">
+                      <p className="text-sm text-muted-foreground">{sub.label}</p>
+                      <Select
+                        value={subLevel || "INHERIT"}
+                        onValueChange={(v) => setPermMap(prev => {
+                          if (v === "INHERIT") {
+                            const next = { ...prev };
+                            delete next[subKey];
+                            return next;
+                          }
+                          return { ...prev, [subKey]: v };
+                        })}
+                      >
+                        <SelectTrigger className="w-28" data-testid={`select-perm-sub-virtual-${sub.key}`}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>

@@ -119,6 +119,13 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "sales_calendar", label: "Sales Calendar" },
     { key: "sales_team", label: "Sales Team" },
   ],
+  TOOLS: [
+    { key: "sheet_cleaner", label: "Sheet Cleaner" },
+  ],
+  ADMIN: [
+    { key: "manage_team", label: "Manage Team" },
+    { key: "nigerian_team", label: "Nigerian Team" },
+  ],
 };
 
 export const collections = pgTable("collections", {
