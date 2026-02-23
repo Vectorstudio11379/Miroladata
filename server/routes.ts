@@ -2874,6 +2874,25 @@ ${signature}`;
     }
   });
 
+  app.delete("/api/admin/partner-questionnaires/:id", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const pq = await storage.getPartnerQuestionnaire(Number(req.params.id));
+      if (!pq) return res.status(404).json({ message: "Not found" });
+
+      if (pq.partnerId) {
+        await storage.updatePartnerQuestionnaire(pq.id, { partnerId: null } as any);
+        try {
+          await storage.deletePartner(pq.partnerId);
+        } catch {}
+      }
+
+      await storage.deletePartnerQuestionnaire(pq.id);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/admin/maps-key", requireAdmin, (_req: Request, res: Response) => {
     res.json({ key: process.env.GOOGLE_MAPS_API_KEY || "" });
   });

@@ -216,6 +216,7 @@ export interface IStorage {
   getPartnerQuestionnaires(status?: string): Promise<PartnerQuestionnaire[]>;
   createPartnerQuestionnaire(data: InsertPartnerQuestionnaire): Promise<PartnerQuestionnaire>;
   updatePartnerQuestionnaire(id: number, data: Partial<PartnerQuestionnaire>): Promise<PartnerQuestionnaire | undefined>;
+  deletePartnerQuestionnaire(id: number): Promise<void>;
 
   createActivityLog(data: InsertActivityLog): Promise<ActivityLog>;
   getActivityLogs(filters: {
@@ -287,6 +288,7 @@ export class DatabaseStorage implements IStorage {
   async deleteUser(id: number): Promise<void> {
     await db.delete(activityLogs).where(eq(activityLogs.userId, id));
 
+    await db.delete(partnerQuestionnaires).where(eq(partnerQuestionnaires.userId, id));
     await db.delete(nigerianTeamMembers).where(eq(nigerianTeamMembers.userId, id));
     await db.delete(permissions).where(eq(permissions.userId, id));
 
@@ -296,6 +298,7 @@ export class DatabaseStorage implements IStorage {
     await db.update(collections).set({ createdById: null }).where(eq(collections.createdById, id));
     await db.update(cleaningJobs).set({ createdById: null }).where(eq(cleaningJobs.createdById, id));
     await db.update(cleaningAccounts).set({ createdById: null }).where(eq(cleaningAccounts.createdById, id));
+    await db.delete(partners).where(eq(partners.userId, id));
     await db.update(partners).set({ createdById: null }).where(eq(partners.createdById, id));
     await db.update(complaints).set({ createdById: null }).where(eq(complaints.createdById, id));
     await db.update(breakIns).set({ createdById: null }).where(eq(breakIns.createdById, id));
@@ -1263,6 +1266,10 @@ export class DatabaseStorage implements IStorage {
   async updatePartnerQuestionnaire(id: number, data: Partial<PartnerQuestionnaire>): Promise<PartnerQuestionnaire | undefined> {
     const [q] = await db.update(partnerQuestionnaires).set({ ...data, updatedAt: new Date() }).where(eq(partnerQuestionnaires.id, id)).returning();
     return q;
+  }
+
+  async deletePartnerQuestionnaire(id: number): Promise<void> {
+    await db.delete(partnerQuestionnaires).where(eq(partnerQuestionnaires.id, id));
   }
 }
 

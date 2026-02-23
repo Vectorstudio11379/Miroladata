@@ -481,6 +481,7 @@ export default function AdminUsers() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/fired-users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/partner-questionnaires"] });
       toast({ title: "Team member permanently deleted" });
       setDeleteConfirmId(null);
     },
@@ -650,6 +651,24 @@ export default function AdminUsers() {
       toast({ title: "Partner declined", description: "The partner has been notified." });
       setShowPartnerDeclineDialog(null);
       setDeclinePartnerNotes("");
+      setViewingPartnerApp(null);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const [discardPartnerConfirmId, setDiscardPartnerConfirmId] = useState<number | null>(null);
+
+  const discardPartnerMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/admin/partner-questionnaires/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/partner-questionnaires"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      toast({ title: "Application discarded", description: "The partner application has been removed." });
+      setDiscardPartnerConfirmId(null);
       setViewingPartnerApp(null);
     },
     onError: (err: any) => {
@@ -1263,6 +1282,9 @@ export default function AdminUsers() {
                             </Button>
                           </>
                         )}
+                        <Button variant="ghost" size="sm" onClick={() => setDiscardPartnerConfirmId(app.id)} data-testid={`button-discard-partner-${app.id}`}>
+                          <Trash2 className="h-4 w-4 text-muted-foreground" />
+                        </Button>
                       </div>
                     </div>
                   </CardContent>
@@ -1358,16 +1380,21 @@ export default function AdminUsers() {
                 <h4 className="font-semibold mb-2">Partnership Expectations</h4>
                 <p className="whitespace-pre-wrap">{viewingPartnerApp.partnershipExpectations || "—"}</p>
               </div>
-              {viewingPartnerApp.status === "submitted" && (
-                <div className="border-t pt-4 flex gap-3">
-                  <Button onClick={() => approvePartnerMutation.mutate(viewingPartnerApp.id)} disabled={approvePartnerMutation.isPending} className="bg-green-600 hover:bg-green-700" data-testid="button-approve-partner-detail">
-                    <CheckCircle2 className="h-4 w-4 mr-2" /> Approve
-                  </Button>
-                  <Button variant="destructive" onClick={() => { setShowPartnerDeclineDialog(viewingPartnerApp.id); setDeclinePartnerNotes(""); }} data-testid="button-decline-partner-detail">
-                    <XCircle className="h-4 w-4 mr-2" /> Decline
-                  </Button>
-                </div>
-              )}
+              <div className="border-t pt-4 flex gap-3">
+                {viewingPartnerApp.status === "submitted" && (
+                  <>
+                    <Button onClick={() => approvePartnerMutation.mutate(viewingPartnerApp.id)} disabled={approvePartnerMutation.isPending} className="bg-green-600 hover:bg-green-700" data-testid="button-approve-partner-detail">
+                      <CheckCircle2 className="h-4 w-4 mr-2" /> Approve
+                    </Button>
+                    <Button variant="destructive" onClick={() => { setShowPartnerDeclineDialog(viewingPartnerApp.id); setDeclinePartnerNotes(""); }} data-testid="button-decline-partner-detail">
+                      <XCircle className="h-4 w-4 mr-2" /> Decline
+                    </Button>
+                  </>
+                )}
+                <Button variant="outline" className="text-red-500 border-red-500/30 hover:bg-red-500/10" onClick={() => setDiscardPartnerConfirmId(viewingPartnerApp.id)} data-testid="button-discard-partner-detail">
+                  <Trash2 className="h-4 w-4 mr-2" /> Discard
+                </Button>
+              </div>
             </div>
           )}
         </DialogContent>
@@ -1584,6 +1611,32 @@ export default function AdminUsers() {
               </div>
             ) : null;
           })()}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!discardPartnerConfirmId} onOpenChange={(v) => { if (!v) setDiscardPartnerConfirmId(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-red-500">
+              <Trash2 className="w-5 h-5" />
+              Discard Partner Application
+            </DialogTitle>
+            <DialogDescription>
+              This will permanently delete this partner application and all uploaded documents. This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <Button
+              variant="destructive"
+              className="w-full font-bold"
+              onClick={() => discardPartnerConfirmId && discardPartnerMutation.mutate(discardPartnerConfirmId)}
+              disabled={discardPartnerMutation.isPending}
+              data-testid="button-confirm-discard-partner"
+            >
+              <Trash2 className="w-4 h-4 mr-2" />
+              {discardPartnerMutation.isPending ? "Discarding..." : "Discard Application"}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 
