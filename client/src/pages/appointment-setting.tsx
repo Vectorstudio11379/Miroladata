@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -439,6 +439,36 @@ export default function AppointmentSettingPage() {
   );
 }
 
+function DailyStatInput({ fieldKey, value, type, placeholder, onChange, disabled, testId }: {
+  fieldKey: string;
+  value: string;
+  type: "text" | "number";
+  placeholder?: string;
+  onChange: (val: string) => void;
+  disabled: boolean;
+  testId: string;
+}) {
+  const [localValue, setLocalValue] = useState(value);
+
+  useEffect(() => {
+    setLocalValue(value);
+  }, [value]);
+
+  return (
+    <Input
+      type={type}
+      className="w-20 h-8 text-center text-xs mx-auto"
+      value={localValue}
+      onChange={e => setLocalValue(e.target.value)}
+      onBlur={e => onChange(e.target.value)}
+      min={type === "number" ? 0 : undefined}
+      placeholder={placeholder}
+      data-testid={testId}
+      disabled={disabled}
+    />
+  );
+}
+
 function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdmin, onDeleteMember }: {
   date: string;
   onDateChange: (d: string) => void;
@@ -487,7 +517,7 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
                   {isAdmin && onDeleteMember && <th className="p-2 w-10"></th>}
                 </tr>
               </thead>
-              <tbody>
+              <tbody key={date}>
                 {members.map(member => {
                   const stat = stats.find(s => s.memberId === member.id);
                   const spoken = stat?.peopleSpokenTo || 0;
@@ -497,26 +527,15 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
                       <td className="p-2 sticky left-0 bg-background font-medium">{member.name}</td>
                       {STAT_FIELDS.map(f => (
                         <td key={f.key} className="p-1 text-center">
-                          {f.key === "avgCallTimeSeconds" ? (
-                            <Input
-                              className="w-20 h-8 text-center text-xs mx-auto"
-                              defaultValue={formatCallTime(stat?.avgCallTimeSeconds || 0)}
-                              onBlur={e => onCellChange(member.id, f.key, e.target.value)}
-                              placeholder="0:00"
-                              data-testid={`input-${member.id}-${f.key}`}
-                              disabled={!isAdmin}
-                            />
-                          ) : (
-                            <Input
-                              type="number"
-                              className="w-20 h-8 text-center text-xs mx-auto"
-                              defaultValue={(stat as any)?.[f.key] || 0}
-                              onBlur={e => onCellChange(member.id, f.key, e.target.value)}
-                              min={0}
-                              data-testid={`input-${member.id}-${f.key}`}
-                              disabled={!isAdmin}
-                            />
-                          )}
+                          <DailyStatInput
+                            fieldKey={f.key}
+                            value={f.key === "avgCallTimeSeconds" ? formatCallTime(stat?.avgCallTimeSeconds || 0) : String((stat as any)?.[f.key] || 0)}
+                            type={f.key === "avgCallTimeSeconds" ? "text" : "number"}
+                            placeholder={f.key === "avgCallTimeSeconds" ? "0:00" : undefined}
+                            onChange={(val) => onCellChange(member.id, f.key, val)}
+                            disabled={!isAdmin}
+                            testId={`input-${member.id}-${f.key}`}
+                          />
                         </td>
                       ))}
                       <td className="p-2 text-center font-medium" data-testid={`text-deliv-${member.id}`}>{deliv}</td>
