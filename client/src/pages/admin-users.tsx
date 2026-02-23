@@ -1068,15 +1068,22 @@ export default function AdminUsers() {
                           </div>
                         </div>
                         <div className="flex items-center gap-1">
-                          {(() => {
-                            const matchedUser = users?.find(u => u.name === m.name);
-                            return matchedUser ? (
-                              <Button variant="secondary" size="sm" onClick={() => openPermissions(matchedUser.id)} data-testid={`button-permissions-nigerian-${m.id}`}>
-                                <Key className="w-3.5 h-3.5 mr-1" />
-                                Permissions
-                              </Button>
-                            ) : null;
-                          })()}
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                              const matchedUser = users?.find(u => u.name === m.name);
+                              if (matchedUser) {
+                                openPermissions(matchedUser.id);
+                              } else {
+                                toast({ title: "No linked account", description: "This member doesn't have a user account yet. They need one to manage permissions.", variant: "destructive" });
+                              }
+                            }}
+                            data-testid={`button-permissions-nigerian-${m.id}`}
+                          >
+                            <Key className="w-3.5 h-3.5 mr-1" />
+                            Permissions
+                          </Button>
                           <Button variant="ghost" size="icon" onClick={() => openEditNigerian(m)} data-testid={`button-edit-nigerian-${m.id}`}>
                             <Pencil className="w-4 h-4" />
                           </Button>
