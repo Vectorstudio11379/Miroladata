@@ -1072,9 +1072,8 @@ export default function AdminUsers() {
                             variant="secondary"
                             size="sm"
                             onClick={() => {
-                              const matchedUser = users?.find(u => u.name === m.name);
-                              if (matchedUser) {
-                                openPermissions(matchedUser.id);
+                              if (m.userId) {
+                                openPermissions(m.userId);
                               } else {
                                 toast({ title: "No linked account", description: "This member doesn't have a user account yet. They need one to manage permissions.", variant: "destructive" });
                               }
