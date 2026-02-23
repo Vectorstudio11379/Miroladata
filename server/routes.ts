@@ -2252,21 +2252,16 @@ export async function registerRoutes(
       const salespersonName = profile?.fullName || user?.name || "Sales Team";
       const signature = profile?.signatureBlock || `${salespersonName}\nMirola Cleaning Services`;
 
-      const areas = await storage.getSowAreasByWalkthrough(walkthrough.id);
-      const focusAreas = areas.map(a => a.areaName).join(", ");
-
       const subject = `Cleaning Proposal – ${walkthrough.facilityName}`;
       const body = `Dear ${walkthrough.pocName || "Hiring Manager"},
 
-It was a pleasure meeting with you to discuss the cleaning needs for ${walkthrough.facilityName}. Thank you for taking the time to walk us through the facility.
+It was a pleasure meeting with you and getting to walk through your facility. Thank you for taking the time to share your needs with us — it gave us a great understanding of how we can best support you.
 
-${walkthrough.cleaningSchedule && Array.isArray(walkthrough.cleaningSchedule) && walkthrough.cleaningSchedule.length > 0 ? `As discussed, the cleaning schedule will cover ${walkthrough.cleaningSchedule.map((s: any) => s.day).join(", ")}` : ""}.${focusAreas ? ` Our focus areas will include: ${focusAreas}.` : ""}
+I've attached a proposal for your review that outlines everything we discussed. Please take a look at your convenience, and feel free to reach out if you have any questions or would like to go over anything in more detail.
 
-Please find the attached proposal outlining our scope of work and pricing for your review.
+We truly look forward to the opportunity to serve you and your team. We're confident we can make a real difference.
 
-We look forward to the opportunity to serve ${walkthrough.facilityName}. Please do not hesitate to reach out with any questions.
-
-Best regards,
+Warm regards,
 ${signature}`;
 
       await storage.updateWalkthrough(Number(req.params.id), {
