@@ -12,9 +12,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import {
-  Users, Plus, ArrowLeft, Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText
+  Users, Plus, ArrowLeft, Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText, Building2
 } from "lucide-react";
-import type { Partner } from "@shared/schema";
+import type { Partner, CleaningAccount } from "@shared/schema";
 
 export default function PartnersPage() {
   const [view, setView] = useState<"list" | "detail" | "add">("list");
@@ -36,9 +36,17 @@ export default function PartnersPage() {
 
 function PartnerListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id: number) => void }) {
   const { data: partnersList, isLoading } = useQuery<Partner[]>({ queryKey: ["/api/partners"] });
+  const { data: allAccounts } = useQuery<CleaningAccount[]>({ queryKey: ["/api/cleaning-accounts"] });
 
   const activeCount = (partnersList || []).filter(p => p.status === "active").length;
   const totalCount = (partnersList || []).length;
+
+  const accountCountByPartner = (allAccounts || []).reduce((acc, a) => {
+    if (a.partnerId) {
+      acc[a.partnerId] = (acc[a.partnerId] || 0) + 1;
+    }
+    return acc;
+  }, {} as Record<number, number>);
 
   return (
     <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
@@ -133,6 +141,12 @@ function PartnerListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
                     </div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
+                    {accountCountByPartner[partner.id] > 0 && (
+                      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <Building2 className="w-3 h-3" />
+                        {accountCountByPartner[partner.id]} account{accountCountByPartner[partner.id] !== 1 ? "s" : ""}
+                      </div>
+                    )}
                     {partner.payRate && (
                       <div className="text-right">
                         <p className="text-sm text-muted-foreground">Pay Rate</p>
@@ -262,6 +276,8 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
       return res.json();
     },
   });
+  const { data: allAccounts } = useQuery<CleaningAccount[]>({ queryKey: ["/api/cleaning-accounts"] });
+  const assignedAccounts = (allAccounts || []).filter(a => a.partnerId === id);
   const [editing, setEditing] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
   const [editForm, setEditForm] = useState<Record<string, string>>({});
@@ -393,6 +409,37 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            <Building2 className="w-4 h-4" />
+            Assigned Accounts ({assignedAccounts.length})
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {assignedAccounts.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No accounts assigned to this partner.</p>
+          ) : (
+            <div className="space-y-2">
+              {assignedAccounts.map(acct => (
+                <div key={acct.id} className="flex items-center justify-between p-3 bg-muted/50 rounded-lg" data-testid={`partner-account-${acct.id}`}>
+                  <div>
+                    <p className="font-medium text-sm">{acct.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {[acct.city, acct.state].filter(Boolean).join(", ")}
+                      {acct.buildingType && ` · ${acct.buildingType}`}
+                    </p>
+                  </div>
+                  <Badge variant={acct.status === "active" ? "default" : "secondary"} className="text-xs">
+                    {acct.status}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Dialog open={editing} onOpenChange={setEditing}>
         <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">

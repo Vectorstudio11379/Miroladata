@@ -16,7 +16,7 @@ import {
   Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText,
   Upload, Download, X, Clock
 } from "lucide-react";
-import type { CleaningAccount, CleaningScheduleEntry } from "@shared/schema";
+import type { CleaningAccount, CleaningScheduleEntry, Partner } from "@shared/schema";
 
 const BUILDING_TYPES = [
   "Office", "Daycare", "Gym", "Car Dealership", "Medical Office", "Dental Office",
@@ -265,6 +265,8 @@ export default function AccountsPage() {
 
 function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id: number) => void }) {
   const { data: accounts, isLoading } = useQuery<CleaningAccount[]>({ queryKey: ["/api/cleaning-accounts"] });
+  const { data: partners } = useQuery<Partner[]>({ queryKey: ["/api/partners"] });
+  const partnerMap = new Map((partners || []).map(p => [p.id, p.name]));
 
   const activeAccounts = (accounts || []).filter(a => a.status === "active");
   const totalRevenue = activeAccounts.reduce((sum, a) => sum + parseMoney(a.grossRevenue), 0);
@@ -387,6 +389,12 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
                               {account.startDate}
                             </span>
                           )}
+                          {account.partnerId && partnerMap.get(account.partnerId) && (
+                            <span className="flex items-center gap-1" data-testid={`text-account-partner-${account.id}`}>
+                              <User className="w-3 h-3" />
+                              {partnerMap.get(account.partnerId)}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -420,12 +428,14 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
 
 function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: (id: number) => void }) {
   const { toast } = useToast();
+  const { data: partners } = useQuery<Partner[]>({ queryKey: ["/api/partners"] });
   const [form, setForm] = useState({
     name: "", address: "", city: "", state: "", zip: "",
     startDate: "", grossRevenue: "", laborCost: "",
     frequency: "", scopeNotes: "", buildingType: "",
     contactName: "", contactEmail: "", contactPhone: "",
     pointOfContact: "", notes: "", status: "active",
+    partnerId: "",
   });
   const [cleaningSchedule, setCleaningSchedule] = useState<CleaningScheduleEntry[]>([]);
 
@@ -435,8 +445,10 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
 
   const mutation = useMutation({
     mutationFn: async () => {
+      const { partnerId, ...rest } = form;
       const payload = {
-        ...form,
+        ...rest,
+        partnerId: partnerId ? parseInt(partnerId) : null,
         cleaningSchedule: cleaningSchedule.length > 0 ? cleaningSchedule : null,
       };
       const res = await apiRequest("POST", "/api/cleaning-accounts", payload);
@@ -491,16 +503,30 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
                 </Select>
               </div>
             </div>
-            <div className="space-y-2">
-              <Label>Building Type</Label>
-              <Select value={form.buildingType} onValueChange={v => update("buildingType", v)}>
-                <SelectTrigger data-testid="select-building-type"><SelectValue placeholder="Select type..." /></SelectTrigger>
-                <SelectContent>
-                  {BUILDING_TYPES.map(type => (
-                    <SelectItem key={type} value={type}>{type}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Building Type</Label>
+                <Select value={form.buildingType} onValueChange={v => update("buildingType", v)}>
+                  <SelectTrigger data-testid="select-building-type"><SelectValue placeholder="Select type..." /></SelectTrigger>
+                  <SelectContent>
+                    {BUILDING_TYPES.map(type => (
+                      <SelectItem key={type} value={type}>{type}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Assigned Partner</Label>
+                <Select value={form.partnerId || "none"} onValueChange={v => update("partnerId", v === "none" ? "" : v)}>
+                  <SelectTrigger data-testid="select-partner"><SelectValue placeholder="None" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None</SelectItem>
+                    {(partners || []).filter(p => p.status === "active").map(p => (
+                      <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
             <div className="space-y-2">
               <Label>Address</Label>
@@ -608,6 +634,8 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
 
 function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   const { toast } = useToast();
+  const { data: partners } = useQuery<Partner[]>({ queryKey: ["/api/partners"] });
+  const partnerMap = new Map((partners || []).map(p => [p.id, p.name]));
   const { data: account, isLoading } = useQuery<CleaningAccount>({
     queryKey: ["/api/cleaning-accounts", id],
     queryFn: async () => {
@@ -634,8 +662,10 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
 
   const updateMutation = useMutation({
     mutationFn: async () => {
+      const { partnerId, ...rest } = editForm;
       const payload = {
-        ...editForm,
+        ...rest,
+        partnerId: partnerId && partnerId !== "none" ? parseInt(partnerId) : null,
         cleaningSchedule: editSchedule.length > 0 ? editSchedule : null,
       };
       const res = await apiRequest("PATCH", `/api/cleaning-accounts/${id}`, payload);
@@ -680,6 +710,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
       pointOfContact: account.pointOfContact || "",
       status: account.status || "active",
       notes: account.notes || "",
+      partnerId: account.partnerId ? String(account.partnerId) : "",
     });
     setEditSchedule(schedule);
     setEditing(true);
@@ -709,6 +740,12 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                 <Badge variant="outline" className="flex items-center gap-1">
                   <Clock className="w-3 h-3" />
                   {schedule.map(s => s.day.slice(0, 3)).join(", ")}
+                </Badge>
+              )}
+              {account.partnerId && partnerMap.get(account.partnerId) && (
+                <Badge variant="outline" className="flex items-center gap-1" data-testid="text-detail-partner">
+                  <User className="w-3 h-3" />
+                  {partnerMap.get(account.partnerId)}
                 </Badge>
               )}
             </div>
@@ -879,16 +916,30 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                   </Select>
                 </div>
               </div>
-              <div className="space-y-2">
-                <Label>Building Type</Label>
-                <Select value={editForm.buildingType} onValueChange={v => editUpdate("buildingType", v)}>
-                  <SelectTrigger data-testid="edit-building-type"><SelectValue placeholder="Select type..." /></SelectTrigger>
-                  <SelectContent>
-                    {BUILDING_TYPES.map(type => (
-                      <SelectItem key={type} value={type}>{type}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Building Type</Label>
+                  <Select value={editForm.buildingType} onValueChange={v => editUpdate("buildingType", v)}>
+                    <SelectTrigger data-testid="edit-building-type"><SelectValue placeholder="Select type..." /></SelectTrigger>
+                    <SelectContent>
+                      {BUILDING_TYPES.map(type => (
+                        <SelectItem key={type} value={type}>{type}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Assigned Partner</Label>
+                  <Select value={editForm.partnerId || "none"} onValueChange={v => editUpdate("partnerId", v === "none" ? "" : v)}>
+                    <SelectTrigger data-testid="edit-partner"><SelectValue placeholder="None" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">None</SelectItem>
+                      {(partners || []).filter(p => p.status === "active").map(p => (
+                        <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
               <div className="space-y-2">
                 <Label>Address</Label>

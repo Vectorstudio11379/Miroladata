@@ -315,6 +315,20 @@ function AddComplaintView({ onBack, onCreated }: { onBack: () => void; onCreated
   const [account, setAccount] = useState<{ id: number | null; name: string }>({ id: null, name: "" });
   const [partner, setPartner] = useState<{ id: number | null; name: string }>({ id: null, name: "" });
 
+  const { data: allAccounts } = useQuery<CleaningAccount[]>({ queryKey: ["/api/cleaning-accounts"] });
+  const { data: allPartners } = useQuery<Partner[]>({ queryKey: ["/api/partners"] });
+
+  const handleAccountChange = (val: { id: number | null; name: string }) => {
+    setAccount(val);
+    if (val.id && allAccounts && allPartners) {
+      const acct = allAccounts.find(a => a.id === val.id);
+      if (acct && acct.partnerId) {
+        const p = allPartners.find(pt => pt.id === acct.partnerId);
+        if (p) setPartner({ id: p.id, name: p.name });
+      }
+    }
+  };
+
   const mutation = useMutation({
     mutationFn: async () => {
       const payload = {
@@ -382,7 +396,7 @@ function AddComplaintView({ onBack, onCreated }: { onBack: () => void; onCreated
 
             <div className="space-y-2">
               <Label>Account *</Label>
-              <AccountSearchSelect value={account} onChange={setAccount} />
+              <AccountSearchSelect value={account} onChange={handleAccountChange} />
             </div>
 
             <div className="space-y-2">

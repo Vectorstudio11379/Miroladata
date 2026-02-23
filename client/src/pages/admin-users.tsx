@@ -521,10 +521,12 @@ export default function AdminUsers() {
 
   const approveRequest = pendingRequests?.find(r => r.id === approveId);
 
+  const isPartnerRequest = approveRequest?.position === "Partner" && approveRequest?.teamType === "us";
+
   const approveMutation = useMutation({
     mutationFn: async () => {
       if (!approveId) return;
-      const permList = buildPermListFromMap(approvePermMap);
+      const permList = isPartnerRequest ? [] : buildPermListFromMap(approvePermMap);
       const body: any = { permissions: permList };
       if (approveRequest?.teamType === "nigerian") {
         body.nigerianFields = approveNigerianFields;
@@ -536,7 +538,8 @@ export default function AdminUsers() {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
       queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
-      toast({ title: "Account approved", description: approveRequest?.teamType === "nigerian" ? "Added to Nigerian team. They can now sign in." : "The team member can now sign in." });
+      const desc = isPartnerRequest ? "Partner account created. They must complete the questionnaire." : approveRequest?.teamType === "nigerian" ? "Added to Nigerian team. They can now sign in." : "The team member can now sign in.";
+      toast({ title: "Account approved", description: desc });
       setApproveId(null);
       setApprovePermMap({});
       setApproveNigerianFields({ salary: 0, address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "", hierarchyLevel: "agent" });
@@ -1660,10 +1663,17 @@ export default function AdminUsers() {
                 </div>
               )}
 
-              <div>
-                <h4 className="text-sm font-semibold mb-3">Assign Access</h4>
-                <PermissionEditor permMap={approvePermMap} setPermMap={setApprovePermMap} sections={sections} />
-              </div>
+              {isPartnerRequest ? (
+                <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4">
+                  <p className="text-sm text-blue-400 font-medium">Partner Account</p>
+                  <p className="text-xs text-muted-foreground mt-1">Partners don't need section permissions. They'll complete a questionnaire after signing in, and once approved, they'll see only their assigned accounts.</p>
+                </div>
+              ) : (
+                <div>
+                  <h4 className="text-sm font-semibold mb-3">Assign Access</h4>
+                  <PermissionEditor permMap={approvePermMap} setPermMap={setApprovePermMap} sections={sections} />
+                </div>
+              )}
 
               <Button
                 onClick={() => approveMutation.mutate()}
@@ -1671,7 +1681,7 @@ export default function AdminUsers() {
                 className="w-full"
                 data-testid="button-confirm-approve"
               >
-                {approveMutation.isPending ? "Approving..." : approveRequest.teamType === "nigerian" ? "Approve & Add to Nigerian Team" : "Approve & Create Account"}
+                {approveMutation.isPending ? "Approving..." : isPartnerRequest ? "Approve Partner Account" : approveRequest.teamType === "nigerian" ? "Approve & Add to Nigerian Team" : "Approve & Create Account"}
               </Button>
             </div>
           )}

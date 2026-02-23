@@ -2645,6 +2645,26 @@ ${signature}`;
     res.json(userList.map(u => ({ id: u.id, username: u.username, name: u.name, role: u.role })));
   });
 
+  // Partner dashboard routes
+  app.get("/api/partner/my-accounts", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const allPartners = await storage.getPartners();
+      const partner = allPartners.find(p => p.userId === req.session.userId!);
+      if (!partner) return res.json([]);
+      const accounts = await storage.getCleaningAccounts();
+      const myAccounts = accounts.filter(a => a.partnerId === partner.id);
+      res.json(myAccounts);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/partner/profile", requireAuth, async (req: Request, res: Response) => {
+    const allPartners = await storage.getPartners();
+    const partner = allPartners.find(p => p.userId === req.session.userId!);
+    res.json(partner || null);
+  });
+
   // Partner Questionnaire Routes
   app.get("/api/partner-questionnaire", requireAuth, async (req: Request, res: Response) => {
     const pq = await storage.getPartnerQuestionnaireByUserId(req.session.userId!);
@@ -2765,13 +2785,26 @@ ${signature}`;
 
   app.post("/api/admin/partner-questionnaires/:id/approve", requireAdmin, async (req: Request, res: Response) => {
     try {
-      const updated = await storage.updatePartnerQuestionnaire(Number(req.params.id), {
+      const pq = await storage.getPartnerQuestionnaire(Number(req.params.id));
+      if (!pq) return res.status(404).json({ message: "Not found" });
+
+      const user = await storage.getUser(pq.userId);
+      const partner = await storage.createPartner({
+        name: user?.name || pq.mainContactName || "Partner",
+        phone: pq.mainPhone || null,
+        email: pq.mainEmail || null,
+        region: pq.township || null,
+        userId: pq.userId,
+        createdById: req.session.userId!,
+      });
+
+      const updated = await storage.updatePartnerQuestionnaire(pq.id, {
         status: "approved",
         reviewedAt: new Date(),
         reviewedBy: req.session.userId!,
         adminNotes: null,
+        partnerId: partner.id,
       });
-      if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
