@@ -97,6 +97,10 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
   - "zip_code_tracking" is excluded when searching for zip/zip_code (it's a tracking field, not the business's actual zip)
   - "name_of_curator", "curator_name", "dm_name" are excluded when searching for "name"
 - `checkWrongState` uses positive-evidence approach: only flags rows with actual evidence of wrong state (wrong town, wrong area code), not rows with missing data
+- `checkWrongBusinessType` uses RELATED_TYPES map for cross-referencing categories (DENTAL ↔ DENTIST OFFICE, DAYCARE ↔ ADULT DAYCARE)
+- DENTAL keywords include professional abbreviations: dds, d.d.s, dmd, d.m.d, oral surgery, denture, etc.
+- "DENTIST OFFICE" is an explicit keyword category (alias of DENTAL) to avoid fuzzy-match-only reliance
+- RunningStep uses `removeQueries` (not just `invalidateQueries`) for row cache to prevent stale-while-revalidate after re-runs
 
 ## Sales Module - Appointment Setting
 - Sales section (section_type "SALES") with Appointment Setting and Physical Sales (placeholder) subsections

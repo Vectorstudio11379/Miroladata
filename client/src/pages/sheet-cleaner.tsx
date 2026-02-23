@@ -470,12 +470,14 @@ function RunningStep({ jobId, onComplete }: { jobId: number; onComplete: () => v
       return res.json();
     },
     onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ["/api/cleaner/jobs", jobId, "rows"] });
       queryClient.invalidateQueries({ queryKey: ["/api/cleaner/jobs", jobId] });
       queryClient.invalidateQueries({ queryKey: ["/api/cleaner/jobs"] });
       queryClient.invalidateQueries({ queryKey: [`/api/cleaner/jobs/${jobId}/counts`] });
       onComplete();
     },
     onError: (err: any) => {
+      queryClient.removeQueries({ queryKey: ["/api/cleaner/jobs", jobId, "rows"] });
       queryClient.invalidateQueries({ queryKey: ["/api/cleaner/jobs", jobId] });
       queryClient.invalidateQueries({ queryKey: [`/api/cleaner/jobs/${jobId}/counts`] });
       onComplete();

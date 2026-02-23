@@ -296,6 +296,16 @@ const DEFAULT_BUSINESS_KEYWORDS: Record<string, string[]> = {
   DENTAL: [
     "dental", "dentist", "orthodont", "teeth", "oral", "braces",
     "endodont", "periodont", "prosthodont", "implant", "smile",
+    "dds", "d.d.s", "dmd", "d.m.d", "oral surgery", "oral surgeon",
+    "denture", "dental office", "dental practice", "dental group",
+    "dental center", "dental clinic", "dental care", "tooth",
+  ],
+  "DENTIST OFFICE": [
+    "dental", "dentist", "orthodont", "teeth", "oral", "braces",
+    "endodont", "periodont", "prosthodont", "implant", "smile",
+    "dds", "d.d.s", "dmd", "d.m.d", "oral surgery", "oral surgeon",
+    "denture", "dental office", "dental practice", "dental group",
+    "dental center", "dental clinic", "dental care", "tooth",
   ],
   MEDICAL: [
     "medical", "clinic", "doctor", "physician", "health", "hospital",
@@ -391,6 +401,9 @@ export function checkWrongBusinessType(
   const RELATED_TYPES: Record<string, string[]> = {
     "DAYCARE": ["ADULT DAYCARE"],
     "ADULT DAYCARE": ["DAYCARE"],
+    "DENTAL": ["DENTIST OFFICE"],
+    "DENTIST OFFICE": ["DENTAL"],
+    "DENTIST OFFICES": ["DENTAL", "DENTIST OFFICE"],
   };
 
   let targetKeywords = keywordMap[targetKey] || [];
