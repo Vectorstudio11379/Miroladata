@@ -2495,6 +2495,36 @@ ${signature}`;
   const recordingsDir = path.join(process.cwd(), "uploads", "recordings");
   if (!fs.existsSync(recordingsDir)) fs.mkdirSync(recordingsDir, { recursive: true });
 
+  function serveAudioFile(req: Request, res: Response, filePath: string, originalName: string) {
+    const stat = fs.statSync(filePath);
+    const fileSize = stat.size;
+    const range = req.headers.range;
+
+    if (range) {
+      const parts = range.replace(/bytes=/, "").split("-");
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+      const chunkSize = end - start + 1;
+      const stream = fs.createReadStream(filePath, { start, end });
+      res.writeHead(206, {
+        "Content-Range": `bytes ${start}-${end}/${fileSize}`,
+        "Accept-Ranges": "bytes",
+        "Content-Length": chunkSize,
+        "Content-Type": "audio/mpeg",
+        "Content-Disposition": `inline; filename="${originalName}"`,
+      });
+      stream.pipe(res);
+    } else {
+      res.writeHead(200, {
+        "Content-Length": fileSize,
+        "Content-Type": "audio/mpeg",
+        "Accept-Ranges": "bytes",
+        "Content-Disposition": `inline; filename="${originalName}"`,
+      });
+      fs.createReadStream(filePath).pipe(res);
+    }
+  }
+
   app.get("/api/sales/bookings", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSalesAccess(req.session.userId!, "VIEW", "sales_calendar"))) return res.status(403).json({ message: "No access" });
     const bookings = await storage.getSalesBookings();
@@ -2555,9 +2585,7 @@ ${signature}`;
     if (!rec) return res.status(404).json({ message: "Recording not found" });
     const filePath = path.join(recordingsDir, rec.filename);
     if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
-    res.setHeader("Content-Type", "audio/mpeg");
-    res.setHeader("Content-Disposition", `inline; filename="${rec.originalName}"`);
-    fs.createReadStream(filePath).pipe(res);
+    serveAudioFile(req, res, filePath, rec.originalName);
   });
 
   app.delete("/api/sales/bookings/:bookingId/recordings/:recId", requireAuth, async (req: Request, res: Response) => {
@@ -2954,9 +2982,7 @@ ${signature}`;
       if (!rec || rec.callId !== Number(req.params.callId)) return res.status(404).json({ message: "Recording not found" });
       const filePath = path.join(recordingsDir, rec.filename);
       if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
-      res.setHeader("Content-Type", "audio/mpeg");
-      res.setHeader("Content-Disposition", `inline; filename="${rec.originalName}"`);
-      fs.createReadStream(filePath).pipe(res);
+      serveAudioFile(req, res, filePath, rec.originalName);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -3168,9 +3194,7 @@ ${signature}`;
       if (!rec || rec.callLogId !== Number(req.params.logId)) return res.status(404).json({ message: "Recording not found" });
       const filePath = path.join(recordingsDir, rec.filename);
       if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
-      res.setHeader("Content-Type", "audio/mpeg");
-      res.setHeader("Content-Disposition", `inline; filename="${rec.originalName}"`);
-      fs.createReadStream(filePath).pipe(res);
+      serveAudioFile(req, res, filePath, rec.originalName);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
