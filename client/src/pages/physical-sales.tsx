@@ -17,11 +17,12 @@ import { useToast } from "@/hooks/use-toast";
 import {
   ShoppingBag, Plus, ArrowLeft, Pencil, Trash2, Phone, Mail, MapPin,
   Calendar, User, FileText, Download, Copy, Search, Building2, ClipboardList,
-  Send, CheckCircle, XCircle, Clock, DollarSign
+  Send, CheckCircle, XCircle, Clock, DollarSign, History, Trophy, ExternalLink
 } from "lucide-react";
-import type { Walkthrough, SalespersonProfile, SowArea, SowTask, CleaningScheduleEntry } from "@shared/schema";
+import type { Walkthrough, SalespersonProfile, SowArea, SowTask, CleaningScheduleEntry, WalkthroughHistoryEntry } from "@shared/schema";
 import { X, MessageCircle } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
+import { useLocation } from "wouter";
 
 type WalkthroughWithAreas = Walkthrough & {
   areas: (SowArea & { tasks: SowTask[] })[];
@@ -665,6 +666,29 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
   setShowEmailDraft: (v: boolean) => void;
 }) {
   const { toast } = useToast();
+  const [, navigate] = useLocation();
+  const [showTransferDialog, setShowTransferDialog] = useState(false);
+
+  const historyQuery = useQuery<WalkthroughHistoryEntry[]>({
+    queryKey: ['/api/sales/walkthroughs', data?.id, 'history'],
+    queryFn: () => fetch(`/api/sales/walkthroughs/${data?.id}/history`).then(r => r.json()),
+    enabled: !!data?.id,
+  });
+
+  const transferMutation = useMutation({
+    mutationFn: () => apiRequest("POST", `/api/sales/walkthroughs/${data!.id}/transfer-to-account`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/sales/walkthroughs'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/sales/walkthroughs', data!.id] });
+      queryClient.invalidateQueries({ queryKey: ['/api/sales/walkthroughs', data!.id, 'history'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/cleaning-accounts'] });
+      toast({ title: "Deal won! Account created successfully." });
+      setShowTransferDialog(false);
+    },
+    onError: (err: any) => {
+      toast({ title: "Transfer failed", description: err.message, variant: "destructive" });
+    },
+  });
 
   if (isLoading) {
     return (
@@ -850,16 +874,97 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
             </Card>
           )}
 
-          {data.proposalGeneratedAt && (
-            <Card>
-              <CardHeader><CardTitle className="text-base">Proposal History</CardTitle></CardHeader>
-              <CardContent className="text-sm text-muted-foreground">
-                <p>Last generated: {new Date(data.proposalGeneratedAt).toLocaleString()}</p>
+          {data.status === "won" && (
+            <Card className="border-green-500/30 bg-green-950/10">
+              <CardHeader><CardTitle className="text-base flex items-center gap-2 text-green-500"><Trophy className="w-5 h-5" /> Deal Won</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                {data.accountId ? (
+                  <div className="space-y-2">
+                    <p className="text-sm text-muted-foreground">This deal has been transferred to an active account.</p>
+                    <Button variant="outline" className="w-full justify-start" onClick={() => navigate("/accounts")} data-testid="button-view-account">
+                      <ExternalLink className="w-4 h-4 mr-2" /> View in Accounts
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <p className="text-sm text-muted-foreground">Ready to transfer this deal to a cleaning account.</p>
+                    <Button className="w-full justify-start bg-green-600 hover:bg-green-700 text-white" onClick={() => setShowTransferDialog(true)} data-testid="button-transfer-to-account">
+                      <Building2 className="w-4 h-4 mr-2" /> Transfer to Accounts
+                    </Button>
+                  </div>
+                )}
               </CardContent>
             </Card>
           )}
+
+          {data.status !== "won" && (data.status === "proposal_generated" || data.status === "sent") && (
+            <Card>
+              <CardContent className="py-4">
+                <Button variant="outline" className="w-full justify-start text-green-600 hover:text-green-700" onClick={() => setShowTransferDialog(true)} data-testid="button-mark-won">
+                  <Trophy className="w-4 h-4 mr-2" /> Mark as Won & Transfer
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader><CardTitle className="text-base flex items-center gap-2"><History className="w-4 h-4" /> Timeline</CardTitle></CardHeader>
+            <CardContent>
+              {historyQuery.isLoading ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-4 w-full" />
+                  <Skeleton className="h-4 w-3/4" />
+                </div>
+              ) : historyQuery.data && historyQuery.data.length > 0 ? (
+                <div className="space-y-3">
+                  {historyQuery.data.map((entry) => (
+                    <div key={entry.id} className="flex gap-3 text-sm" data-testid={`history-entry-${entry.id}`}>
+                      <div className="flex flex-col items-center">
+                        <div className={`w-2 h-2 rounded-full mt-1.5 ${
+                          entry.action === "won" || entry.action === "transferred_to_account" ? "bg-green-500" :
+                          entry.action === "proposal_generated" ? "bg-blue-500" :
+                          entry.action === "email_drafted" ? "bg-purple-500" :
+                          entry.action === "status_changed" ? "bg-yellow-500" :
+                          "bg-muted-foreground"
+                        }`} />
+                        <div className="w-px h-full bg-border mt-1" />
+                      </div>
+                      <div className="pb-3">
+                        <p className="text-foreground">{entry.details}</p>
+                        <p className="text-xs text-muted-foreground">{new Date(entry.createdAt).toLocaleString()}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">No history yet.</p>
+              )}
+            </CardContent>
+          </Card>
         </div>
       </div>
+
+      <AlertDialog open={showTransferDialog} onOpenChange={setShowTransferDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2"><Trophy className="w-5 h-5 text-green-500" /> Mark Deal as Won</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will mark "{data.facilityName}" as won and create a new cleaning account with the walkthrough details (facility info, POC, schedule, pricing). The account will appear in Accounts / Buildings.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-cancel-transfer">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-green-600 hover:bg-green-700 text-white"
+              onClick={() => transferMutation.mutate()}
+              disabled={transferMutation.isPending}
+              data-testid="button-confirm-transfer"
+            >
+              {transferMutation.isPending ? "Transferring..." : "Confirm & Create Account"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={showEmailDraft} onOpenChange={setShowEmailDraft}>
         <DialogContent className="max-w-2xl">

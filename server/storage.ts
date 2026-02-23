@@ -5,7 +5,7 @@ import {
   collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords, cleaningAccounts,
   partners, complaints, salesAppointmentMembers, salesAppointmentDailyStats,
   salespersonProfiles, physicalSalesWalkthroughs, physicalSalesSowAreas, physicalSalesSowTasks,
-  salesBookings, salesBookingRecordings, breakIns, nigerianTeamMembers, activityLogs,
+  salesBookings, salesBookingRecordings, breakIns, nigerianTeamMembers, activityLogs, walkthroughHistory,
   type User, type InsertUser,
   type Section, type InsertSection,
   type Table, type InsertTable,
@@ -33,6 +33,7 @@ import {
   type BreakIn, type InsertBreakIn,
   type NigerianTeamMember, type InsertNigerianTeamMember,
   type ActivityLog, type InsertActivityLog,
+  type WalkthroughHistoryEntry, type InsertWalkthroughHistory,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -168,6 +169,9 @@ export interface IStorage {
   createWalkthrough(data: InsertWalkthrough): Promise<Walkthrough>;
   updateWalkthrough(id: number, data: Partial<Walkthrough>): Promise<Walkthrough | undefined>;
   deleteWalkthrough(id: number): Promise<void>;
+
+  createWalkthroughHistory(data: InsertWalkthroughHistory): Promise<WalkthroughHistoryEntry>;
+  getWalkthroughHistory(walkthroughId: number): Promise<WalkthroughHistoryEntry[]>;
 
   getSowAreasByWalkthrough(walkthroughId: number): Promise<SowArea[]>;
   createSowArea(data: InsertSowArea): Promise<SowArea>;
@@ -935,6 +939,17 @@ export class DatabaseStorage implements IStorage {
 
   async deleteWalkthrough(id: number): Promise<void> {
     await db.delete(physicalSalesWalkthroughs).where(eq(physicalSalesWalkthroughs.id, id));
+  }
+
+  async createWalkthroughHistory(data: InsertWalkthroughHistory): Promise<WalkthroughHistoryEntry> {
+    const [entry] = await db.insert(walkthroughHistory).values(data).returning();
+    return entry;
+  }
+
+  async getWalkthroughHistory(walkthroughId: number): Promise<WalkthroughHistoryEntry[]> {
+    return db.select().from(walkthroughHistory)
+      .where(eq(walkthroughHistory.walkthroughId, walkthroughId))
+      .orderBy(desc(walkthroughHistory.createdAt));
   }
 
   async getSowAreasByWalkthrough(walkthroughId: number): Promise<SowArea[]> {

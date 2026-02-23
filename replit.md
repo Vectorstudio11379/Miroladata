@@ -111,6 +111,9 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 - Routes: `/api/sales/appointment/members` CRUD, `/api/sales/appointment/stats` (with from/to query), `/api/sales/appointment/stats/batch`, `/api/sales/appointment/stats/import-csv`
 - Frontend: `/sales/appointments` with tabs (Daily Entry, Weekly Summary, Cumulative Summary, Charts)
 - Physical Sales: `/sales/physical` full walkthrough management module
+- Walkthrough History: `walkthrough_history` table tracks key events (created, proposal_generated, email_drafted, status_changed, won, transferred_to_account) with timestamps; auto-logged on walkthrough actions
+- Won Deal Workflow: "Mark as Won & Transfer" creates a cleaning account from walkthrough data (facility, POC, schedule, pricing), links via `accountId` FK on walkthroughs table
+- Routes: GET `/api/sales/walkthroughs/:id/history`, POST `/api/sales/walkthroughs/:id/transfer-to-account`
 
 ## Sales Calendar Module
 - Booking management for appointment setters to log booked meetings

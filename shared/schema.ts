@@ -349,13 +349,26 @@ export const physicalSalesWalkthroughs = pgTable("physical_sales_walkthroughs", 
   emailBody: text("email_body"),
   proposalPdfUrl: text("proposal_pdf_url"),
   proposalGeneratedAt: timestamp("proposal_generated_at"),
+  accountId: integer("account_id").references(() => cleaningAccounts.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-export const insertWalkthroughSchema = createInsertSchema(physicalSalesWalkthroughs).omit({ id: true, createdAt: true, updatedAt: true, proposalGeneratedAt: true });
+export const insertWalkthroughSchema = createInsertSchema(physicalSalesWalkthroughs).omit({ id: true, createdAt: true, updatedAt: true, proposalGeneratedAt: true, accountId: true });
 export type Walkthrough = typeof physicalSalesWalkthroughs.$inferSelect;
 export type InsertWalkthrough = z.infer<typeof insertWalkthroughSchema>;
+
+export const walkthroughHistory = pgTable("walkthrough_history", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  walkthroughId: integer("walkthrough_id").references(() => physicalSalesWalkthroughs.id, { onDelete: "cascade" }).notNull(),
+  action: text("action").notNull(),
+  details: text("details"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertWalkthroughHistorySchema = createInsertSchema(walkthroughHistory).omit({ id: true, createdAt: true });
+export type WalkthroughHistoryEntry = typeof walkthroughHistory.$inferSelect;
+export type InsertWalkthroughHistory = z.infer<typeof insertWalkthroughHistorySchema>;
 
 export const physicalSalesSowAreas = pgTable("physical_sales_sow_areas", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),

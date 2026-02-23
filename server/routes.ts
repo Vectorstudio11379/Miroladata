@@ -2153,6 +2153,8 @@ export async function registerRoutes(
         }
       }
 
+      await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "created", details: `Walkthrough created for ${walkthrough.facilityName}` });
+
       const full = await storage.getWalkthrough(walkthrough.id);
       const fullAreas = await storage.getSowAreasByWalkthrough(walkthrough.id);
       const areasWithTasks = await Promise.all(fullAreas.map(async (a) => {
@@ -2184,6 +2186,10 @@ export async function registerRoutes(
         if (key in updateData) updates[key] = updateData[key];
       }
       updates.updatedAt = new Date();
+      if (updates.status && updates.status !== walkthrough.status) {
+        await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "status_changed", details: `Status changed from ${walkthrough.status} to ${updates.status}` });
+      }
+
       const updated = await storage.updateWalkthrough(Number(req.params.id), updates);
 
       if (areas && Array.isArray(areas)) {
@@ -2270,6 +2276,8 @@ ${signature}`;
         updatedAt: new Date(),
       });
 
+      await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "email_drafted", details: "Email draft generated" });
+
       res.json({ emailSubject: subject, emailBody: body });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -2312,12 +2320,18 @@ ${signature}`;
       const filename = `proposal_${walkthrough.id}_${Date.now()}.pdf`;
       fs.writeFileSync(path.join(proposalUploadDir, filename), pdfBuffer);
 
+      const newStatus = walkthrough.status === "draft" ? "proposal_generated" : walkthrough.status;
       await storage.updateWalkthrough(Number(req.params.id), {
         proposalPdfUrl: filename,
         proposalGeneratedAt: new Date(),
-        status: walkthrough.status === "draft" ? "proposal_generated" : walkthrough.status,
+        status: newStatus,
         updatedAt: new Date(),
       });
+
+      await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "proposal_generated", details: "Proposal PDF generated" });
+      if (newStatus !== walkthrough.status) {
+        await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "status_changed", details: `Status changed from ${walkthrough.status} to ${newStatus}` });
+      }
 
       res.json({ filename, generatedAt: new Date() });
     } catch (err: any) {
@@ -2334,6 +2348,54 @@ ${signature}`;
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `inline; filename="Proposal_${walkthrough.facilityName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf"`);
     fs.createReadStream(filePath).pipe(res);
+  });
+
+  // =================== WALKTHROUGH HISTORY ===================
+
+  app.get("/api/sales/walkthroughs/:id/history", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW", "physical_sales"))) return res.status(403).json({ message: "No access" });
+    const history = await storage.getWalkthroughHistory(Number(req.params.id));
+    res.json(history);
+  });
+
+  // =================== TRANSFER TO ACCOUNT ===================
+
+  app.post("/api/sales/walkthroughs/:id/transfer-to-account", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "physical_sales"))) return res.status(403).json({ message: "No access" });
+    try {
+      const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+      if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+      if (walkthrough.accountId) return res.status(400).json({ message: "Already transferred to an account" });
+
+      const account = await storage.createCleaningAccount({
+        name: walkthrough.facilityName,
+        address: walkthrough.facilityAddress || undefined,
+        city: walkthrough.facilityCity || undefined,
+        state: walkthrough.facilityState || undefined,
+        zip: walkthrough.facilityZip || undefined,
+        contactName: walkthrough.pocName || undefined,
+        contactEmail: walkthrough.pocEmail || undefined,
+        contactPhone: walkthrough.pocPhone || undefined,
+        cleaningSchedule: walkthrough.cleaningSchedule as any || undefined,
+        grossRevenue: walkthrough.priceQuote ? String(walkthrough.priceQuote) : "0",
+        laborCost: "0",
+        status: "active",
+        createdById: req.session.userId!,
+      });
+
+      await storage.updateWalkthrough(Number(req.params.id), {
+        status: "won",
+        accountId: account.id,
+        updatedAt: new Date(),
+      });
+
+      await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "won", details: "Deal marked as won" });
+      await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "transferred_to_account", details: `Transferred to account: ${account.name} (ID: ${account.id})` });
+
+      res.json({ account, walkthrough: await storage.getWalkthrough(Number(req.params.id)) });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
   });
 
   // =================== SALES BOOKINGS (Calendar) ===================
