@@ -225,6 +225,9 @@ export default function AppointmentSettingPage() {
       );
       queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/stats", "all-time"] });
     },
+    onError: (error: any) => {
+      toast({ title: "Failed to save stat", description: error.message || "Please try again", variant: "destructive" });
+    },
   });
 
   const importCSVMutation = useMutation({
@@ -451,10 +454,13 @@ function DailyStatInput({ fieldKey, value, type, placeholder, onChange, disabled
   const [localValue, setLocalValue] = useState(value);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedRef = useRef(value);
+  const isFocusedRef = useRef(false);
 
   useEffect(() => {
-    setLocalValue(value);
-    lastSavedRef.current = value;
+    if (!isFocusedRef.current) {
+      setLocalValue(value);
+      lastSavedRef.current = value;
+    }
   }, [value]);
 
   const save = useCallback((val: string) => {
@@ -480,10 +486,15 @@ function DailyStatInput({ fieldKey, value, type, placeholder, onChange, disabled
     debounceRef.current = setTimeout(() => {
       debounceRef.current = null;
       save(val);
-    }, 800);
+    }, 400);
+  };
+
+  const handleFocus = () => {
+    isFocusedRef.current = true;
   };
 
   const handleBlur = () => {
+    isFocusedRef.current = false;
     if (debounceRef.current) {
       clearTimeout(debounceRef.current);
       debounceRef.current = null;
@@ -497,6 +508,7 @@ function DailyStatInput({ fieldKey, value, type, placeholder, onChange, disabled
       className="w-20 h-8 text-center text-xs mx-auto"
       value={localValue}
       onChange={handleChange}
+      onFocus={handleFocus}
       onBlur={handleBlur}
       min={type === "number" ? 0 : undefined}
       placeholder={placeholder}
