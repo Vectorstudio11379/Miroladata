@@ -609,6 +609,17 @@ function CallDetailDialog({ call, onClose, onEdit, onDelete }: {
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const { toast } = useToast();
+  const deleteRecMutation = useMutation({
+    mutationFn: async ({ callId, recId }: { callId: number; recId: number }) => {
+      await apiRequest("DELETE", `/api/sales/follow-up-calls/${callId}/recordings/${recId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/follow-up-calls"] });
+      toast({ title: "Recording deleted" });
+    },
+  });
+
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
@@ -673,11 +684,22 @@ function CallDetailDialog({ call, onClose, onEdit, onDelete }: {
                         <FileAudio className="w-4 h-4 text-primary" />
                         {rec.originalName}
                       </span>
-                      <a href={`/api/sales/follow-up-calls/${call.id}/recordings/${rec.id}/download`} target="_blank" rel="noreferrer">
-                        <Button variant="ghost" size="icon" data-testid={`button-detail-download-${rec.id}`}>
-                          <Download className="w-4 h-4" />
+                      <div className="flex items-center gap-1">
+                        <a href={`/api/sales/follow-up-calls/${call.id}/recordings/${rec.id}/download`} target="_blank" rel="noreferrer">
+                          <Button variant="ghost" size="icon" data-testid={`button-detail-download-${rec.id}`}>
+                            <Download className="w-4 h-4" />
+                          </Button>
+                        </a>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="text-destructive"
+                          onClick={() => deleteRecMutation.mutate({ callId: call.id, recId: rec.id })}
+                          data-testid={`button-detail-delete-rec-${rec.id}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
                         </Button>
-                      </a>
+                      </div>
                     </div>
                     <audio
                       controls

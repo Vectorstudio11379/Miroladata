@@ -3086,6 +3086,30 @@ ${signature}`;
     }
   });
 
+  app.get("/api/ops/call-logs/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "ops_call_log", "VIEW"))) return res.status(403).json({ message: "No access" });
+    try {
+      const log = await storage.getOpsCallLog(Number(req.params.id));
+      if (!log) return res.status(404).json({ message: "Not found" });
+      const recordings = await storage.getOpsCallRecordings(log.id);
+      const accounts = await storage.getCleaningAccounts();
+      const allPartners = await storage.getPartners();
+      const allUsers = await storage.getAllUsers();
+      const account = log.accountId ? accounts.find(a => a.id === log.accountId) : null;
+      const partner = log.partnerId ? allPartners.find(p => p.id === log.partnerId) : null;
+      const creator = log.createdById ? allUsers.find(u => u.id === log.createdById) : null;
+      res.json({
+        ...log,
+        recordings,
+        accountName: account?.name || null,
+        partnerName: partner?.name || null,
+        createdByName: creator?.name || creator?.username || null,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.post("/api/ops/call-logs", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "ops_call_log", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
