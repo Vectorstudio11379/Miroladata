@@ -547,6 +547,7 @@ export const nigerianTeamMembers = pgTable("nigerian_team_members", {
   startDate: text("start_date"),
   status: text("nigerian_member_status").notNull().default("active"),
   notes: text("notes"),
+  onboardingCompleted: boolean("onboarding_completed").notNull().default(false),
   firedAt: timestamp("fired_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

@@ -196,7 +196,12 @@ export async function registerRoutes(
     if (!user) {
       return res.status(401).json({ message: "User not found" });
     }
-    res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt });
+    let needsOnboarding = false;
+    const nigerianMember = await storage.getNigerianTeamMemberByUserId(user.id);
+    if (nigerianMember && !nigerianMember.onboardingCompleted) {
+      needsOnboarding = true;
+    }
+    res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt, needsOnboarding });
   });
 
   app.post("/api/auth/logout", async (req: Request, res: Response) => {
@@ -208,6 +213,39 @@ export async function registerRoutes(
     }
     req.session.destroy(() => {});
     res.json({ ok: true });
+  });
+
+  app.patch("/api/nigerian-onboarding/complete", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const member = await storage.getNigerianTeamMemberByUserId(userId);
+      if (!member) return res.status(404).json({ message: "Nigerian team member record not found" });
+      if (member.onboardingCompleted) return res.status(400).json({ message: "Onboarding already completed" });
+
+      const { phone, email, address, city, state, birthday, startDate, notes, name, position } = req.body;
+      await storage.updateNigerianTeamMember(member.id, {
+        phone: phone || null,
+        email: email || null,
+        address: address || null,
+        city: city || null,
+        state: state || null,
+        birthday: birthday || null,
+        startDate: startDate || null,
+        notes: notes || null,
+        name: name || member.name,
+        position: position || member.position,
+        onboardingCompleted: true,
+      });
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/nigerian-onboarding/profile", requireAuth, async (req: Request, res: Response) => {
+    const member = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+    if (!member) return res.status(404).json({ message: "Not a Nigerian team member" });
+    res.json({ name: member.name, position: member.position || "" });
   });
 
   app.post("/api/account-requests", async (req: Request, res: Response) => {

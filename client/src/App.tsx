@@ -24,6 +24,7 @@ import SalespeoplePage from "@/pages/salespeople";
 import SalesCalendarPage from "@/pages/sales-calendar";
 import CleaningCalendarPage from "@/pages/cleaning-calendar";
 import MirowatchPage from "@/pages/mirowatch";
+import NigerianOnboarding from "@/pages/nigerian-onboarding";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function AuthenticatedLayout() {
@@ -42,6 +43,10 @@ function AuthenticatedLayout() {
 
   if (!user) {
     return <LoginPage />;
+  }
+
+  if (user.needsOnboarding) {
+    return <NigerianOnboarding />;
   }
 
   const style = {

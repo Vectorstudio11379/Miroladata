@@ -201,6 +201,7 @@ export interface IStorage {
   getNigerianTeamMembers(): Promise<NigerianTeamMember[]>;
   getFiredNigerianTeamMembers(): Promise<NigerianTeamMember[]>;
   getNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined>;
+  getNigerianTeamMemberByUserId(userId: number): Promise<NigerianTeamMember | undefined>;
   createNigerianTeamMember(data: InsertNigerianTeamMember): Promise<NigerianTeamMember>;
   updateNigerianTeamMember(id: number, data: Partial<InsertNigerianTeamMember>): Promise<NigerianTeamMember | undefined>;
   deleteNigerianTeamMember(id: number): Promise<void>;
@@ -1069,6 +1070,11 @@ export class DatabaseStorage implements IStorage {
 
   async getNigerianTeamMember(id: number): Promise<NigerianTeamMember | undefined> {
     const [member] = await db.select().from(nigerianTeamMembers).where(eq(nigerianTeamMembers.id, id));
+    return member;
+  }
+
+  async getNigerianTeamMemberByUserId(userId: number): Promise<NigerianTeamMember | undefined> {
+    const [member] = await db.select().from(nigerianTeamMembers).where(eq(nigerianTeamMembers.userId, userId));
     return member;
   }
 

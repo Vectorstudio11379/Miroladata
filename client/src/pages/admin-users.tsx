@@ -1366,10 +1366,14 @@ export default function AdminUsers() {
               </div>
 
               {approveRequest.teamType === "nigerian" && (
-                <NigerianFieldsForm
-                  fields={approveNigerianFields}
-                  setFields={setApproveNigerianFields}
-                />
+                <div className="space-y-3">
+                  <h4 className="text-sm font-semibold">Nigerian Team Details</h4>
+                  <p className="text-xs text-muted-foreground">The team member will fill in their personal details (phone, email, address, etc.) when they first log in.</p>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Monthly Salary (₦) *</Label>
+                    <Input type="number" value={approveNigerianFields.salary || ""} onChange={(e) => setApproveNigerianFields(f => ({ ...f, salary: Number(e.target.value) }))} placeholder="e.g. 150000" data-testid="input-ng-approve-salary" />
+                  </div>
+                </div>
               )}
 
               <div>
