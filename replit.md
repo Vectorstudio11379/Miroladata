@@ -141,10 +141,10 @@ business_name, phone, town, state, zip_code, email, dm_name, website, instagram,
 
 ## Sidebar Structure
 - Dashboard
-- Data Sheets (State Data Sheets, Business Data Sheets with sub-items)
-- Cleaning Ops (Accounts / Buildings, Complaints, Partners)
+- Operations (Accounts / Buildings, Complaints, Partners, Cleaning Calendar)
 - Sales (Appointment Setting, Physical Sales, Sales Calendar, Sales Team)
-- Tools (Sheet Cleaner)
+- Data Sheets (State Data Sheets, Business Data Sheets with sub-items)
+- Tools (Sheet Cleaner, Mirowatch)
 - Admin (Manage Team)
 
 ## Permissions System

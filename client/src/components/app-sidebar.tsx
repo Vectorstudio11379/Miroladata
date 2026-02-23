@@ -60,7 +60,7 @@ export function AppSidebar() {
   });
 
   const canSee = (sectionType: string, subsection?: string): boolean => {
-    if (!myPerms) return true;
+    if (!myPerms) return false;
     if (myPerms.isAdmin) return true;
     const sAccess = myPerms.access[sectionType];
     if (!sAccess) return false;
@@ -159,6 +159,112 @@ export function AppSidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+
+        {canSee("CLEANING_OPS") && (
+        <SidebarGroup>
+          <SidebarGroupLabel>
+            <Building2 className="w-3.5 h-3.5 mr-1.5" />
+            Operations
+          </SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {canSee("CLEANING_OPS", "accounts") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/accounts" || location.startsWith("/accounts")}>
+                  <Link href="/accounts" data-testid="link-accounts">
+                    <Building2 className="w-4 h-4" />
+                    <span>Accounts / Buildings</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+              {canSee("CLEANING_OPS", "complaints") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/complaints" || location.startsWith("/complaints")}>
+                  <Link href="/complaints" data-testid="link-complaints">
+                    <AlertTriangle className="w-4 h-4" />
+                    <span>Complaints</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+              {canSee("CLEANING_OPS", "partners") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/partners" || location.startsWith("/partners")}>
+                  <Link href="/partners" data-testid="link-partners">
+                    <Users className="w-4 h-4" />
+                    <span>Partners</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+              {canSee("CLEANING_OPS", "cleaning_calendar") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/cleaning-calendar"}>
+                  <Link href="/cleaning-calendar" data-testid="link-cleaning-calendar">
+                    <Calendar className="w-4 h-4" />
+                    <span>Cleaning Calendar</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+        )}
+
+        {canSee("SALES") && (
+        <SidebarGroup>
+          <SidebarGroupLabel>
+            <TrendingUp className="w-3.5 h-3.5 mr-1.5" />
+            Sales
+          </SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {canSee("SALES", "appointment_setting") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/sales/appointments" || location.startsWith("/sales/appointments")}>
+                  <Link href="/sales/appointments" data-testid="link-appointment-setting">
+                    <CalendarCheck className="w-4 h-4" />
+                    <span>Appointment Setting</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+              {canSee("SALES", "physical_sales") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/sales/physical" || location.startsWith("/sales/physical")}>
+                  <Link href="/sales/physical" data-testid="link-physical-sales">
+                    <ShoppingBag className="w-4 h-4" />
+                    <span>Physical Sales</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+              {canSee("SALES", "sales_calendar") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/sales/calendar"}>
+                  <Link href="/sales/calendar" data-testid="link-sales-calendar">
+                    <Calendar className="w-4 h-4" />
+                    <span>Sales Calendar</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+              {canSee("SALES", "sales_team") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/sales/team"}>
+                  <Link href="/sales/team" data-testid="link-sales-team">
+                    <Users className="w-4 h-4" />
+                    <span>Sales Team</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+        )}
 
         {canSee("DATA_SHEETS") && (
         <SidebarGroup>
@@ -273,112 +379,6 @@ export function AppSidebar() {
                   </CollapsibleContent>
                 </SidebarMenuItem>
               </Collapsible>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-        )}
-
-        {canSee("CLEANING_OPS") && (
-        <SidebarGroup>
-          <SidebarGroupLabel>
-            <Building2 className="w-3.5 h-3.5 mr-1.5" />
-            Cleaning Ops
-          </SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {canSee("CLEANING_OPS", "accounts") && (
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild data-active={location === "/accounts" || location.startsWith("/accounts")}>
-                  <Link href="/accounts" data-testid="link-accounts">
-                    <Building2 className="w-4 h-4" />
-                    <span>Accounts / Buildings</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              )}
-              {canSee("CLEANING_OPS", "complaints") && (
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild data-active={location === "/complaints" || location.startsWith("/complaints")}>
-                  <Link href="/complaints" data-testid="link-complaints">
-                    <AlertTriangle className="w-4 h-4" />
-                    <span>Complaints</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              )}
-              {canSee("CLEANING_OPS", "partners") && (
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild data-active={location === "/partners" || location.startsWith("/partners")}>
-                  <Link href="/partners" data-testid="link-partners">
-                    <Users className="w-4 h-4" />
-                    <span>Partners</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              )}
-              {canSee("CLEANING_OPS", "cleaning_calendar") && (
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild data-active={location === "/cleaning-calendar"}>
-                  <Link href="/cleaning-calendar" data-testid="link-cleaning-calendar">
-                    <Calendar className="w-4 h-4" />
-                    <span>Cleaning Calendar</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              )}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-        )}
-
-        {canSee("SALES") && (
-        <SidebarGroup>
-          <SidebarGroupLabel>
-            <TrendingUp className="w-3.5 h-3.5 mr-1.5" />
-            Sales
-          </SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {canSee("SALES", "appointment_setting") && (
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild data-active={location === "/sales/appointments" || location.startsWith("/sales/appointments")}>
-                  <Link href="/sales/appointments" data-testid="link-appointment-setting">
-                    <CalendarCheck className="w-4 h-4" />
-                    <span>Appointment Setting</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              )}
-              {canSee("SALES", "physical_sales") && (
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild data-active={location === "/sales/physical" || location.startsWith("/sales/physical")}>
-                  <Link href="/sales/physical" data-testid="link-physical-sales">
-                    <ShoppingBag className="w-4 h-4" />
-                    <span>Physical Sales</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              )}
-              {canSee("SALES", "sales_calendar") && (
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild data-active={location === "/sales/calendar"}>
-                  <Link href="/sales/calendar" data-testid="link-sales-calendar">
-                    <Calendar className="w-4 h-4" />
-                    <span>Sales Calendar</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              )}
-              {canSee("SALES", "sales_team") && (
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild data-active={location === "/sales/team"}>
-                  <Link href="/sales/team" data-testid="link-sales-team">
-                    <Users className="w-4 h-4" />
-                    <span>Sales Team</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
