@@ -5,11 +5,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { MapPin, Building2, Users, Briefcase, CalendarCheck, Eye, EyeOff, ArrowLeft } from "lucide-react";
+import { MapPin, Building2, Users, Briefcase, CalendarCheck, Eye, EyeOff, ArrowLeft, Globe } from "lucide-react";
 import { Link } from "wouter";
 
 type MapMarker = {
-  type: "building" | "cleaner" | "proposal" | "meeting";
+  type: "building" | "cleaner" | "proposal" | "meeting" | "nigerian_team";
   label: string;
   address: string;
   status: string;
@@ -24,6 +24,7 @@ const MARKER_CONFIG: Record<string, { icon: typeof Building2; bgClass: string; l
   cleaner: { icon: Users, bgClass: "bg-red-500", label: "Cleaners / Partners" },
   proposal: { icon: Briefcase, bgClass: "bg-green-500", label: "Sales Proposals" },
   meeting: { icon: CalendarCheck, bgClass: "bg-blue-400", label: "Meetings" },
+  nigerian_team: { icon: Globe, bgClass: "bg-purple-500", label: "Nigerian Team" },
 };
 
 function getMarkerColor(type: string): string {
@@ -32,6 +33,7 @@ function getMarkerColor(type: string): string {
     case "cleaner": return "#EF4444";
     case "proposal": return "#22C55E";
     case "meeting": return "#60A5FA";
+    case "nigerian_team": return "#A855F7";
     default: return "#9CA3AF";
   }
 }
@@ -56,6 +58,7 @@ function GeocodedMap({ markers, apiKey }: { markers: MapMarker[]; apiKey: string
     cleaner: true,
     proposal: true,
     meeting: true,
+    nigerian_team: true,
   });
   const geocodeCache = useRef<Record<string, { lat: number; lng: number } | null>>({});
   const [geocoding, setGeocoding] = useState(true);
@@ -226,6 +229,7 @@ function GeocodedMap({ markers, apiKey }: { markers: MapMarker[]; apiKey: string
                         priceQuote: "Price Quote", meetingDate: "Meeting Date", pocName: "POC",
                         pocPhone: "POC Phone", pocEmail: "POC Email", meetingTime: "Time",
                         appSetter: "App Setter",
+                        position: "Position", hierarchyLevel: "Level", startDate: "Start Date",
                       };
                       const displayLabel = labels[key] || key;
                       let displayValue = String(value);

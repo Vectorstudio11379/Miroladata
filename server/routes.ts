@@ -4627,6 +4627,26 @@ ${signature}`;
         }
       }
 
+      const nigerianMembers = await storage.getNigerianTeamMembers();
+      for (const m of nigerianMembers) {
+        if (m.address) {
+          markers.push({
+            type: "nigerian_team",
+            label: m.name,
+            address: [m.address, m.city, m.state].filter(Boolean).join(", "),
+            status: m.status || "active",
+            color: "purple",
+            details: {
+              email: m.email || null,
+              phone: m.phone || null,
+              position: m.position || null,
+              hierarchyLevel: m.hierarchyLevel || null,
+              startDate: m.startDate || null,
+            },
+          });
+        }
+      }
+
       res.json(markers);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
