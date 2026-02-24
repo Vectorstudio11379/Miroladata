@@ -20,6 +20,7 @@ import {
 import { Package, Video, Image } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import type { CleaningAccount, CleaningScheduleEntry, Partner, PartnerPackage } from "@shared/schema";
+import AccountBilling from "@/components/account-billing";
 
 const BUILDING_TYPES = [
   "Office", "Daycare", "Gym", "Car Dealership", "Medical Office", "Dental Office",
@@ -1272,6 +1273,10 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
             <p className="text-sm text-muted-foreground">Billing & Payment information requires "Sensitive Details" access</p>
           </CardContent>
         </Card>
+      )}
+
+      {canViewSensitive && (
+        <AccountBilling accountId={id} canEdit={canEditSensitive} />
       )}
 
       {editingBilling && (

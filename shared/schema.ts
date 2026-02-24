@@ -236,6 +236,7 @@ export const cleaningAccounts = pgTable("cleaning_accounts", {
   billingNotes: text("billing_notes"),
   partnerId: integer("partner_id").references(() => partners.id),
   createdById: integer("created_by_id").references(() => users.id),
+  stripeCustomerId: text("stripe_customer_id"),
   latitude: doublePrecision("latitude"),
   longitude: doublePrecision("longitude"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -914,3 +915,41 @@ export const activeCleans = pgTable("active_cleans", {
 export const insertActiveCleanSchema = createInsertSchema(activeCleans).omit({ id: true, startedAt: true });
 export type InsertActiveClean = z.infer<typeof insertActiveCleanSchema>;
 export type ActiveClean = typeof activeCleans.$inferSelect;
+
+export const billingSchedules = pgTable("billing_schedules", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  accountId: integer("account_id").references(() => cleaningAccounts.id, { onDelete: "cascade" }).notNull(),
+  amount: real("amount").notNull(),
+  scheduleType: text("schedule_type").notNull(),
+  scheduleDay: integer("schedule_day"),
+  scheduleDayOfWeek: integer("schedule_day_of_week"),
+  scheduleWeekOrdinal: text("schedule_week_ordinal"),
+  stripePaymentMethodId: text("stripe_payment_method_id"),
+  nextBillingDate: timestamp("next_billing_date"),
+  lastBilledAt: timestamp("last_billed_at"),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertBillingScheduleSchema = createInsertSchema(billingSchedules).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertBillingSchedule = z.infer<typeof insertBillingScheduleSchema>;
+export type BillingSchedule = typeof billingSchedules.$inferSelect;
+
+export const billingHistory = pgTable("billing_history", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  accountId: integer("account_id").references(() => cleaningAccounts.id, { onDelete: "cascade" }).notNull(),
+  scheduleId: integer("schedule_id").references(() => billingSchedules.id, { onDelete: "set null" }),
+  amount: real("amount").notNull(),
+  status: text("status").notNull().default("pending"),
+  stripeChargeId: text("stripe_charge_id"),
+  stripePaymentIntentId: text("stripe_payment_intent_id"),
+  failureReason: text("failure_reason"),
+  notes: text("notes"),
+  billedAt: timestamp("billed_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertBillingHistorySchema = createInsertSchema(billingHistory).omit({ id: true, createdAt: true });
+export type InsertBillingHistory = z.infer<typeof insertBillingHistorySchema>;
+export type BillingHistory = typeof billingHistory.$inferSelect;

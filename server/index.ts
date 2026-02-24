@@ -2,6 +2,7 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+import cron from "node-cron";
 
 const app = express();
 const httpServer = createServer(app);
@@ -101,6 +102,18 @@ app.use((req, res, next) => {
     },
     () => {
       log(`serving on port ${port}`);
+
+      cron.schedule("0 8 * * *", async () => {
+        try {
+          const { processScheduledBilling } = await import("./billing");
+          log("Running scheduled billing check...", "billing");
+          const result = await processScheduledBilling();
+          log(`Billing complete: ${result.processed} processed, ${result.succeeded} succeeded, ${result.failed} failed`, "billing");
+        } catch (err: any) {
+          log(`Billing cron error: ${err.message}`, "billing");
+        }
+      });
+      log("Billing cron job scheduled (daily at 8:00 AM)", "billing");
     },
   );
 })();

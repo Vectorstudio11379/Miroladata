@@ -13,6 +13,8 @@ import fs from "fs";
 import path from "path";
 import { activityLoggerMiddleware, logLogout } from "./activity-logger";
 import { transcribeAudioFile, summarizeTranscription } from "./transcribe";
+import { createStripeCustomer, attachPaymentMethod, getPaymentMethods, removePaymentMethod, chargeAccount, getNextBillingDate, createSetupIntent } from "./billing";
+import { billingSchedules, billingHistory } from "@shared/schema";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
 
@@ -2134,6 +2136,193 @@ export async function registerRoutes(
     await storage.updateCleaningAccount(accountId, { scopeOfWorkFile: null });
     res.json({ success: true });
   });
+
+  // ==================== BILLING ====================
+
+  app.get("/api/stripe/config", requireAuth, (_req: Request, res: Response) => {
+    res.json({ publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || "" });
+  });
+
+  app.post("/api/cleaning-accounts/:id/stripe-customer", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const account = await storage.getCleaningAccount(Number(req.params.id));
+      if (!account) return res.status(404).json({ message: "Account not found" });
+      if (account.stripeCustomerId) return res.json({ customerId: account.stripeCustomerId });
+      const customerId = await createStripeCustomer(account.id, account.name, account.contactEmail);
+      res.json({ customerId });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/cleaning-accounts/:id/setup-intent", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const account = await storage.getCleaningAccount(Number(req.params.id));
+      if (!account) return res.status(404).json({ message: "Account not found" });
+      let customerId = account.stripeCustomerId;
+      if (!customerId) {
+        customerId = await createStripeCustomer(account.id, account.name, account.contactEmail);
+      }
+      const setupIntent = await createSetupIntent(customerId);
+      res.json({ clientSecret: setupIntent.client_secret, customerId });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/cleaning-accounts/:id/payment-methods", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW"))) return res.status(403).json({ message: "No access" });
+    try {
+      const account = await storage.getCleaningAccount(Number(req.params.id));
+      if (!account || !account.stripeCustomerId) return res.json([]);
+      const methods = await getPaymentMethods(account.stripeCustomerId);
+      res.json(methods.map(m => ({
+        id: m.id,
+        brand: m.card?.brand,
+        last4: m.card?.last4,
+        expMonth: m.card?.exp_month,
+        expYear: m.card?.exp_year,
+      })));
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/cleaning-accounts/:id/payment-methods", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const account = await storage.getCleaningAccount(Number(req.params.id));
+      if (!account) return res.status(404).json({ message: "Account not found" });
+      let customerId = account.stripeCustomerId;
+      if (!customerId) {
+        customerId = await createStripeCustomer(account.id, account.name, account.contactEmail);
+      }
+      const { paymentMethodId } = req.body;
+      if (!paymentMethodId) return res.status(400).json({ message: "Payment method ID required" });
+      const pm = await attachPaymentMethod(customerId, paymentMethodId);
+      res.json({
+        id: pm.id,
+        brand: pm.card?.brand,
+        last4: pm.card?.last4,
+        expMonth: pm.card?.exp_month,
+        expYear: pm.card?.exp_year,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/payment-methods/:pmId", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      await removePaymentMethod(req.params.pmId);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/cleaning-accounts/:id/billing-schedule", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW"))) return res.status(403).json({ message: "No access" });
+    try {
+      const accountId = Number(req.params.id);
+      const schedules = await db.select().from(billingSchedules).where(eq(billingSchedules.accountId, accountId));
+      res.json(schedules);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/cleaning-accounts/:id/billing-schedule", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const accountId = Number(req.params.id);
+      const { amount, scheduleType, scheduleDay, scheduleDayOfWeek, scheduleWeekOrdinal } = req.body;
+      if (!amount || !scheduleType) return res.status(400).json({ message: "Amount and schedule type required" });
+
+      const nextDate = getNextBillingDate(scheduleType, scheduleDay, scheduleDayOfWeek, scheduleWeekOrdinal);
+
+      const [schedule] = await db.insert(billingSchedules).values({
+        accountId,
+        amount: Number(amount),
+        scheduleType,
+        scheduleDay: scheduleDay ?? null,
+        scheduleDayOfWeek: scheduleDayOfWeek ?? null,
+        scheduleWeekOrdinal: scheduleWeekOrdinal ?? null,
+        nextBillingDate: nextDate,
+        active: true,
+      }).returning();
+      res.status(201).json(schedule);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/billing-schedules/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const scheduleId = Number(req.params.id);
+      const { amount, scheduleType, scheduleDay, scheduleDayOfWeek, scheduleWeekOrdinal, active } = req.body;
+      const updates: any = { updatedAt: new Date() };
+      if (amount !== undefined) updates.amount = Number(amount);
+      if (active !== undefined) updates.active = active;
+      if (scheduleType !== undefined) {
+        updates.scheduleType = scheduleType;
+        updates.scheduleDay = scheduleDay ?? null;
+        updates.scheduleDayOfWeek = scheduleDayOfWeek ?? null;
+        updates.scheduleWeekOrdinal = scheduleWeekOrdinal ?? null;
+        updates.nextBillingDate = getNextBillingDate(scheduleType, scheduleDay, scheduleDayOfWeek, scheduleWeekOrdinal);
+      }
+      const [updated] = await db.update(billingSchedules).set(updates).where(eq(billingSchedules.id, scheduleId)).returning();
+      if (!updated) return res.status(404).json({ message: "Schedule not found" });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/billing-schedules/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const [deleted] = await db.delete(billingSchedules).where(eq(billingSchedules.id, Number(req.params.id))).returning();
+      if (!deleted) return res.status(404).json({ message: "Schedule not found" });
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/cleaning-accounts/:id/billing-history", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW"))) return res.status(403).json({ message: "No access" });
+    try {
+      const accountId = Number(req.params.id);
+      const history = await db.select().from(billingHistory).where(eq(billingHistory.accountId, accountId)).orderBy(billingHistory.billedAt);
+      res.json(history);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/cleaning-accounts/:id/charge", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const accountId = Number(req.params.id);
+      const { amount, notes } = req.body;
+      if (!amount || Number(amount) <= 0) return res.status(400).json({ message: "Valid amount required" });
+      const result = await chargeAccount(accountId, Number(amount), null, notes);
+      if (result.success) {
+        res.json({ success: true, historyId: result.historyId });
+      } else {
+        res.status(400).json({ success: false, message: result.error, historyId: result.historyId });
+      }
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ==================== END BILLING ====================
 
   app.get("/api/partners", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "partners", "VIEW"))) return res.status(403).json({ message: "No access" });

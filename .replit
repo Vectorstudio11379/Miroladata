@@ -45,4 +45,4 @@ waitForPort = 5000
 GOOGLE_MAPS_API_KEY = "AIzaSyAWo0qIMwAKi_sOdOfMYku-RYj4FJlcnQ0"
 
 [agent]
-integrations = ["javascript_openai_ai_integrations:2.0.0"]
+integrations = ["javascript_openai_ai_integrations:2.0.0", "javascript_stripe:1.0.0"]
