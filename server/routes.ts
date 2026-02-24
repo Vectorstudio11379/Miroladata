@@ -13,6 +13,7 @@ import fs from "fs";
 import path from "path";
 import { activityLoggerMiddleware, logLogout } from "./activity-logger";
 import { transcribeAudioFile, summarizeTranscription } from "./transcribe";
+import { body, validationResult } from "express-validator";
 import { createStripeCustomer, attachPaymentMethod, getPaymentMethods, removePaymentMethod, chargeAccount, getNextBillingDate, createSetupIntent } from "./billing";
 import { billingSchedules, billingHistory } from "@shared/schema";
 import { addSSEClient, broadcastTyping, broadcastNewMessage, broadcastMessageRead, broadcastNotification, broadcastUnreadCount } from "./sse";
@@ -189,12 +190,16 @@ export async function registerRoutes(
 
   app.use(activityLoggerMiddleware);
 
-  app.post("/api/auth/login", async (req: Request, res: Response) => {
+  app.post("/api/auth/login",
+    body("username").trim().notEmpty().withMessage("Username is required"),
+    body("password").notEmpty().withMessage("Password is required"),
+    async (req: Request, res: Response) => {
     try {
-      const { username, password } = req.body;
-      if (!username || !password) {
-        return res.status(400).json({ message: "Username and password are required" });
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg });
       }
+      const { username, password } = req.body;
       const user = await storage.getUserByUsername(username.trim());
       if (!user) {
         const userLower = await storage.getUserByUsername(username.trim().toLowerCase());
@@ -333,18 +338,20 @@ export async function registerRoutes(
     res.json({ name: member.name, position: member.position || "" });
   });
 
-  app.post("/api/account-requests", async (req: Request, res: Response) => {
+  app.post("/api/account-requests",
+    body("username").trim().notEmpty().withMessage("Username is required")
+      .matches(/^\S+$/).withMessage("Username cannot contain spaces"),
+    body("name").trim().notEmpty().withMessage("Name is required"),
+    body("password").isLength({ min: 6 }).withMessage("Password must be at least 6 characters"),
+    body("position").optional().trim(),
+    body("teamType").optional().trim().isIn(["us", "nigerian"]).withMessage("Invalid team type"),
+    async (req: Request, res: Response) => {
     try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg });
+      }
       const { username, name, password, position, teamType } = req.body;
-      if (!username || !name || !password) {
-        return res.status(400).json({ message: "Username, name, and password are required" });
-      }
-      if (password.length < 6) {
-        return res.status(400).json({ message: "Password must be at least 6 characters" });
-      }
-      if (/\s/.test(username)) {
-        return res.status(400).json({ message: "Username cannot contain spaces" });
-      }
       const existingUser = await storage.getUserByUsername(username);
       if (existingUser) {
         return res.status(400).json({ message: "Username is already taken" });
@@ -5662,13 +5669,16 @@ ${signature}`;
     }
   });
 
-  app.post("/api/admin/users/:id/reset-password", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
+  app.post("/api/admin/users/:id/reset-password", requireVirtualAccess("ADMIN", "manage_team", "EDIT"),
+    body("newPassword").isLength({ min: 6 }).withMessage("Password must be at least 6 characters"),
+    async (req: Request, res: Response) => {
     try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg });
+      }
       const userId = Number(req.params.id);
       const { newPassword } = req.body;
-      if (!newPassword || newPassword.length < 6) {
-        return res.status(400).json({ message: "Password must be at least 6 characters" });
-      }
       const user = await storage.getUser(userId);
       if (!user) return res.status(404).json({ message: "User not found" });
 

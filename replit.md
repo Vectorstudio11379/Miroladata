@@ -64,3 +64,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **PapaParse:** CSV parsing library.
 -   **@vis.gl/react-google-maps:** React components for Google Maps integration.
 -   **Google Maps API:** Used for map display, geocoding, and Places address autocomplete.
+-   **helmet:** Sets secure HTTP headers (clickjacking, XSS, HSTS protection).
+-   **express-rate-limit:** Rate limiting — 500 req/15min general API, 20 req/15min for auth endpoints.
+-   **express-validator:** Input validation and sanitization on auth routes (login, registration, password reset).
+-   **hpp:** HTTP Parameter Pollution protection.
