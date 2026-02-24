@@ -132,6 +132,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
   TOOLS: [
     { key: "sheet_cleaner", label: "Sheet Cleaner" },
     { key: "mirowatch", label: "Mirowatch" },
+    { key: "mirobrain", label: "MiroBrain" },
   ],
   ADMIN: [
     { key: "manage_team", label: "Manage Team" },
