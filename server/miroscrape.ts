@@ -4,6 +4,13 @@ import type { InsertScrapedLead } from "@shared/schema";
 
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY || "";
 
+interface LegacyReview {
+  author_name?: string;
+  text?: string;
+  rating?: number;
+  relative_time_description?: string;
+}
+
 interface PlaceResult {
   name: string;
   formatted_address?: string;
@@ -16,6 +23,14 @@ interface PlaceResult {
   user_ratings_total?: number;
   business_status?: string;
   address_components?: { long_name: string; short_name: string; types: string[] }[];
+  reviews?: LegacyReview[];
+}
+
+interface NewPlaceReview {
+  authorAttribution?: { displayName: string };
+  text?: { text: string };
+  rating?: number;
+  relativePublishTimeDescription?: string;
 }
 
 interface NewPlaceResult {
@@ -30,6 +45,7 @@ interface NewPlaceResult {
   userRatingCount?: number;
   businessStatus?: string;
   addressComponents?: { longText: string; shortText: string; types: string[] }[];
+  reviews?: NewPlaceReview[];
 }
 
 export async function expandKeywords(businessType: string, existingFeedback?: { keyword: string; useful: boolean }[]): Promise<string[]> {
@@ -154,6 +170,7 @@ async function searchPlacesNewAPI(
     "places.userRatingCount",
     "places.businessStatus",
     "places.addressComponents",
+    "places.reviews",
   ].join(",");
 
   const allResults: NewPlaceResult[] = [];
@@ -265,7 +282,7 @@ async function searchPlacesLegacyAPI(
 
 async function getPlaceDetailsNew(placeId: string): Promise<NewPlaceResult | null> {
   try {
-    const fieldMask = "displayName,formattedAddress,nationalPhoneNumber,internationalPhoneNumber,websiteUri,rating,userRatingCount,businessStatus,addressComponents";
+    const fieldMask = "displayName,formattedAddress,nationalPhoneNumber,internationalPhoneNumber,websiteUri,rating,userRatingCount,businessStatus,addressComponents,reviews";
     const res = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
       headers: {
         "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
@@ -282,7 +299,7 @@ async function getPlaceDetailsNew(placeId: string): Promise<NewPlaceResult | nul
 
 async function getPlaceDetailsLegacy(placeId: string): Promise<PlaceResult | null> {
   try {
-    const fields = "name,formatted_address,formatted_phone_number,international_phone_number,website,place_id,rating,user_ratings_total,business_status,address_components";
+    const fields = "name,formatted_address,formatted_phone_number,international_phone_number,website,place_id,rating,user_ratings_total,business_status,address_components,reviews";
     const res = await fetch(
       `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=${fields}&key=${GOOGLE_MAPS_API_KEY}`
     );
@@ -363,9 +380,12 @@ function extractEmails(html: string): string | null {
 
 function extractDmName(html: string): string | null {
   const ownerPatterns = [
-    /(?:owner|founder|ceo|president|manager|director|proprietor|principal)[:\s]*(?:<[^>]*>)*\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})/gi,
-    /([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})\s*[,\-–]\s*(?:owner|founder|ceo|president|manager|director|proprietor|principal)/gi,
-    /<(?:h[1-6]|p|span|div|strong|b)[^>]*>\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})\s*<\/(?:h[1-6]|p|span|div|strong|b)>\s*<(?:p|span|div|small)[^>]*>\s*(?:owner|founder|ceo|president|manager|director)/gi,
+    /(?:owner|founder|ceo|president|manager|director|proprietor|principal|general\s*manager|facility\s*manager|operations\s*manager|managing\s*partner|head\s*of|vp|vice\s*president)[:\s]*(?:<[^>]*>)*\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})/gi,
+    /([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})\s*[,\-–|]\s*(?:owner|founder|ceo|president|manager|director|proprietor|principal|general\s*manager|facility\s*manager|operations\s*manager|managing\s*partner)/gi,
+    /<(?:h[1-6]|p|span|div|strong|b)[^>]*>\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})\s*<\/(?:h[1-6]|p|span|div|strong|b)>\s*<(?:p|span|div|small)[^>]*>\s*(?:owner|founder|ceo|president|manager|director|general\s*manager)/gi,
+    /(?:meet|about)\s+(?:the\s+)?(?:owner|team|staff|us).*?([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})(?:\s*[,\-–]\s*(?:owner|founder|ceo|president|manager|director))/gi,
+    /"name"\s*:\s*"([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})"[^}]*"(?:jobTitle|title)"\s*:\s*"[^"]*(?:owner|founder|ceo|president|manager|director)/gi,
+    /"(?:jobTitle|title)"\s*:\s*"[^"]*(?:owner|founder|ceo|president|manager|director)[^"]*"[^}]*"name"\s*:\s*"([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})"/gi,
   ];
   for (const pattern of ownerPatterns) {
     const match = pattern.exec(html);
@@ -376,6 +396,82 @@ function extractDmName(html: string): string | null {
       }
     }
   }
+  return null;
+}
+
+function extractDmNameFromGoogleReviews(reviews: NewPlaceReview[] | undefined, legacyReviews: LegacyReview[] | undefined): string | null {
+  if (reviews && reviews.length > 0) {
+    for (const review of reviews) {
+      const text = review.text?.text || "";
+      const ownerResponseMatch = text.match(/(?:response from the owner|owner's response|reply from)[:\s]*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})/i);
+      if (ownerResponseMatch) return ownerResponseMatch[1].trim();
+    }
+    const ownerReview = reviews.find(r => {
+      const name = r.authorAttribution?.displayName || "";
+      const text = (r.text?.text || "").toLowerCase();
+      return text.includes("my business") || text.includes("our business") ||
+             text.includes("i own") || text.includes("we own") ||
+             text.includes("my shop") || text.includes("our shop") ||
+             text.includes("my store") || text.includes("our store") ||
+             text.includes("my restaurant") || text.includes("our restaurant") ||
+             text.includes("my company") || text.includes("our company") ||
+             text.includes("i am the owner") || text.includes("i'm the owner");
+    });
+    if (ownerReview && ownerReview.authorAttribution?.displayName) {
+      const name = ownerReview.authorAttribution.displayName;
+      if (/^[A-Z][a-z]+(\s+[A-Z][a-z]+)+$/.test(name) && name.length <= 40) {
+        return name;
+      }
+    }
+  }
+
+  if (legacyReviews && legacyReviews.length > 0) {
+    for (const review of legacyReviews) {
+      const text = review.text || "";
+      const ownerResponseMatch = text.match(/(?:response from the owner|owner's response|reply from)[:\s]*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})/i);
+      if (ownerResponseMatch) return ownerResponseMatch[1].trim();
+    }
+    const ownerReview = legacyReviews.find(r => {
+      const text = (r.text || "").toLowerCase();
+      return text.includes("my business") || text.includes("our business") ||
+             text.includes("i own") || text.includes("we own") ||
+             text.includes("my shop") || text.includes("our shop") ||
+             text.includes("my store") || text.includes("our store");
+    });
+    if (ownerReview && ownerReview.author_name) {
+      const name = ownerReview.author_name;
+      if (/^[A-Z][a-z]+(\s+[A-Z][a-z]+)+$/.test(name) && name.length <= 40) {
+        return name;
+      }
+    }
+  }
+
+  return null;
+}
+
+async function tryExtractDmFromLinkedIn(linkedinUrl: string | null): Promise<string | null> {
+  if (!linkedinUrl) return null;
+  try {
+    const fullUrl = linkedinUrl.startsWith("http") ? linkedinUrl : `https://${linkedinUrl}`;
+    const html = await fetchPage(fullUrl);
+    if (!html) return null;
+
+    const titlePatterns = [
+      /(?:founder|owner|ceo|president|managing\s*director|general\s*manager)[^<]*?([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})/gi,
+      /([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})[^<]*?(?:founder|owner|ceo|president|managing\s*director|general\s*manager)/gi,
+      /<title[^>]*>([^<]+)<\/title>/i,
+    ];
+
+    for (const pattern of titlePatterns) {
+      const match = pattern.exec(html);
+      if (match && match[1]) {
+        const name = match[1].trim().replace(/\s*[-|–].*/g, "").trim();
+        if (/^[A-Z][a-z]+(\s+[A-Z][a-z]+)+$/.test(name) && name.length >= 3 && name.length <= 40) {
+          return name;
+        }
+      }
+    }
+  } catch {}
   return null;
 }
 
@@ -525,6 +621,7 @@ export async function runScrape(
       website: string | null; dmName: string | null; instagram: string | null;
       facebook: string | null; linkedin: string | null; source: string | null; placeId: string | null;
       rating: number | null; totalRatings: number | null; businessStatus: string | null;
+      _reviews?: NewPlaceReview[]; _legacyReviews?: LegacyReview[];
     }> = [];
 
     const SEARCH_RADIUS = 24140;
@@ -548,6 +645,8 @@ export async function runScrape(
               place.addressComponents
             );
 
+            const reviewDmName = extractDmNameFromGoogleReviews(place.reviews, undefined);
+
             allLeads.push({
               sessionId,
               businessName: place.displayName?.text || "Unknown",
@@ -558,7 +657,7 @@ export async function runScrape(
               phone: place.nationalPhoneNumber || place.internationalPhoneNumber || null,
               email: null,
               website: place.websiteUri || null,
-              dmName: null,
+              dmName: reviewDmName,
               instagram: null,
               facebook: null,
               linkedin: null,
@@ -567,6 +666,7 @@ export async function runScrape(
               rating: place.rating || null,
               totalRatings: place.userRatingCount || null,
               businessStatus: place.businessStatus || null,
+              _reviews: place.reviews,
             });
           }
           console.log(`[Miroscrape] Keyword "${keyword}": ${newResult.results.length} from new API, ${allLeads.length} total unique`);
@@ -595,6 +695,8 @@ export async function runScrape(
             details?.address_components
           );
 
+          const reviewDmName = extractDmNameFromGoogleReviews(undefined, details?.reviews);
+
           allLeads.push({
             sessionId,
             businessName: details?.name || place.name,
@@ -605,7 +707,7 @@ export async function runScrape(
             phone: details?.formatted_phone_number || details?.international_phone_number || null,
             email: null,
             website: details?.website || null,
-            dmName: null,
+            dmName: reviewDmName,
             instagram: null,
             facebook: null,
             linkedin: null,
@@ -614,6 +716,7 @@ export async function runScrape(
             rating: details?.rating || place.rating || null,
             totalRatings: details?.user_ratings_total || place.user_ratings_total || null,
             businessStatus: details?.business_status || place.business_status || null,
+            _legacyReviews: details?.reviews,
           });
         }
         console.log(`[Miroscrape] Keyword "${keyword}": ${legacyResult.results.length} from legacy API, ${allLeads.length} total unique`);
@@ -631,26 +734,38 @@ export async function runScrape(
     const finalLeads = filteredLeads;
 
     if (finalLeads.length > 0) {
-      onProgress?.({ phase: "emails", current: 0, total: finalLeads.length, message: "Extracting contact info from websites..." });
+      onProgress?.({ phase: "emails", current: 0, total: finalLeads.length, message: "Extracting contact info from websites, Google reviews & LinkedIn..." });
 
       const emailBatchSize = 10;
       for (let i = 0; i < finalLeads.length; i += emailBatchSize) {
         const batch = finalLeads.slice(i, i + emailBatchSize);
         await Promise.allSettled(batch.map(async (lead) => {
+          let websiteDmName: string | null = null;
+
           if (lead.website) {
             const extracted = await tryExtractFromWebsite(lead.website);
             if (extracted.email) lead.email = extracted.email;
-            if (extracted.dmName) lead.dmName = extracted.dmName;
             if (extracted.instagram) lead.instagram = extracted.instagram;
             if (extracted.facebook) lead.facebook = extracted.facebook;
             if (extracted.linkedin) lead.linkedin = extracted.linkedin;
+            websiteDmName = extracted.dmName;
+          }
+
+          if (!lead.dmName && lead.linkedin) {
+            const linkedinDm = await tryExtractDmFromLinkedIn(lead.linkedin);
+            if (linkedinDm) lead.dmName = linkedinDm;
+          }
+
+          if (!lead.dmName && websiteDmName) {
+            lead.dmName = websiteDmName;
           }
         }));
         onProgress?.({ phase: "emails", current: Math.min(i + emailBatchSize, finalLeads.length), total: finalLeads.length, message: `Extracting contact info... (${Math.min(i + emailBatchSize, finalLeads.length)}/${finalLeads.length})` });
       }
 
       onProgress?.({ phase: "saving", current: 0, total: 1, message: "Saving results..." });
-      await storage.createScrapedLeads(finalLeads);
+      const leadsToSave = finalLeads.map(({ _reviews, _legacyReviews, ...lead }) => lead);
+      await storage.createScrapedLeads(leadsToSave);
     }
 
     await storage.updateScrapeSession(sessionId, { status: "completed", totalResults: finalLeads.length });
