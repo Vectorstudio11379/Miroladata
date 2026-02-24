@@ -30,6 +30,40 @@ function getDistanceMeters(lat1: number, lng1: number, lat2: number, lng2: numbe
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+async function calculateDrivingDistanceMiles(origin: string, destination: string): Promise<number | null> {
+  const apiKey = process.env.GOOGLE_MAPS_API_KEY;
+  if (!apiKey) return null;
+  try {
+    const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${encodeURIComponent(origin)}&destinations=${encodeURIComponent(destination)}&units=imperial&key=${apiKey}`;
+    const response = await fetch(url);
+    const data = await response.json();
+    if (data.status === "OK" && data.rows?.[0]?.elements?.[0]?.status === "OK") {
+      const distanceMeters = data.rows[0].elements[0].distance.value;
+      return distanceMeters / 1609.344;
+    }
+    return null;
+  } catch (err) {
+    console.error("Distance Matrix API error:", err);
+    return null;
+  }
+}
+
+async function autoCalculateMileage(salespersonUserId: number, facilityAddress?: string | null, facilityCity?: string | null, facilityState?: string | null, facilityZip?: string | null): Promise<{ distanceMiles: number; mileagePay: number } | null> {
+  const destinationParts = [facilityAddress, facilityCity, facilityState, facilityZip].filter(Boolean);
+  if (destinationParts.length === 0) return null;
+  const destination = destinationParts.join(", ");
+
+  const profile = await storage.getSalespersonProfile(salespersonUserId);
+  if (!profile?.homeAddress) return null;
+
+  const distanceMiles = await calculateDrivingDistanceMiles(profile.homeAddress, destination);
+  if (distanceMiles === null) return null;
+
+  const payRate = profile.payRatePerMile ?? 1.5;
+  const mileagePay = Math.round(distanceMiles * payRate * 100) / 100;
+  return { distanceMiles: Math.round(distanceMiles * 10) / 10, mileagePay };
+}
+
 declare module "express-session" {
   interface SessionData {
     userId: number;
@@ -2822,6 +2856,21 @@ export async function registerRoutes(
       if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
       const walkthrough = await storage.createWalkthrough(parsed.data);
 
+      const mileageResult = await autoCalculateMileage(
+        walkthrough.salespersonUserId,
+        walkthrough.facilityAddress,
+        walkthrough.facilityCity,
+        walkthrough.facilityState,
+        walkthrough.facilityZip
+      );
+      if (mileageResult) {
+        await storage.updateWalkthrough(walkthrough.id, {
+          distanceMiles: mileageResult.distanceMiles,
+          mileagePay: mileageResult.mileagePay,
+          updatedAt: new Date(),
+        });
+      }
+
       if (areas && Array.isArray(areas)) {
         for (let i = 0; i < areas.length; i++) {
           const area = await storage.createSowArea({
@@ -2876,6 +2925,19 @@ export async function registerRoutes(
       updates.updatedAt = new Date();
       if (updates.status && updates.status !== walkthrough.status) {
         await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "status_changed", details: `Status changed from ${walkthrough.status} to ${updates.status}` });
+      }
+
+      const addressChanged = ["facilityAddress", "facilityCity", "facilityState", "facilityZip"].some(f => f in updates);
+      if (addressChanged) {
+        const newAddress = updates.facilityAddress ?? walkthrough.facilityAddress;
+        const newCity = updates.facilityCity ?? walkthrough.facilityCity;
+        const newState = updates.facilityState ?? walkthrough.facilityState;
+        const newZip = updates.facilityZip ?? walkthrough.facilityZip;
+        const mileageResult = await autoCalculateMileage(walkthrough.salespersonUserId, newAddress, newCity, newState, newZip);
+        if (mileageResult) {
+          updates.distanceMiles = mileageResult.distanceMiles;
+          updates.mileagePay = mileageResult.mileagePay;
+        }
       }
 
       const updated = await storage.updateWalkthrough(Number(req.params.id), updates);
@@ -4328,7 +4390,7 @@ ${signature}`;
       const user = await storage.getUser(req.session.userId!);
       let filtered = walkthroughs;
       if (user?.role !== "admin") {
-        filtered = walkthroughs.filter(w => w.salespersonId === req.session.userId);
+        filtered = walkthroughs.filter(w => w.salespersonUserId === req.session.userId);
       }
       filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       const result = filtered.map(w => ({
@@ -4339,7 +4401,7 @@ ${signature}`;
         pocName: w.pocName,
         pocTitle: w.pocTitle,
         status: w.status,
-        mileageDistance: w.mileageDistance,
+        mileageDistance: w.distanceMiles,
         mileagePay: w.mileagePay,
       }));
       const totalMileagePay = result.reduce((sum, w) => sum + (parseFloat(w.mileagePay as any) || 0), 0);
