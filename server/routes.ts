@@ -304,7 +304,17 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/admin/account-requests", requireVirtualAccess("ADMIN", "manage_team", "VIEW"), async (req: Request, res: Response) => {
+  app.get("/api/admin/account-requests", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (user?.role !== "admin") {
+      const hasVirtualAccess = await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "manage_team", "VIEW");
+      if (!hasVirtualAccess) {
+        const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+        if (!requesterNigerian || (requesterNigerian.hierarchyLevel !== "executive" && requesterNigerian.hierarchyLevel !== "commander")) {
+          return res.status(403).json({ message: "Access denied" });
+        }
+      }
+    }
     const status = req.query.status as string | undefined;
     const requests = await storage.getAccountRequests(status);
     res.json(requests.map(r => ({
@@ -320,7 +330,7 @@ export async function registerRoutes(
     })));
   });
 
-  app.post("/api/admin/account-requests/:id/approve", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
+  app.post("/api/admin/account-requests/:id/approve", requireAuth, async (req: Request, res: Response) => {
     try {
       const user = await storage.getUser(req.session.userId!);
       if (user?.role !== "admin") {
@@ -397,7 +407,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/admin/account-requests/:id/decline", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
+  app.post("/api/admin/account-requests/:id/decline", requireAuth, async (req: Request, res: Response) => {
     try {
       const user = await storage.getUser(req.session.userId!);
       if (user?.role !== "admin") {
