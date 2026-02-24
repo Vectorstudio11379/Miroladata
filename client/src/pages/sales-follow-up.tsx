@@ -19,8 +19,9 @@ import {
   PhoneCall, Plus, Pencil, Trash2, Download, Upload, FileAudio, X,
   Calendar, Building2, MapPin, User, Trophy, DollarSign, Clock,
   Sparkles, RefreshCw, Loader2, ClipboardList, ArrowRight,
+  PhoneMissed, Image, Eye, ChevronDown, ChevronRight,
 } from "lucide-react";
-import type { SalesFollowUpCall, SalesFollowUpRecording, Walkthrough } from "@shared/schema";
+import type { SalesFollowUpCall, SalesFollowUpRecording, Walkthrough, SalesCallAttempt } from "@shared/schema";
 
 type EnrichedCall = SalesFollowUpCall & {
   recordings: SalesFollowUpRecording[];
@@ -28,6 +29,18 @@ type EnrichedCall = SalesFollowUpCall & {
   walkthroughFacilityAddress: string | null;
   walkthroughStatus: string | null;
   createdByName: string | null;
+};
+
+type EnrichedCallAttempt = SalesCallAttempt & {
+  walkthroughFacilityName: string | null;
+  walkthroughFacilityAddress: string | null;
+  createdByName: string | null;
+};
+
+type CallAttemptStats = {
+  totalAttempts: number;
+  attemptsThisWeek: number;
+  attemptsThisMonth: number;
 };
 
 type MeetingHistoryData = {
@@ -41,6 +54,14 @@ type MeetingHistoryData = {
     status: string;
     mileageDistance: number | null;
     mileagePay: number | null;
+    followUpCallCount: number;
+    callAttemptCount: number;
+    followUpCalls: Array<{
+      id: number; callDate: string; spokeTo: string | null; callOutcome: string | null; callNotes: string | null; calledPersonName: string | null;
+    }>;
+    callAttempts: Array<{
+      id: number; attemptDate: string; attemptTime: string | null; notes: string | null; hasScreenshot: boolean;
+    }>;
   }>;
   stats: {
     totalMeetings: number;
@@ -103,11 +124,16 @@ export default function SalesFollowUpPage() {
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList data-testid="tabs-follow-up">
           <TabsTrigger value="follow-ups" data-testid="tab-follow-ups">Follow-Up Calls</TabsTrigger>
+          <TabsTrigger value="attempts" data-testid="tab-attempts">Attempted Calls</TabsTrigger>
           <TabsTrigger value="meetings" data-testid="tab-meetings">Meeting History</TabsTrigger>
         </TabsList>
 
         <TabsContent value="follow-ups" className="space-y-6 mt-4">
           <FollowUpCallsTab />
+        </TabsContent>
+
+        <TabsContent value="attempts" className="space-y-6 mt-4">
+          <AttemptedCallsTab />
         </TabsContent>
 
         <TabsContent value="meetings" className="space-y-6 mt-4">
@@ -799,13 +825,314 @@ function CallDetailDialog({ call, onClose, onEdit, onDelete }: {
   );
 }
 
+function AttemptedCallsTab() {
+  const { toast } = useToast();
+  const [showForm, setShowForm] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<EnrichedCallAttempt | null>(null);
+  const [viewScreenshot, setViewScreenshot] = useState<string | null>(null);
+
+  const { data: stats, isLoading: statsLoading } = useQuery<CallAttemptStats>({
+    queryKey: ["/api/sales/call-attempt-stats"],
+  });
+
+  const { data: attempts, isLoading: attemptsLoading } = useQuery<EnrichedCallAttempt[]>({
+    queryKey: ["/api/sales/call-attempts"],
+  });
+
+  const { data: walkthroughs } = useQuery<Walkthrough[]>({
+    queryKey: ["/api/sales/walkthroughs"],
+  });
+
+  const [form, setForm] = useState({
+    walkthroughId: "",
+    attemptDate: new Date().toISOString().slice(0, 10),
+    attemptTime: "",
+    notes: "",
+    screenshotImage: null as string | null,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/sales/call-attempts/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/call-attempts"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/call-attempt-stats"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/meeting-history"] });
+      toast({ title: "Attempt deleted" });
+      setDeleteTarget(null);
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
+  const createMutation = useMutation({
+    mutationFn: async (data: typeof form) => {
+      const res = await apiRequest("POST", "/api/sales/call-attempts", {
+        walkthroughId: Number(data.walkthroughId),
+        attemptDate: data.attemptDate,
+        attemptTime: data.attemptTime || null,
+        notes: data.notes || null,
+        screenshotImage: data.screenshotImage,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/call-attempts"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/call-attempt-stats"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/meeting-history"] });
+      toast({ title: "Call attempt logged" });
+      setShowForm(false);
+      setForm({ walkthroughId: "", attemptDate: new Date().toISOString().slice(0, 10), attemptTime: "", notes: "", screenshotImage: null });
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
+  function handleScreenshot(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      toast({ title: "File too large", description: "Max 10MB", variant: "destructive" });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setForm(p => ({ ...p, screenshotImage: reader.result as string }));
+    reader.readAsDataURL(file);
+  }
+
+  return (
+    <>
+      <div className="flex items-center justify-between">
+        <div className="grid grid-cols-3 gap-3 flex-1 mr-4">
+          {statsLoading ? (
+            [1, 2, 3].map(i => <Skeleton key={i} className="h-24" />)
+          ) : (
+            <>
+              <Card data-testid="stat-total-attempts">
+                <CardContent className="pt-4 pb-4">
+                  <div className="flex items-center gap-2 mb-1">
+                    <PhoneMissed className="w-4 h-4 text-muted-foreground" />
+                    <p className="text-sm text-muted-foreground">Total Attempts</p>
+                  </div>
+                  <p className="text-2xl font-bold">{stats?.totalAttempts || 0}</p>
+                </CardContent>
+              </Card>
+              <Card data-testid="stat-attempts-week">
+                <CardContent className="pt-4 pb-4">
+                  <div className="flex items-center gap-2 mb-1">
+                    <Calendar className="w-4 h-4 text-muted-foreground" />
+                    <p className="text-sm text-muted-foreground">This Week</p>
+                  </div>
+                  <p className="text-2xl font-bold">{stats?.attemptsThisWeek || 0}</p>
+                </CardContent>
+              </Card>
+              <Card data-testid="stat-attempts-month">
+                <CardContent className="pt-4 pb-4">
+                  <div className="flex items-center gap-2 mb-1">
+                    <Clock className="w-4 h-4 text-muted-foreground" />
+                    <p className="text-sm text-muted-foreground">This Month</p>
+                  </div>
+                  <p className="text-2xl font-bold">{stats?.attemptsThisMonth || 0}</p>
+                </CardContent>
+              </Card>
+            </>
+          )}
+        </div>
+        <Button onClick={() => setShowForm(true)} data-testid="button-log-attempt">
+          <Plus className="w-4 h-4 mr-2" /> Log Attempt
+        </Button>
+      </div>
+
+      {attemptsLoading ? (
+        <div className="space-y-3">
+          {[1, 2, 3].map(i => <Skeleton key={i} className="h-20" />)}
+        </div>
+      ) : (attempts || []).length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center">
+            <PhoneMissed className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
+            <h3 className="text-lg font-medium mb-2">No Attempted Calls</h3>
+            <p className="text-muted-foreground">Log unanswered call attempts to track your outreach.</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-2">
+          {(attempts || []).map(a => (
+            <Card key={a.id} className="hover:border-primary/20 transition-colors" data-testid={`card-attempt-${a.id}`}>
+              <CardContent className="p-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <PhoneMissed className="w-4 h-4 text-orange-400" />
+                      <span className="font-semibold text-sm">{a.walkthroughFacilityName}</span>
+                      <Badge variant="outline" className="text-xs border-orange-500/30 text-orange-400">
+                        No Answer
+                      </Badge>
+                    </div>
+                    {a.walkthroughFacilityAddress && (
+                      <p className="text-xs text-muted-foreground flex items-center gap-1">
+                        <MapPin className="w-3 h-3" /> {a.walkthroughFacilityAddress}
+                      </p>
+                    )}
+                    {a.notes && <p className="text-sm text-muted-foreground">{a.notes}</p>}
+                    <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1">
+                        <Calendar className="w-3 h-3" /> {a.attemptDate}
+                      </span>
+                      {a.attemptTime && <span>{a.attemptTime}</span>}
+                      <span>by {a.createdByName}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {a.screenshotImage && (
+                      <Button variant="ghost" size="icon" onClick={() => setViewScreenshot(a.screenshotImage)} data-testid={`button-view-screenshot-${a.id}`}>
+                        <Eye className="w-4 h-4" />
+                      </Button>
+                    )}
+                    <Button variant="ghost" size="icon" onClick={() => setDeleteTarget(a)} className="text-destructive hover:text-destructive" data-testid={`button-delete-attempt-${a.id}`}>
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <Dialog open={showForm} onOpenChange={setShowForm}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <PhoneMissed className="w-5 h-5" />
+              Log Call Attempt
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label>Account / Proposal *</Label>
+              <Select value={form.walkthroughId} onValueChange={v => setForm(p => ({ ...p, walkthroughId: v }))}>
+                <SelectTrigger data-testid="select-attempt-walkthrough">
+                  <SelectValue placeholder="Select proposal" />
+                </SelectTrigger>
+                <SelectContent>
+                  {walkthroughs?.map(w => (
+                    <SelectItem key={w.id} value={w.id.toString()}>
+                      {w.facilityName}{w.meetingDate ? ` - ${w.meetingDate}` : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Date *</Label>
+                <Input
+                  type="date"
+                  value={form.attemptDate}
+                  onChange={e => setForm(p => ({ ...p, attemptDate: e.target.value }))}
+                  data-testid="input-attempt-date"
+                />
+              </div>
+              <div>
+                <Label>Time</Label>
+                <Input
+                  value={form.attemptTime}
+                  onChange={e => setForm(p => ({ ...p, attemptTime: e.target.value }))}
+                  placeholder="e.g. 2:30 PM"
+                  data-testid="input-attempt-time"
+                />
+              </div>
+            </div>
+
+            <div>
+              <Label>Notes</Label>
+              <Textarea
+                value={form.notes}
+                onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}
+                placeholder="Any details about the call attempt..."
+                rows={2}
+                data-testid="input-attempt-notes"
+              />
+            </div>
+
+            <div>
+              <Label>Screenshot (optional)</Label>
+              <div className="mt-1">
+                {form.screenshotImage ? (
+                  <div className="relative border rounded-lg overflow-hidden">
+                    <img src={form.screenshotImage} alt="Screenshot" className="w-full max-h-48 object-contain bg-black/5" />
+                    <Button variant="destructive" size="icon" className="absolute top-2 right-2 w-6 h-6" onClick={() => setForm(p => ({ ...p, screenshotImage: null }))}>
+                      <X className="w-3 h-3" />
+                    </Button>
+                  </div>
+                ) : (
+                  <label className="flex items-center gap-2 p-3 border border-dashed rounded-lg cursor-pointer hover:border-primary/50 transition-colors">
+                    <Image className="w-5 h-5 text-muted-foreground" />
+                    <span className="text-sm text-muted-foreground">Click to upload call screenshot</span>
+                    <input type="file" accept="image/*" className="hidden" onChange={handleScreenshot} data-testid="input-attempt-screenshot" />
+                  </label>
+                )}
+              </div>
+            </div>
+
+            <Button
+              onClick={() => {
+                if (!form.walkthroughId || !form.attemptDate) {
+                  toast({ title: "Missing fields", description: "Select an account and date", variant: "destructive" });
+                  return;
+                }
+                createMutation.mutate(form);
+              }}
+              className="w-full"
+              disabled={createMutation.isPending}
+              data-testid="button-submit-attempt"
+            >
+              {createMutation.isPending ? "Saving..." : "Log Attempt"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!viewScreenshot} onOpenChange={() => setViewScreenshot(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Call Screenshot</DialogTitle>
+          </DialogHeader>
+          {viewScreenshot && <img src={viewScreenshot} alt="Call Screenshot" className="w-full rounded-lg" data-testid="img-screenshot-preview" />}
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Attempt?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete this call attempt record.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)} data-testid="button-confirm-delete-attempt">
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
 function MeetingHistoryTab() {
   const { data, isLoading } = useQuery<MeetingHistoryData>({
     queryKey: ["/api/sales/meeting-history"],
   });
+  const [expandedId, setExpandedId] = useState<number | null>(null);
 
   const meetings = data?.meetings || [];
   const stats = data?.stats;
+
+  const toggleExpand = (id: number) => setExpandedId(prev => prev === id ? null : id);
 
   return (
     <>
@@ -871,6 +1198,7 @@ function MeetingHistoryTab() {
               <Table data-testid="table-meeting-history">
                 <TableHeader>
                   <TableRow>
+                    <TableHead className="w-10"></TableHead>
                     <TableHead>Facility</TableHead>
                     <TableHead>Address</TableHead>
                     <TableHead>Meeting Date</TableHead>
@@ -878,35 +1206,132 @@ function MeetingHistoryTab() {
                     <TableHead>Status</TableHead>
                     <TableHead>Distance</TableHead>
                     <TableHead>Mileage Pay</TableHead>
+                    <TableHead>Activity</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {meetings.map(meeting => {
                     const s = STATUS_MAP[meeting.status] || STATUS_MAP.draft;
+                    const isExpanded = expandedId === meeting.id;
+                    const totalActivity = (meeting.followUpCallCount || 0) + (meeting.callAttemptCount || 0);
                     return (
-                      <TableRow key={meeting.id} data-testid={`row-meeting-${meeting.id}`}>
-                        <TableCell className="font-medium" data-testid={`text-meeting-facility-${meeting.id}`}>
-                          {meeting.facilityName}
-                        </TableCell>
-                        <TableCell className="max-w-[200px] truncate" data-testid={`text-meeting-address-${meeting.id}`}>
-                          {meeting.facilityAddress || "-"}
-                        </TableCell>
-                        <TableCell data-testid={`text-meeting-date-${meeting.id}`}>
-                          {meeting.meetingDate ? new Date(meeting.meetingDate).toLocaleDateString() : "-"}
-                        </TableCell>
-                        <TableCell>{meeting.pocName || "-"}</TableCell>
-                        <TableCell>
-                          <Badge className={`${s.color} text-white`} data-testid={`badge-meeting-status-${meeting.id}`}>
-                            {s.label}
-                          </Badge>
-                        </TableCell>
-                        <TableCell data-testid={`text-meeting-distance-${meeting.id}`}>
-                          {meeting.mileageDistance != null ? `${Number(meeting.mileageDistance).toFixed(1)} mi` : "-"}
-                        </TableCell>
-                        <TableCell data-testid={`text-meeting-mileage-${meeting.id}`}>
-                          {meeting.mileagePay != null ? formatCurrency(Number(meeting.mileagePay)) : "-"}
-                        </TableCell>
-                      </TableRow>
+                      <>
+                        <TableRow
+                          key={meeting.id}
+                          className={`cursor-pointer hover:bg-muted/30 ${isExpanded ? "bg-muted/20" : ""}`}
+                          onClick={() => toggleExpand(meeting.id)}
+                          data-testid={`row-meeting-${meeting.id}`}
+                        >
+                          <TableCell className="w-10">
+                            {totalActivity > 0 && (
+                              isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />
+                            )}
+                          </TableCell>
+                          <TableCell className="font-medium" data-testid={`text-meeting-facility-${meeting.id}`}>
+                            {meeting.facilityName}
+                          </TableCell>
+                          <TableCell className="max-w-[200px] truncate" data-testid={`text-meeting-address-${meeting.id}`}>
+                            {meeting.facilityAddress || "-"}
+                          </TableCell>
+                          <TableCell data-testid={`text-meeting-date-${meeting.id}`}>
+                            {meeting.meetingDate ? new Date(meeting.meetingDate).toLocaleDateString() : "-"}
+                          </TableCell>
+                          <TableCell>{meeting.pocName || "-"}</TableCell>
+                          <TableCell>
+                            <Badge className={`${s.color} text-white`} data-testid={`badge-meeting-status-${meeting.id}`}>
+                              {s.label}
+                            </Badge>
+                          </TableCell>
+                          <TableCell data-testid={`text-meeting-distance-${meeting.id}`}>
+                            {meeting.mileageDistance != null ? `${Number(meeting.mileageDistance).toFixed(1)} mi` : "-"}
+                          </TableCell>
+                          <TableCell data-testid={`text-meeting-mileage-${meeting.id}`}>
+                            {meeting.mileagePay != null ? formatCurrency(Number(meeting.mileagePay)) : "-"}
+                          </TableCell>
+                          <TableCell>
+                            {totalActivity > 0 ? (
+                              <div className="flex items-center gap-2">
+                                {(meeting.followUpCallCount || 0) > 0 && (
+                                  <Badge variant="outline" className="text-xs border-green-500/30 text-green-400">
+                                    <PhoneCall className="w-3 h-3 mr-1" />{meeting.followUpCallCount}
+                                  </Badge>
+                                )}
+                                {(meeting.callAttemptCount || 0) > 0 && (
+                                  <Badge variant="outline" className="text-xs border-orange-500/30 text-orange-400">
+                                    <PhoneMissed className="w-3 h-3 mr-1" />{meeting.callAttemptCount}
+                                  </Badge>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">-</span>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                        {isExpanded && totalActivity > 0 && (
+                          <TableRow key={`${meeting.id}-expanded`}>
+                            <TableCell colSpan={9} className="bg-muted/10 p-4">
+                              <div className="space-y-3">
+                                <p className="text-sm font-medium text-muted-foreground">Communication History</p>
+                                <div className="space-y-2">
+                                  {[
+                                    ...(meeting.followUpCalls || []).map(c => ({
+                                      type: "call" as const,
+                                      date: c.callDate,
+                                      ...c,
+                                    })),
+                                    ...(meeting.callAttempts || []).map(a => ({
+                                      type: "attempt" as const,
+                                      date: a.attemptDate,
+                                      ...a,
+                                    })),
+                                  ]
+                                    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+                                    .map((item, i) => (
+                                      <div key={i} className="flex items-start gap-3 p-2 bg-background rounded border text-sm">
+                                        {item.type === "call" ? (
+                                          <>
+                                            <PhoneCall className="w-4 h-4 text-green-400 mt-0.5 shrink-0" />
+                                            <div className="flex-1 min-w-0">
+                                              <div className="flex items-center gap-2">
+                                                <span className="font-medium">Follow-Up Call</span>
+                                                <span className="text-xs text-muted-foreground">{item.date}</span>
+                                                {item.callOutcome && (
+                                                  <Badge className={`text-xs text-white ${OUTCOME_COLORS[item.callOutcome] || "bg-gray-500"}`}>
+                                                    {OUTCOME_OPTIONS.find(o => o.value === item.callOutcome)?.label || item.callOutcome}
+                                                  </Badge>
+                                                )}
+                                              </div>
+                                              {item.calledPersonName && <p className="text-xs text-muted-foreground">Called: {item.calledPersonName}</p>}
+                                              {item.spokeTo && <p className="text-xs text-muted-foreground">Spoke to: {item.spokeTo}</p>}
+                                              {item.callNotes && <p className="text-xs text-muted-foreground mt-1">{item.callNotes}</p>}
+                                            </div>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <PhoneMissed className="w-4 h-4 text-orange-400 mt-0.5 shrink-0" />
+                                            <div className="flex-1 min-w-0">
+                                              <div className="flex items-center gap-2">
+                                                <span className="font-medium">Attempted Call</span>
+                                                <span className="text-xs text-muted-foreground">{item.date}</span>
+                                                {item.attemptTime && <span className="text-xs text-muted-foreground">at {item.attemptTime}</span>}
+                                                {item.hasScreenshot && (
+                                                  <Badge variant="outline" className="text-xs border-blue-500/30 text-blue-400">
+                                                    <Image className="w-3 h-3 mr-1" />Screenshot
+                                                  </Badge>
+                                                )}
+                                              </div>
+                                              {item.notes && <p className="text-xs text-muted-foreground mt-1">{item.notes}</p>}
+                                            </div>
+                                          </>
+                                        )}
+                                      </div>
+                                    ))}
+                                </div>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        )}
+                      </>
                     );
                   })}
                 </TableBody>

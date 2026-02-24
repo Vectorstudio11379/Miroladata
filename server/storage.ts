@@ -66,6 +66,8 @@ import {
   type ChatDesignation, type InsertChatDesignation,
   notifications,
   type Notification, type InsertNotification,
+  salesCallAttempts,
+  type SalesCallAttempt, type InsertSalesCallAttempt,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -354,6 +356,10 @@ export interface IStorage {
   createNotification(data: InsertNotification): Promise<Notification>;
   markNotificationRead(id: number, userId: number): Promise<void>;
   markAllNotificationsRead(userId: number): Promise<void>;
+
+  createSalesCallAttempt(data: InsertSalesCallAttempt): Promise<SalesCallAttempt>;
+  getSalesCallAttempts(walkthroughId?: number): Promise<SalesCallAttempt[]>;
+  deleteSalesCallAttempt(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1907,6 +1913,22 @@ export class DatabaseStorage implements IStorage {
     await db.update(notifications)
       .set({ readAt: new Date() })
       .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)));
+  }
+
+  async createSalesCallAttempt(data: InsertSalesCallAttempt): Promise<SalesCallAttempt> {
+    const [attempt] = await db.insert(salesCallAttempts).values(data).returning();
+    return attempt;
+  }
+
+  async getSalesCallAttempts(walkthroughId?: number): Promise<SalesCallAttempt[]> {
+    if (walkthroughId) {
+      return db.select().from(salesCallAttempts).where(eq(salesCallAttempts.walkthroughId, walkthroughId)).orderBy(desc(salesCallAttempts.createdAt));
+    }
+    return db.select().from(salesCallAttempts).orderBy(desc(salesCallAttempts.createdAt));
+  }
+
+  async deleteSalesCallAttempt(id: number): Promise<void> {
+    await db.delete(salesCallAttempts).where(eq(salesCallAttempts.id, id));
   }
 }
 

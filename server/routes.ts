@@ -4393,17 +4393,31 @@ ${signature}`;
         filtered = walkthroughs.filter(w => w.salespersonUserId === req.session.userId);
       }
       filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-      const result = filtered.map(w => ({
-        id: w.id,
-        facilityName: w.facilityName,
-        facilityAddress: [w.facilityAddress, w.facilityCity, w.facilityState, w.facilityZip].filter(Boolean).join(", "),
-        meetingDate: w.meetingDate || w.createdAt,
-        pocName: w.pocName,
-        pocTitle: w.pocTitle,
-        status: w.status,
-        mileageDistance: w.distanceMiles,
-        mileagePay: w.mileagePay,
-      }));
+      const allFollowUpCalls = await storage.getSalesFollowUpCalls();
+      const allCallAttempts = await storage.getSalesCallAttempts();
+      const result = filtered.map(w => {
+        const followUpCalls = allFollowUpCalls.filter(c => c.walkthroughId === w.id);
+        const callAttempts = allCallAttempts.filter(a => a.walkthroughId === w.id);
+        return {
+          id: w.id,
+          facilityName: w.facilityName,
+          facilityAddress: [w.facilityAddress, w.facilityCity, w.facilityState, w.facilityZip].filter(Boolean).join(", "),
+          meetingDate: w.meetingDate || w.createdAt,
+          pocName: w.pocName,
+          pocTitle: w.pocTitle,
+          status: w.status,
+          mileageDistance: w.distanceMiles,
+          mileagePay: w.mileagePay,
+          followUpCallCount: followUpCalls.length,
+          callAttemptCount: callAttempts.length,
+          followUpCalls: followUpCalls.map(c => ({
+            id: c.id, callDate: c.callDate, spokeTo: c.spokeTo, callOutcome: c.callOutcome, callNotes: c.callNotes, calledPersonName: c.calledPersonName,
+          })),
+          callAttempts: callAttempts.map(a => ({
+            id: a.id, attemptDate: a.attemptDate, attemptTime: a.attemptTime, notes: a.notes, hasScreenshot: !!a.screenshotImage,
+          })),
+        };
+      });
       const totalMileagePay = result.reduce((sum, w) => sum + (parseFloat(w.mileagePay as any) || 0), 0);
       const wonCount = result.filter(w => w.status === "won").length;
       res.json({
@@ -4627,6 +4641,71 @@ ${signature}`;
           await storage.updateSalesFollowUpCall(call.id, { aiProcessing: false }).catch(() => {});
         }
       })();
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/sales/call-attempts", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    try {
+      const walkthroughId = req.query.walkthroughId ? Number(req.query.walkthroughId) : undefined;
+      const attempts = await storage.getSalesCallAttempts(walkthroughId);
+      const walkthroughs = await storage.getWalkthroughs();
+      const allUsers = await storage.getAllUsers();
+      const enriched = attempts.map(a => ({
+        ...a,
+        walkthroughFacilityName: walkthroughs.find(w => w.id === a.walkthroughId)?.facilityName || "Unknown",
+        walkthroughFacilityAddress: walkthroughs.find(w => w.id === a.walkthroughId)?.facilityAddress || null,
+        createdByName: allUsers.find(u => u.id === a.createdById)?.name || "Unknown",
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/sales/call-attempt-stats", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    try {
+      const attempts = await storage.getSalesCallAttempts();
+      const now = new Date();
+      const startOfWeek = new Date(now);
+      startOfWeek.setDate(now.getDate() - now.getDay());
+      startOfWeek.setHours(0, 0, 0, 0);
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      const thisWeek = attempts.filter(a => new Date(a.attemptDate) >= startOfWeek).length;
+      const thisMonth = attempts.filter(a => new Date(a.attemptDate) >= startOfMonth).length;
+      res.json({ totalAttempts: attempts.length, attemptsThisWeek: thisWeek, attemptsThisMonth: thisMonth });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/sales/call-attempts", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    try {
+      const { walkthroughId, attemptDate, attemptTime, notes, screenshotImage } = req.body;
+      if (!walkthroughId || !attemptDate) return res.status(400).json({ message: "Walkthrough and date are required" });
+      const attempt = await storage.createSalesCallAttempt({
+        createdById: req.session.userId!,
+        walkthroughId: Number(walkthroughId),
+        attemptDate: String(attemptDate),
+        attemptTime: attemptTime || null,
+        notes: notes || null,
+        screenshotImage: screenshotImage || null,
+      });
+      res.json(attempt);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/sales/call-attempts/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "follow_up_log"))) return res.status(403).json({ message: "No access" });
+    try {
+      await storage.deleteSalesCallAttempt(Number(req.params.id));
+      res.json({ success: true });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -5249,6 +5328,57 @@ ${signature}`;
         thisMonthCount,
         regionSummary: { usTotal, ngTotal, usCount, ngCount },
       });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/nigerian-payments/check-duplicate", requireVirtualAccess("ADMIN", "nigerian_payments", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const { paymentRegion, recipientType, teamMemberId, userId, partnerId, outsiderName, amount, date } = req.body;
+      if (!amount || !date) return res.json({ isDuplicate: false, matches: [] });
+
+      const payments = await storage.getNigerianPayments(paymentRegion ? { paymentRegion } : undefined);
+      const members = await storage.getNigerianTeamMembers();
+      const allUsers = await storage.getAllUsers();
+      const allPartners = await storage.getPartners();
+
+      const getRecipientName = (p: any): string => {
+        if (p.recipientType === "team_member" && p.teamMemberId) return members.find(m => m.id === p.teamMemberId)?.name || "Unknown";
+        if (p.recipientType === "team_member" && p.userId) return allUsers.find(u => u.id === p.userId)?.name || "Unknown";
+        if (p.recipientType === "employee" && p.userId) return allUsers.find(u => u.id === p.userId)?.name || "Unknown";
+        if (p.recipientType === "partner" && p.partnerId) return allPartners.find(pr => pr.id === p.partnerId)?.name || "Unknown";
+        return p.outsiderName || "Unknown";
+      };
+
+      const sameRecipient = (p: any): boolean => {
+        if (recipientType === "team_member" && paymentRegion === "nigerian") return p.recipientType === "team_member" && p.teamMemberId === Number(teamMemberId);
+        if (recipientType === "team_member" && paymentRegion === "us") return (p.recipientType === "team_member" || p.recipientType === "employee") && p.userId === Number(userId);
+        if (recipientType === "employee") return p.recipientType === "employee" && p.userId === Number(userId);
+        if (recipientType === "partner") return p.recipientType === "partner" && p.partnerId === Number(partnerId);
+        if (recipientType === "project_work" || recipientType === "misc") return (p.recipientType === recipientType) && p.outsiderName?.toLowerCase() === outsiderName?.toLowerCase();
+        return false;
+      };
+
+      const inputDate = new Date(date);
+      const matches = payments.filter(p => {
+        if (!sameRecipient(p)) return false;
+        const pDate = new Date(p.date);
+        const daysDiff = Math.abs((inputDate.getTime() - pDate.getTime()) / (1000 * 60 * 60 * 24));
+        if (p.amount === Number(amount) && daysDiff <= 3) return true;
+        if (daysDiff === 0 && p.amount === Number(amount)) return true;
+        return false;
+      }).slice(0, 5).map(p => ({
+        id: p.id,
+        recipientName: getRecipientName(p),
+        amount: p.amount,
+        currency: p.currency,
+        date: p.date,
+        reason: p.reason,
+        category: p.category,
+      }));
+
+      res.json({ isDuplicate: matches.length > 0, matches });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

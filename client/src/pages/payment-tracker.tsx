@@ -122,6 +122,8 @@ export default function PaymentTrackerPage() {
   const [formRegion, setFormRegion] = useState("us");
   const [showReceipt, setShowReceipt] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [duplicateWarning, setDuplicateWarning] = useState<{ matches: any[] } | null>(null);
+  const [pendingPayment, setPendingPayment] = useState<any>(null);
   const [filterCategory, setFilterCategory] = useState<string>("all");
   const [filterRecipient, setFilterRecipient] = useState<string>("all");
   const [searchTerm, setSearchTerm] = useState("");
@@ -264,7 +266,27 @@ export default function PaymentTrackerPage() {
     reader.readAsDataURL(file);
   }
 
-  function handleSubmit() {
+  function buildPaymentData() {
+    const isUsTeamMember = recipientType === "team_member" && formRegion === "us";
+    const isNgTeamMember = recipientType === "team_member" && formRegion === "nigerian";
+    return {
+      paymentRegion: formRegion,
+      recipientType,
+      teamMemberId: isNgTeamMember ? Number(teamMemberId) : null,
+      userId: isUsTeamMember ? Number(userId) : null,
+      partnerId: recipientType === "partner" ? Number(partnerId) : null,
+      outsiderName: (recipientType === "project_work" || recipientType === "misc") ? outsiderName : null,
+      amount: Number(amount),
+      currency,
+      reason,
+      category,
+      date,
+      receiptImage,
+      notes: notes || null,
+    };
+  }
+
+  async function handleSubmit() {
     if (!amount || !reason || !date || !category) {
       toast({ title: "Missing fields", description: "Fill in amount, reason, category, and date", variant: "destructive" });
       return;
@@ -287,21 +309,43 @@ export default function PaymentTrackerPage() {
       toast({ title: "Missing field", description: "Please enter a recipient name", variant: "destructive" });
       return;
     }
-    createMutation.mutate({
-      paymentRegion: formRegion,
-      recipientType,
-      teamMemberId: isNgTeamMember ? Number(teamMemberId) : null,
-      userId: isUsTeamMember ? Number(userId) : null,
-      partnerId: recipientType === "partner" ? Number(partnerId) : null,
-      outsiderName: (recipientType === "project_work" || recipientType === "misc") ? outsiderName : null,
-      amount: Number(amount),
-      currency,
-      reason,
-      category,
-      date,
-      receiptImage,
-      notes: notes || null,
-    });
+
+    const paymentData = buildPaymentData();
+
+    try {
+      const res = await apiRequest("POST", "/api/nigerian-payments/check-duplicate", {
+        paymentRegion: formRegion,
+        recipientType,
+        teamMemberId: isNgTeamMember ? teamMemberId : null,
+        userId: isUsTeamMember ? userId : null,
+        partnerId: recipientType === "partner" ? partnerId : null,
+        outsiderName: (recipientType === "project_work" || recipientType === "misc") ? outsiderName : null,
+        amount: Number(amount),
+        date,
+      });
+      const dupCheck = await res.json();
+      if (dupCheck.isDuplicate && dupCheck.matches.length > 0) {
+        setPendingPayment(paymentData);
+        setDuplicateWarning({ matches: dupCheck.matches });
+        return;
+      }
+    } catch {
+    }
+
+    createMutation.mutate(paymentData);
+  }
+
+  function confirmDuplicateSubmit() {
+    if (pendingPayment) {
+      createMutation.mutate(pendingPayment);
+    }
+    setDuplicateWarning(null);
+    setPendingPayment(null);
+  }
+
+  function cancelDuplicateSubmit() {
+    setDuplicateWarning(null);
+    setPendingPayment(null);
   }
 
   const filteredPayments = (payments || []).filter(p => {
@@ -1210,6 +1254,47 @@ export default function PaymentTrackerPage() {
               data-testid="button-confirm-delete"
             >
               {deleteMutation.isPending ? "Deleting..." : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!duplicateWarning} onOpenChange={() => cancelDuplicateSubmit()}>
+        <AlertDialogContent className="max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-amber-400">
+              <Globe className="w-5 h-5" />
+              Possible Duplicate Payment
+            </AlertDialogTitle>
+            <AlertDialogDescription className="space-y-3">
+              <p>We found existing payment(s) that look similar. Please confirm this is not a duplicate:</p>
+              <div className="space-y-2 mt-2">
+                {duplicateWarning?.matches.map((m: any, i: number) => (
+                  <div key={i} className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg text-sm">
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-foreground">{m.recipientName}</span>
+                      <span className="font-bold text-amber-400">
+                        {m.currency === "NGN" ? "₦" : "$"}{m.amount.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="text-xs text-muted-foreground mt-1">
+                      {m.date} — {m.reason}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={cancelDuplicateSubmit} data-testid="button-cancel-duplicate">
+              Go Back
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDuplicateSubmit}
+              className="bg-amber-600 text-white hover:bg-amber-700"
+              data-testid="button-confirm-duplicate"
+            >
+              Submit Anyway
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

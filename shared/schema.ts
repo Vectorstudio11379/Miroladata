@@ -1031,3 +1031,18 @@ export const notifications = pgTable("notifications", {
 export const insertNotificationSchema = createInsertSchema(notifications).omit({ id: true, createdAt: true, readAt: true });
 export type InsertNotification = z.infer<typeof insertNotificationSchema>;
 export type Notification = typeof notifications.$inferSelect;
+
+export const salesCallAttempts = pgTable("sales_call_attempts", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  createdById: integer("created_by_id").references(() => users.id),
+  walkthroughId: integer("walkthrough_id").references(() => physicalSalesWalkthroughs.id, { onDelete: "cascade" }).notNull(),
+  attemptDate: text("attempt_date").notNull(),
+  attemptTime: text("attempt_time"),
+  notes: text("notes"),
+  screenshotImage: text("screenshot_image"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertSalesCallAttemptSchema = createInsertSchema(salesCallAttempts).omit({ id: true, createdAt: true });
+export type SalesCallAttempt = typeof salesCallAttempts.$inferSelect;
+export type InsertSalesCallAttempt = z.infer<typeof insertSalesCallAttemptSchema>;
