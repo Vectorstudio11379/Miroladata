@@ -335,7 +335,7 @@ export default function LoginPage() {
                           ? "border-red-600 bg-red-600/10 text-foreground"
                           : "border-muted hover:border-muted-foreground/30 text-muted-foreground"
                       }`}
-                      onClick={() => setReqTeamType("us")}
+                      onClick={() => { setReqTeamType("us"); setReqPosition(""); setReqCustomPosition(""); }}
                       data-testid="button-team-us"
                     >
                       <span className="text-lg">🇺🇸</span>
@@ -348,7 +348,7 @@ export default function LoginPage() {
                           ? "border-green-600 bg-green-600/10 text-foreground"
                           : "border-muted hover:border-muted-foreground/30 text-muted-foreground"
                       }`}
-                      onClick={() => setReqTeamType("nigerian")}
+                      onClick={() => { setReqTeamType("nigerian"); setReqPosition(""); setReqCustomPosition(""); }}
                       data-testid="button-team-nigerian"
                     >
                       <span className="text-lg">🇳🇬</span>
@@ -370,28 +370,41 @@ export default function LoginPage() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="req-position">Position in Company</Label>
-                  <select
-                    id="req-position"
-                    data-testid="input-req-position"
-                    value={reqPosition}
-                    onChange={(e) => setReqPosition(e.target.value)}
-                    required
-                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="">Select your position...</option>
-                    <option value="Partner">Partner</option>
-                    <option value="Sales Staff">Sales Staff</option>
-                    <option value="Operations Staff">Operations Staff</option>
-                    <option value="Other">Other</option>
-                  </select>
-                  {reqPosition === "Other" && (
+                  {reqTeamType === "nigerian" ? (
                     <Input
-                      data-testid="input-req-position-custom"
-                      value={reqCustomPosition}
-                      onChange={(e) => setReqCustomPosition(e.target.value)}
+                      id="req-position"
+                      data-testid="input-req-position"
+                      value={reqPosition}
+                      onChange={(e) => setReqPosition(e.target.value)}
                       placeholder="Enter your position..."
                       required
                     />
+                  ) : (
+                    <>
+                      <select
+                        id="req-position"
+                        data-testid="input-req-position"
+                        value={reqPosition}
+                        onChange={(e) => setReqPosition(e.target.value)}
+                        required
+                        className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                      >
+                        <option value="">Select your position...</option>
+                        <option value="Partner">Partner</option>
+                        <option value="Sales Staff">Sales Staff</option>
+                        <option value="Operations Staff">Operations Staff</option>
+                        <option value="Other">Other</option>
+                      </select>
+                      {reqPosition === "Other" && (
+                        <Input
+                          data-testid="input-req-position-custom"
+                          value={reqCustomPosition}
+                          onChange={(e) => setReqCustomPosition(e.target.value)}
+                          placeholder="Enter your position..."
+                          required
+                        />
+                      )}
+                    </>
                   )}
                 </div>
                 <div className="space-y-2">
