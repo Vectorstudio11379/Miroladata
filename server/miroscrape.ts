@@ -298,8 +298,8 @@ async function getPlaceDetailsLegacy(placeId: string): Promise<PlaceResult | nul
 
 function parseAddress(formatted_address: string, addressComponents?: { long_name?: string; longText?: string; short_name?: string; shortText?: string; types: string[] }[]): { address: string; city: string; state: string; zipCode: string } {
   if (addressComponents) {
-    const getLong = (c: any) => c.longText || c.long_name || "";
-    const getShort = (c: any) => c.shortText || c.short_name || "";
+    const getLong = (c: any) => c?.longText || c?.long_name || "";
+    const getShort = (c: any) => c?.shortText || c?.short_name || "";
 
     const street = addressComponents.find(c => c.types.includes("street_number"));
     const route = addressComponents.find(c => c.types.includes("route"));
