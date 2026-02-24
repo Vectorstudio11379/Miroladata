@@ -310,7 +310,7 @@ export interface IStorage {
   deleteMisconductLog(id: number): Promise<void>;
 
   createNigerianPayment(data: InsertNigerianPayment): Promise<NigerianPayment>;
-  getNigerianPayments(filters?: { teamMemberId?: number; recipientType?: string; category?: string }): Promise<NigerianPayment[]>;
+  getNigerianPayments(filters?: { teamMemberId?: number; recipientType?: string; category?: string; paymentRegion?: string }): Promise<NigerianPayment[]>;
   getNigerianPayment(id: number): Promise<NigerianPayment | undefined>;
   deleteNigerianPayment(id: number): Promise<void>;
 
@@ -1636,11 +1636,12 @@ export class DatabaseStorage implements IStorage {
     return payment;
   }
 
-  async getNigerianPayments(filters?: { teamMemberId?: number; recipientType?: string; category?: string }): Promise<NigerianPayment[]> {
+  async getNigerianPayments(filters?: { teamMemberId?: number; recipientType?: string; category?: string; paymentRegion?: string }): Promise<NigerianPayment[]> {
     const conditions: any[] = [];
     if (filters?.teamMemberId) conditions.push(eq(nigerianPayments.teamMemberId, filters.teamMemberId));
     if (filters?.recipientType) conditions.push(eq(nigerianPayments.recipientType, filters.recipientType));
     if (filters?.category) conditions.push(eq(nigerianPayments.category, filters.category));
+    if (filters?.paymentRegion) conditions.push(eq(nigerianPayments.paymentRegion, filters.paymentRegion));
     if (conditions.length > 0) {
       return db.select().from(nigerianPayments).where(and(...conditions)).orderBy(desc(nigerianPayments.createdAt));
     }

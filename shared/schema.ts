@@ -605,8 +605,11 @@ export type InsertMisconductLog = z.infer<typeof insertMisconductLogSchema>;
 
 export const nigerianPayments = pgTable("nigerian_payments", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  paymentRegion: text("payment_region").notNull().default("nigerian"),
   recipientType: text("recipient_type").notNull().default("team_member"),
   teamMemberId: integer("team_member_id").references(() => nigerianTeamMembers.id),
+  userId: integer("user_id").references(() => users.id),
+  partnerId: integer("partner_id").references(() => partners.id),
   outsiderName: text("outsider_name"),
   amount: real("amount").notNull(),
   currency: text("currency").notNull().default("NGN"),
