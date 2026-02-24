@@ -4056,19 +4056,35 @@ ${signature}`;
       const markers: any[] = [];
 
       const accounts = await storage.getCleaningAccounts();
+      const allPartners = await storage.getPartners();
+      const partnerMap = new Map(allPartners.map(p => [p.id, p.name]));
+
       for (const a of accounts) {
         if (a.address) {
+          const schedule = (a.cleaningSchedule as any[]) || [];
           markers.push({
             type: "building",
             label: a.name || a.address,
             address: [a.address, a.city, a.state, a.zip].filter(Boolean).join(", "),
             status: a.status || "active",
             color: "gold",
+            details: {
+              buildingType: a.buildingType || null,
+              contactName: a.contactName || null,
+              contactEmail: a.contactEmail || null,
+              contactPhone: a.contactPhone || null,
+              pointOfContact: a.pointOfContact || null,
+              grossRevenue: a.grossRevenue || null,
+              laborCost: a.laborCost || null,
+              startDate: a.startDate || null,
+              notes: a.notes || null,
+              partnerName: a.partnerId ? partnerMap.get(a.partnerId) || null : null,
+              schedule: schedule.length > 0 ? schedule.map((s: any) => `${s.day} (${s.cadence})`).join(", ") : null,
+            },
           });
         }
       }
 
-      const allPartners = await storage.getPartners();
       for (const p of allPartners) {
         const pq = p.userId ? await storage.getPartnerQuestionnaireByUserId(p.userId) : null;
         const addr = pq?.mailingAddress || p.region;
@@ -4079,6 +4095,12 @@ ${signature}`;
             address: pq ? [pq.mailingAddress, pq.township, pq.mailingZip].filter(Boolean).join(", ") : p.region || "",
             status: p.status || "active",
             color: "red",
+            details: {
+              email: p.email || null,
+              phone: p.phone || null,
+              region: p.region || null,
+              payRate: p.payRate || null,
+            },
           });
         }
       }
@@ -4091,7 +4113,15 @@ ${signature}`;
             label: w.facilityName || w.facilityAddress,
             address: [w.facilityAddress, w.facilityCity, w.facilityState, w.facilityZip].filter(Boolean).join(", "),
             status: w.status,
-            color: "blue",
+            color: "green",
+            details: {
+              contactName: w.pocName || null,
+              contactPhone: w.pocPhone || null,
+              contactEmail: w.pocEmail || null,
+              priceQuote: w.priceQuote || null,
+              meetingDate: w.meetingDate || null,
+              meetingTime: w.meetingTime || null,
+            },
           });
         }
       }
@@ -4103,8 +4133,14 @@ ${signature}`;
             type: "meeting",
             label: b.facilityName || b.facilityAddress,
             address: b.facilityAddress,
-            status: b.bookingStatus === "scheduled" ? "Booked" : b.bookingStatus || "Pending",
+            status: b.status === "scheduled" ? "Booked" : b.status || "Pending",
             color: "blue",
+            details: {
+              pocName: b.pocName || null,
+              meetingDate: b.walkthroughDate || null,
+              meetingTime: b.walkthroughTime || null,
+              appSetter: b.appSetterName || null,
+            },
           });
         }
       }

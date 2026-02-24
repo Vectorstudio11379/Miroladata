@@ -16,12 +16,13 @@ type MapMarker = {
   color: string;
   lat?: number;
   lng?: number;
+  details?: Record<string, any>;
 };
 
 const MARKER_CONFIG: Record<string, { icon: typeof Building2; bgClass: string; label: string }> = {
   building: { icon: Building2, bgClass: "bg-yellow-500", label: "Buildings" },
   cleaner: { icon: Users, bgClass: "bg-red-500", label: "Cleaners / Partners" },
-  proposal: { icon: Briefcase, bgClass: "bg-blue-500", label: "Sales Proposals" },
+  proposal: { icon: Briefcase, bgClass: "bg-green-500", label: "Sales Proposals" },
   meeting: { icon: CalendarCheck, bgClass: "bg-blue-400", label: "Meetings" },
 };
 
@@ -29,7 +30,7 @@ function getMarkerColor(type: string): string {
   switch (type) {
     case "building": return "#EAB308";
     case "cleaner": return "#EF4444";
-    case "proposal": return "#3B82F6";
+    case "proposal": return "#22C55E";
     case "meeting": return "#60A5FA";
     default: return "#9CA3AF";
   }
@@ -178,21 +179,50 @@ function GeocodedMap({ markers, apiKey }: { markers: MapMarker[]; apiKey: string
               position={{ lat: selectedMarker.lat, lng: selectedMarker.lng }}
               onCloseClick={() => setSelectedMarker(null)}
             >
-              <div className="p-2 min-w-[200px]">
-                <h3 className="font-bold text-sm text-gray-900 mb-1">{selectedMarker.label}</h3>
-                <p className="text-xs text-gray-600 mb-1">{selectedMarker.address}</p>
-                <div className="flex items-center gap-2 mt-1">
+              <div className="p-2 min-w-[240px] max-w-[320px]">
+                <div className="flex items-center gap-2 mb-2">
                   <span
-                    className="inline-block w-3 h-3 rounded-full"
+                    className="inline-block w-3 h-3 rounded-full shrink-0"
                     style={{ backgroundColor: getMarkerColor(selectedMarker.type) }}
                   />
+                  <h3 className="font-bold text-sm text-gray-900">{selectedMarker.label}</h3>
+                </div>
+                <p className="text-xs text-gray-600 mb-1">{selectedMarker.address}</p>
+                <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-medium capitalize text-gray-700">
                     {MARKER_CONFIG[selectedMarker.type]?.label || selectedMarker.type}
                   </span>
+                  <span className="text-xs font-medium capitalize text-gray-600">{selectedMarker.status}</span>
                 </div>
-                <p className="text-xs text-gray-500 mt-1">
-                  Status: <span className="font-medium capitalize">{selectedMarker.status}</span>
-                </p>
+                {selectedMarker.details && (
+                  <div className="border-t border-gray-200 pt-2 mt-1 space-y-1">
+                    {Object.entries(selectedMarker.details).map(([key, value]) => {
+                      if (value === null || value === undefined || value === "") return null;
+                      const labels: Record<string, string> = {
+                        buildingType: "Type", contactName: "Contact", contactEmail: "Email",
+                        contactPhone: "Phone", pointOfContact: "POC", grossRevenue: "Revenue",
+                        laborCost: "Labor Cost", startDate: "Start Date", notes: "Notes",
+                        partnerName: "Partner", schedule: "Schedule", email: "Email",
+                        phone: "Phone", region: "Region", payRate: "Pay Rate",
+                        priceQuote: "Price Quote", meetingDate: "Meeting Date", pocName: "POC",
+                        pocPhone: "POC Phone", pocEmail: "POC Email", meetingTime: "Time",
+                        appSetter: "App Setter",
+                      };
+                      const displayLabel = labels[key] || key;
+                      let displayValue = String(value);
+                      if (key === "grossRevenue" || key === "laborCost" || key === "payRate" || key === "priceQuote") {
+                        const num = parseFloat(displayValue);
+                        displayValue = isNaN(num) ? displayValue : `$${num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                      }
+                      return (
+                        <div key={key} className="flex justify-between gap-2 text-xs">
+                          <span className="text-gray-500 shrink-0">{displayLabel}:</span>
+                          <span className="text-gray-800 font-medium text-right break-words">{displayValue}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </InfoWindow>
           )}
