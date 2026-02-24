@@ -3720,6 +3720,46 @@ ${signature}`;
     }
   });
 
+  app.post("/api/mirobrain/chat", requireVirtualAccess("TOOLS", "mirobrain", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const { message, history } = req.body;
+      if (!message || typeof message !== "string") return res.status(400).json({ message: "Message is required" });
+
+      const conversationHistory = Array.isArray(history) ? history : [];
+
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+
+      const { streamMiroBrainResponse } = await import("./mirobrain");
+      const stream = await streamMiroBrainResponse(message, conversationHistory);
+
+      for await (const chunk of stream) {
+        res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
+      }
+
+      res.write(`data: [DONE]\n\n`);
+      res.end();
+    } catch (err: any) {
+      if (!res.headersSent) {
+        res.status(500).json({ message: err.message });
+      } else {
+        res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
+        res.end();
+      }
+    }
+  });
+
+  app.get("/api/mirobrain/stats", requireVirtualAccess("TOOLS", "mirobrain", "VIEW"), async (_req: Request, res: Response) => {
+    try {
+      const { gatherAppStats } = await import("./mirobrain");
+      const stats = await gatherAppStats();
+      res.json(stats);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   return httpServer;
 }
 

@@ -1,0 +1,353 @@
+import { useState, useRef, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Badge } from "@/components/ui/badge";
+import {
+  Brain, Send, Sparkles, Loader2, BarChart3, Users, Building2,
+  TrendingUp, AlertTriangle, Lightbulb, RotateCcw,
+} from "lucide-react";
+
+interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+interface AppStats {
+  totalLeads: number;
+  cleanLeads: number;
+  flaggedLeads: number;
+  totalAccounts: number;
+  accountsWithSchedule: number;
+  accountsWithoutSchedule: number;
+  totalPartners: number;
+  activePartners: number;
+  totalComplaints: number;
+  openComplaints: number;
+  totalSalespersons: number;
+  totalWalkthroughs: number;
+  wonWalkthroughs: number;
+  lostWalkthroughs: number;
+  totalBookings: number;
+  totalFollowUpCalls: number;
+  totalOpsCalls: number;
+  totalTeamMembers: number;
+  totalNigerianTeam: number;
+  totalFinalWalkthroughs: number;
+  recentActivityCount: number;
+  accountRevenue: { total: number; avg: number };
+}
+
+const SUGGESTION_PROMPTS = [
+  { icon: Lightbulb, text: "What improvements should I make to this app?", color: "text-amber-400" },
+  { icon: TrendingUp, text: "Analyze my sales pipeline and suggest improvements", color: "text-green-400" },
+  { icon: AlertTriangle, text: "What risks or problems should I be aware of?", color: "text-red-400" },
+  { icon: Building2, text: "How can I improve my cleaning operations?", color: "text-blue-400" },
+  { icon: Users, text: "How can I better manage my partners?", color: "text-purple-400" },
+  { icon: BarChart3, text: "Give me a full business health overview", color: "text-cyan-400" },
+];
+
+export default function MiroBrainPage() {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [isStreaming, setIsStreaming] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const { data: stats, isLoading: statsLoading } = useQuery<AppStats>({
+    queryKey: ["/api/mirobrain/stats"],
+  });
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  const sendMessage = async (text: string) => {
+    if (!text.trim() || isStreaming) return;
+    const userMsg: ChatMessage = { role: "user", content: text.trim() };
+    const newMessages = [...messages, userMsg];
+    setMessages(newMessages);
+    setInput("");
+    setIsStreaming(true);
+
+    const assistantMsg: ChatMessage = { role: "assistant", content: "" };
+    setMessages([...newMessages, assistantMsg]);
+
+    try {
+      const res = await fetch("/api/mirobrain/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: text.trim(),
+          history: messages.filter(m => m.content),
+        }),
+      });
+
+      if (!res.ok) throw new Error("Failed to get response");
+
+      const reader = res.body?.getReader();
+      const decoder = new TextDecoder();
+      let accumulated = "";
+      let buffer = "";
+
+      if (reader) {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith("data: ")) continue;
+            const data = trimmed.slice(6);
+            if (data === "[DONE]") continue;
+            try {
+              const parsed = JSON.parse(data);
+              if (parsed.content) {
+                accumulated += parsed.content;
+                setMessages(prev => {
+                  const updated = [...prev];
+                  updated[updated.length - 1] = { role: "assistant", content: accumulated };
+                  return updated;
+                });
+              }
+              if (parsed.error) {
+                accumulated += `\n\n Error: ${parsed.error}`;
+                setMessages(prev => {
+                  const updated = [...prev];
+                  updated[updated.length - 1] = { role: "assistant", content: accumulated };
+                  return updated;
+                });
+              }
+            } catch {
+            }
+          }
+        }
+      }
+    } catch (err: any) {
+      setMessages(prev => {
+        const updated = [...prev];
+        updated[updated.length - 1] = {
+          role: "assistant",
+          content: "Sorry, I encountered an error trying to analyze your data. Please try again.",
+        };
+        return updated;
+      });
+    } finally {
+      setIsStreaming(false);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage(input);
+    }
+  };
+
+  const formatMarkdown = (text: string) => {
+    const lines = text.split("\n");
+    const elements: JSX.Element[] = [];
+    let key = 0;
+
+    for (const line of lines) {
+      if (line.startsWith("### ")) {
+        elements.push(<h3 key={key++} className="font-bold text-base mt-3 mb-1">{line.slice(4)}</h3>);
+      } else if (line.startsWith("## ")) {
+        elements.push(<h2 key={key++} className="font-bold text-lg mt-4 mb-1">{line.slice(3)}</h2>);
+      } else if (line.startsWith("# ")) {
+        elements.push(<h1 key={key++} className="font-bold text-xl mt-4 mb-2">{line.slice(2)}</h1>);
+      } else if (line.match(/^[•\-\*]\s/)) {
+        elements.push(
+          <div key={key++} className="flex gap-2 ml-2 my-0.5">
+            <span className="text-primary shrink-0">•</span>
+            <span>{formatInlineMarkdown(line.replace(/^[•\-\*]\s/, ""))}</span>
+          </div>
+        );
+      } else if (line.match(/^\d+\.\s/)) {
+        const num = line.match(/^(\d+)\.\s/)?.[1];
+        elements.push(
+          <div key={key++} className="flex gap-2 ml-2 my-0.5">
+            <span className="text-primary font-medium shrink-0">{num}.</span>
+            <span>{formatInlineMarkdown(line.replace(/^\d+\.\s/, ""))}</span>
+          </div>
+        );
+      } else if (line.trim() === "") {
+        elements.push(<div key={key++} className="h-2" />);
+      } else {
+        elements.push(<p key={key++} className="my-0.5">{formatInlineMarkdown(line)}</p>);
+      }
+    }
+
+    return elements;
+  };
+
+  const formatInlineMarkdown = (text: string) => {
+    const parts = text.split(/(\*\*.*?\*\*)/g);
+    return parts.map((part, i) => {
+      if (part.startsWith("**") && part.endsWith("**")) {
+        return <strong key={i} className="font-semibold text-foreground">{part.slice(2, -2)}</strong>;
+      }
+      return <span key={i}>{part}</span>;
+    });
+  };
+
+  return (
+    <div className="flex flex-col h-[calc(100vh-4rem)]">
+      <div className="flex items-center justify-between pb-4 border-b border-border">
+        <div className="flex items-center gap-3">
+          <div className="p-2 rounded-lg bg-gradient-to-br from-primary/20 to-purple-500/20 border border-primary/30">
+            <Brain className="w-6 h-6 text-primary" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="heading-mirobrain">
+              MiroBrain
+              <Badge variant="outline" className="text-xs font-normal">AI</Badge>
+            </h1>
+            <p className="text-xs text-muted-foreground">Your intelligent business advisor</p>
+          </div>
+        </div>
+        {messages.length > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setMessages([])}
+            disabled={isStreaming}
+            data-testid="button-new-chat"
+          >
+            <RotateCcw className="w-4 h-4 mr-2" />
+            New Chat
+          </Button>
+        )}
+      </div>
+
+      {stats && !statsLoading && messages.length === 0 && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 py-4">
+          <Card className="bg-card/50 border-border/50">
+            <CardContent className="p-3 text-center">
+              <p className="text-2xl font-bold text-primary" data-testid="stat-leads">{stats.totalLeads.toLocaleString()}</p>
+              <p className="text-xs text-muted-foreground">Total Leads</p>
+            </CardContent>
+          </Card>
+          <Card className="bg-card/50 border-border/50">
+            <CardContent className="p-3 text-center">
+              <p className="text-2xl font-bold text-green-400" data-testid="stat-accounts">{stats.totalAccounts}</p>
+              <p className="text-xs text-muted-foreground">Accounts</p>
+            </CardContent>
+          </Card>
+          <Card className="bg-card/50 border-border/50">
+            <CardContent className="p-3 text-center">
+              <p className="text-2xl font-bold text-blue-400" data-testid="stat-partners">{stats.totalPartners}</p>
+              <p className="text-xs text-muted-foreground">Partners</p>
+            </CardContent>
+          </Card>
+          <Card className="bg-card/50 border-border/50">
+            <CardContent className="p-3 text-center">
+              <p className="text-2xl font-bold text-amber-400" data-testid="stat-complaints">{stats.openComplaints}</p>
+              <p className="text-xs text-muted-foreground">Open Complaints</p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      <div className="flex-1 overflow-y-auto py-4 space-y-4 min-h-0">
+        {messages.length === 0 ? (
+          <div className="flex flex-col items-center justify-center h-full space-y-6">
+            <div className="text-center space-y-2">
+              <div className="p-4 rounded-full bg-gradient-to-br from-primary/20 to-purple-500/20 border border-primary/30 w-fit mx-auto">
+                <Sparkles className="w-8 h-8 text-primary" />
+              </div>
+              <h2 className="text-xl font-semibold">What can I help you with?</h2>
+              <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                I can analyze your business data, suggest improvements, identify risks, and recommend new features for MIRODATA.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-2xl w-full">
+              {SUGGESTION_PROMPTS.map((prompt, i) => (
+                <button
+                  key={i}
+                  onClick={() => sendMessage(prompt.text)}
+                  className="flex items-center gap-3 p-3 rounded-lg border border-border/50 bg-card/30 hover:bg-card/60 hover:border-primary/30 transition-all text-left text-sm"
+                  disabled={isStreaming}
+                  data-testid={`suggestion-${i}`}
+                >
+                  <prompt.icon className={`w-4 h-4 shrink-0 ${prompt.color}`} />
+                  <span className="text-muted-foreground">{prompt.text}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          messages.map((msg, i) => (
+            <div
+              key={i}
+              className={`flex gap-3 ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+              data-testid={`message-${msg.role}-${i}`}
+            >
+              {msg.role === "assistant" && (
+                <div className="shrink-0 mt-1">
+                  <div className="p-1.5 rounded-md bg-gradient-to-br from-primary/20 to-purple-500/20 border border-primary/30">
+                    <Brain className="w-4 h-4 text-primary" />
+                  </div>
+                </div>
+              )}
+              <div
+                className={`rounded-lg px-4 py-3 max-w-[80%] ${
+                  msg.role === "user"
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-card border border-border"
+                }`}
+              >
+                {msg.role === "assistant" ? (
+                  <div className="text-sm leading-relaxed">
+                    {msg.content ? formatMarkdown(msg.content) : (
+                      <div className="flex items-center gap-2 text-muted-foreground">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Analyzing your data...</span>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-sm">{msg.content}</p>
+                )}
+              </div>
+            </div>
+          ))
+        )}
+        <div ref={messagesEndRef} />
+      </div>
+
+      <div className="border-t border-border pt-4 pb-2">
+        <div className="flex gap-2">
+          <Textarea
+            ref={textareaRef}
+            value={input}
+            onChange={e => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Ask MiroBrain anything about your business..."
+            className="resize-none min-h-[44px] max-h-32"
+            rows={1}
+            disabled={isStreaming}
+            data-testid="input-mirobrain-message"
+          />
+          <Button
+            onClick={() => sendMessage(input)}
+            disabled={!input.trim() || isStreaming}
+            className="px-3 shrink-0"
+            data-testid="button-send-message"
+          >
+            {isStreaming ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground mt-2 text-center">
+          MiroBrain analyzes your live app data to provide personalized insights and suggestions
+        </p>
+      </div>
+    </div>
+  );
+}
