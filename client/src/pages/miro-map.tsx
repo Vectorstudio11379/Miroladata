@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { APIProvider, Map, AdvancedMarker, InfoWindow, useMapsLibrary } from "@vis.gl/react-google-maps";
+import { APIProvider, Map, AdvancedMarker, InfoWindow, useMapsLibrary, useMap } from "@vis.gl/react-google-maps";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -59,6 +59,8 @@ function GeocodedMap({ markers, apiKey }: { markers: MapMarker[]; apiKey: string
   });
   const geocodeCache = useRef<Record<string, { lat: number; lng: number } | null>>({});
   const [geocoding, setGeocoding] = useState(true);
+  const map = useMap();
+  const hasFittedBounds = useRef(false);
 
   const geocodingLib = useMapsLibrary("geocoding");
 
@@ -113,6 +115,23 @@ function GeocodedMap({ markers, apiKey }: { markers: MapMarker[]; apiKey: string
     run();
     return () => { cancelled = true; };
   }, [geocodingLib, markers]);
+
+  const coreLib = useMapsLibrary("core");
+
+  useEffect(() => {
+    if (!map || !coreLib || geocoding || hasFittedBounds.current) return;
+    const markersWithCoords = geocodedMarkers.filter(m => m.lat && m.lng);
+    if (markersWithCoords.length === 0) return;
+    hasFittedBounds.current = true;
+    if (markersWithCoords.length === 1) {
+      map.setCenter({ lat: markersWithCoords[0].lat!, lng: markersWithCoords[0].lng! });
+      map.setZoom(14);
+      return;
+    }
+    const bounds = new coreLib.LatLngBounds();
+    markersWithCoords.forEach(m => bounds.extend({ lat: m.lat!, lng: m.lng! }));
+    map.fitBounds(bounds, 60);
+  }, [map, coreLib, geocoding, geocodedMarkers]);
 
   const filteredMarkers = geocodedMarkers.filter(m => filters[m.type]);
 
