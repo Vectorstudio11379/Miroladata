@@ -1105,14 +1105,98 @@ export async function registerRoutes(
   });
 
   app.get("/api/admin/users/:userId/permissions", requireVirtualAccess("ADMIN", "manage_team", "VIEW"), async (req: Request, res: Response) => {
+    const requestingUser = await storage.getUser(req.session.userId!);
+    if (!requestingUser) return res.status(401).json({ message: "Unauthorized" });
+    if (requestingUser.role !== "admin") {
+      const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+      if (!requesterNigerian || requesterNigerian.hierarchyLevel !== "executive") {
+        return res.status(403).json({ message: "Only admins and executives can manage permissions" });
+      }
+    }
     const perms = await storage.getPermissionsByUser(Number(req.params.userId));
     res.json(perms);
   });
 
   app.post("/api/admin/users/:userId/permissions", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
     try {
+      const requestingUser = await storage.getUser(req.session.userId!);
+      if (!requestingUser) return res.status(401).json({ message: "Unauthorized" });
+
+      const isAdmin = requestingUser.role === "admin";
+      if (!isAdmin) {
+        const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+        if (!requesterNigerian || requesterNigerian.hierarchyLevel !== "executive") {
+          return res.status(403).json({ message: "Only admins and executives can manage permissions" });
+        }
+      }
+
       const userId = Number(req.params.userId);
-      const { permissions: permList } = req.body;
+      let { permissions: permList } = req.body;
+
+      if (!isAdmin) {
+        const requesterPerms = await storage.getPermissionsByUser(req.session.userId!);
+        const allSections = await storage.getSections();
+        const { SUBSECTIONS: SUB_DEFS } = await import("@shared/schema");
+
+        const requesterAccessMap = new Map<string, string>();
+        for (const rp of requesterPerms) {
+          if (rp.sectionId && !rp.subsection && !rp.tableId) {
+            requesterAccessMap.set(`section_${rp.sectionId}`, rp.accessLevel);
+          } else if (rp.sectionId && rp.subsection) {
+            requesterAccessMap.set(`section_${rp.sectionId}_sub_${rp.subsection}`, rp.accessLevel);
+          } else if (!rp.sectionId && rp.subsection) {
+            requesterAccessMap.set(`virtual_${rp.subsection}`, rp.accessLevel);
+          }
+        }
+
+        const hasAccess = (key: string): boolean => {
+          const level = requesterAccessMap.get(key);
+          return !!level && level !== "NONE";
+        };
+
+        const getEffectiveLevel = (key: string): string => {
+          return requesterAccessMap.get(key) || "NONE";
+        };
+
+        const capLevel = (requested: string, maxLevel: string): string => {
+          if (maxLevel === "NONE") return "NONE";
+          if (maxLevel === "VIEW" && requested === "EDIT") return "VIEW";
+          return requested;
+        };
+
+        permList = permList.filter((p: any) => {
+          if (p.sectionId && !p.subsection) {
+            const sectionKey = `section_${p.sectionId}`;
+            if (!hasAccess(sectionKey)) return false;
+            p.accessLevel = capLevel(p.accessLevel, getEffectiveLevel(sectionKey));
+            return true;
+          } else if (p.sectionId && p.subsection) {
+            const sectionKey = `section_${p.sectionId}`;
+            const subKey = `section_${p.sectionId}_sub_${p.subsection}`;
+            const effectiveSub = getEffectiveLevel(subKey);
+            const effectiveSection = getEffectiveLevel(sectionKey);
+            const effective = effectiveSub !== "NONE" ? effectiveSub : effectiveSection;
+            if (effective === "NONE") return false;
+            p.accessLevel = capLevel(p.accessLevel, effective);
+            return true;
+          } else if (!p.sectionId && p.subsection) {
+            const virtualKey = `virtual_${p.subsection}`;
+            const directLevel = getEffectiveLevel(virtualKey);
+            if (directLevel !== "NONE") {
+              p.accessLevel = capLevel(p.accessLevel, directLevel);
+              return true;
+            }
+            const parts = p.subsection.split("_");
+            const prefix = parts[0];
+            const sectionKey = `virtual_${prefix}_section`;
+            const sectionLevel = getEffectiveLevel(sectionKey);
+            if (sectionLevel === "NONE") return false;
+            p.accessLevel = capLevel(p.accessLevel, sectionLevel);
+            return true;
+          }
+          return false;
+        });
+      }
 
       await storage.deletePermissionsByUser(userId);
 

@@ -15,8 +15,11 @@ import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
 import { AddressAutocomplete } from "@/components/address-autocomplete";
 import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw, Globe, DollarSign, MapPin, Phone, Mail, Calendar as CalendarIcon, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle, Handshake } from "lucide-react";
+import { useAuth } from "@/lib/auth";
 import type { User, Section, Permission, NigerianTeamMember, PartnerQuestionnaire } from "@shared/schema";
 import { SUBSECTIONS } from "@shared/schema";
+
+type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
 
 type AccountRequest = {
   id: number;
@@ -192,12 +195,47 @@ function NigerianFieldsForm({ fields, setFields, showPosition }: {
   );
 }
 
-function PermissionEditor({ permMap, setPermMap, sections }: {
+function PermissionEditor({ permMap, setPermMap, sections, myPerms }: {
   permMap: Record<string, string>;
   setPermMap: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   sections: Section[];
+  myPerms?: MyPermissions;
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const isUnrestricted = !myPerms || myPerms.isAdmin;
+
+  const hasMyAccess = (sectionType: string, subKey?: string): boolean => {
+    if (isUnrestricted) return true;
+    const access = myPerms?.access?.[sectionType];
+    if (!access) return false;
+    if (subKey) {
+      const subLevel = access[subKey];
+      if (subLevel && subLevel !== "NONE") return true;
+      const sectionLevel = access["_section"];
+      return !!sectionLevel && sectionLevel !== "NONE";
+    }
+    const sectionLevel = access["_section"];
+    return !!sectionLevel && sectionLevel !== "NONE";
+  };
+
+  const getMyMaxLevel = (sectionType: string, subKey?: string): string => {
+    if (isUnrestricted) return "EDIT";
+    const access = myPerms?.access?.[sectionType];
+    if (!access) return "NONE";
+    if (subKey) {
+      const subLevel = access[subKey];
+      if (subLevel && subLevel !== "NONE") return subLevel;
+      return access["_section"] || "NONE";
+    }
+    return access["_section"] || "NONE";
+  };
+
+  const getAllowedOptions = (sectionType: string, subKey?: string): string[] => {
+    const maxLevel = getMyMaxLevel(sectionType, subKey);
+    if (maxLevel === "EDIT") return ["NONE", "VIEW", "EDIT"];
+    if (maxLevel === "VIEW") return ["NONE", "VIEW"];
+    return ["NONE"];
+  };
 
   const getSectionLabel = (st: string) => {
     if (st === "DATA_SHEETS") return "Data Sheets";
@@ -231,6 +269,8 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
     { type: "admin", label: "Admin", description: "Administration" },
   ];
 
+  const filteredSections = sections?.filter(s => hasMyAccess(s.sectionType));
+
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
@@ -239,12 +279,19 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
       <p className="text-xs text-muted-foreground">
         Expand a section to set access per subsection. Subsections without an explicit setting inherit the section level.
       </p>
+      {!isUnrestricted && (
+        <p className="text-xs text-amber-500">
+          You can only assign permissions for areas you have access to.
+        </p>
+      )}
 
-      {sections?.map((section) => {
-        const subs = SUBSECTIONS[section.sectionType];
+      {filteredSections?.map((section) => {
+        const allSubs = SUBSECTIONS[section.sectionType] || [];
+        const subs = allSubs.filter(sub => hasMyAccess(section.sectionType, sub.key));
         const hasSubs = subs && subs.length > 0;
         const isOpen = expanded[`s_${section.id}`] || false;
         const sectionLevel = permMap[`section_${section.id}`] || "NONE";
+        const sectionOptions = getAllowedOptions(section.sectionType);
 
         return (
           <div key={section.id} className="border rounded-lg overflow-hidden">
@@ -273,9 +320,9 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="NONE">None</SelectItem>
-                  <SelectItem value="VIEW">View</SelectItem>
-                  <SelectItem value="EDIT">Edit</SelectItem>
+                  {sectionOptions.map(opt => (
+                    <SelectItem key={opt} value={opt}>{opt === "NONE" ? "None" : opt === "VIEW" ? "View" : "Edit"}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -286,6 +333,7 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
                   const subKey = `section_${section.id}_sub_${sub.key}`;
                   const subLevel = permMap[subKey] || "";
                   const inheritLabel = sectionLevel === "NONE" ? "None" : sectionLevel === "VIEW" ? "View" : "Edit";
+                  const subOptions = getAllowedOptions(section.sectionType, sub.key);
 
                   return (
                     <div key={sub.key} className="flex items-center justify-between gap-3 px-3 py-2 pl-10 border-b last:border-b-0 bg-background">
@@ -306,9 +354,9 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="INHERIT">Inherit ({inheritLabel})</SelectItem>
-                          <SelectItem value="NONE">None</SelectItem>
-                          <SelectItem value="VIEW">View</SelectItem>
-                          <SelectItem value="EDIT">Edit</SelectItem>
+                          {subOptions.map(opt => (
+                            <SelectItem key={opt} value={opt}>{opt === "NONE" ? "None" : opt === "VIEW" ? "View" : "Edit"}</SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
@@ -320,12 +368,14 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
         );
       })}
 
-      {virtualSections.map(({ type, label, description }) => {
-        const subs = SUBSECTIONS[type.toUpperCase()] || [];
+      {virtualSections.filter(({ type }) => hasMyAccess(type.toUpperCase())).map(({ type, label, description }) => {
+        const allSubs = SUBSECTIONS[type.toUpperCase()] || [];
+        const subs = allSubs.filter(sub => hasMyAccess(type.toUpperCase(), sub.key));
         const hasSubs = subs.length > 0;
         const expandKey = `v_${type}`;
         const isOpen = expanded[expandKey] || false;
         const sectionLevel = permMap[`virtual_${type}`] || "NONE";
+        const sectionOptions = getAllowedOptions(type.toUpperCase());
 
         return (
           <div key={type} className="border rounded-lg overflow-hidden">
@@ -354,9 +404,9 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="NONE">None</SelectItem>
-                  <SelectItem value="VIEW">View</SelectItem>
-                  <SelectItem value="EDIT">Edit</SelectItem>
+                  {sectionOptions.map(opt => (
+                    <SelectItem key={opt} value={opt}>{opt === "NONE" ? "None" : opt === "VIEW" ? "View" : "Edit"}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -367,6 +417,7 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
                   const subKey = `virtual_${type}_sub_${sub.key}`;
                   const subLevel = permMap[subKey] || "";
                   const inheritLabel = sectionLevel === "NONE" ? "None" : sectionLevel === "VIEW" ? "View" : "Edit";
+                  const subOptions = getAllowedOptions(type.toUpperCase(), sub.key);
 
                   return (
                     <div key={sub.key} className="flex items-center justify-between gap-3 px-3 py-2 pl-10 border-b last:border-b-0 bg-background">
@@ -387,9 +438,9 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="INHERIT">Inherit ({inheritLabel})</SelectItem>
-                          <SelectItem value="NONE">None</SelectItem>
-                          <SelectItem value="VIEW">View</SelectItem>
-                          <SelectItem value="EDIT">Edit</SelectItem>
+                          {subOptions.map(opt => (
+                            <SelectItem key={opt} value={opt}>{opt === "NONE" ? "None" : opt === "VIEW" ? "View" : "Edit"}</SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
@@ -406,7 +457,12 @@ function PermissionEditor({ permMap, setPermMap, sections }: {
 
 export default function AdminUsers() {
   const { toast } = useToast();
+  const { user: currentUser } = useAuth();
   const [activeTab, setActiveTab] = useState("requests");
+
+  const { data: myPerms } = useQuery<MyPermissions>({
+    queryKey: ["/api/my-permissions"],
+  });
 
   const { data: users, isLoading } = useQuery<User[]>({
     queryKey: ["/api/admin/users"],
@@ -611,6 +667,8 @@ export default function AdminUsers() {
   const nigerianTeam = nigerianTeamData?.members;
   const requesterHierarchy = nigerianTeamData?.requesterHierarchy || "agent";
   const canSeeSalaryTotals = requesterHierarchy === "admin" || requesterHierarchy === "executive";
+  const isAdmin = currentUser?.role === "admin";
+  const canManagePermissions = isAdmin || requesterHierarchy === "executive";
 
   const { data: firedNigerianTeam } = useQuery<NigerianTeamMember[]>({
     queryKey: ["/api/nigerian-team/fired"],
@@ -941,15 +999,17 @@ export default function AdminUsers() {
                       </Badge>
                       {u.role !== "admin" && (
                         <>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => openPermissions(u.id)}
-                            data-testid={`button-permissions-${u.id}`}
-                          >
-                            <Key className="w-3.5 h-3.5 mr-1" />
-                            Permissions
-                          </Button>
+                          {canManagePermissions && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => openPermissions(u.id)}
+                              data-testid={`button-permissions-${u.id}`}
+                            >
+                              <Key className="w-3.5 h-3.5 mr-1" />
+                              Permissions
+                            </Button>
+                          )}
                           <Button
                             variant="outline"
                             size="sm"
@@ -1192,21 +1252,23 @@ export default function AdminUsers() {
                           </div>
                         </div>
                         <div className="flex items-center gap-1 flex-wrap">
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => {
-                              if (m.userId) {
-                                openPermissions(m.userId);
-                              } else {
-                                toast({ title: "No linked account", description: "This member doesn't have a user account yet. They need one to manage permissions.", variant: "destructive" });
-                              }
-                            }}
-                            data-testid={`button-permissions-nigerian-${m.id}`}
-                          >
-                            <Key className="w-3.5 h-3.5 mr-1" />
-                            Permissions
-                          </Button>
+                          {canManagePermissions && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => {
+                                if (m.userId) {
+                                  openPermissions(m.userId);
+                                } else {
+                                  toast({ title: "No linked account", description: "This member doesn't have a user account yet. They need one to manage permissions.", variant: "destructive" });
+                                }
+                              }}
+                              data-testid={`button-permissions-nigerian-${m.id}`}
+                            >
+                              <Key className="w-3.5 h-3.5 mr-1" />
+                              Permissions
+                            </Button>
+                          )}
                           <Button variant="ghost" size="icon" onClick={() => openEditNigerian(m)} data-testid={`button-edit-nigerian-${m.id}`}>
                             <Pencil className="w-4 h-4" />
                           </Button>
@@ -1657,7 +1719,7 @@ export default function AdminUsers() {
 
           {sections && (
             <div className="space-y-4">
-              <PermissionEditor permMap={permMap} setPermMap={setPermMap} sections={sections} />
+              <PermissionEditor permMap={permMap} setPermMap={setPermMap} sections={sections} myPerms={myPerms} />
 
               <Button
                 onClick={() => savePermsMutation.mutate()}
@@ -1737,7 +1799,7 @@ export default function AdminUsers() {
               ) : (
                 <div>
                   <h4 className="text-sm font-semibold mb-3">Assign Access</h4>
-                  <PermissionEditor permMap={approvePermMap} setPermMap={setApprovePermMap} sections={sections} />
+                  <PermissionEditor permMap={approvePermMap} setPermMap={setApprovePermMap} sections={sections} myPerms={myPerms} />
                 </div>
               )}
 
