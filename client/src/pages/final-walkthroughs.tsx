@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -6,10 +6,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import {
-  Video, Trash2, Building2, Users, Calendar, Filter,
+  Video, Trash2, Building2, Users, Calendar, Filter, Upload,
 } from "lucide-react";
 import type { FinalWalkthrough, Partner, CleaningAccount } from "@shared/schema";
 
@@ -23,6 +26,12 @@ export default function FinalWalkthroughsPage() {
   const [filterPartner, setFilterPartner] = useState<string>("all");
   const [filterAccount, setFilterAccount] = useState<string>("all");
   const [deleteTarget, setDeleteTarget] = useState<EnrichedWalkthrough | null>(null);
+  const [showUploadDialog, setShowUploadDialog] = useState(false);
+  const [uploadPartnerId, setUploadPartnerId] = useState("");
+  const [uploadAccountId, setUploadAccountId] = useState("");
+  const [uploadNotes, setUploadNotes] = useState("");
+  const [uploadFiles, setUploadFiles] = useState<File[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const queryParams = new URLSearchParams();
   if (filterPartner !== "all") queryParams.set("partnerId", filterPartner);
@@ -57,6 +66,45 @@ export default function FinalWalkthroughsPage() {
     },
   });
 
+  const uploadMutation = useMutation({
+    mutationFn: async () => {
+      if (uploadFiles.length === 0 || !uploadPartnerId || !uploadAccountId) throw new Error("Missing required fields");
+      const formData = new FormData();
+      uploadFiles.forEach(f => formData.append("files", f));
+      formData.append("partnerId", uploadPartnerId);
+      formData.append("accountId", uploadAccountId);
+      if (uploadNotes) formData.append("notes", uploadNotes);
+      const res = await fetch("/api/final-walkthroughs", {
+        method: "POST",
+        body: formData,
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.message || "Upload failed");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/final-walkthroughs"] });
+      toast({ title: "Walkthrough uploaded successfully" });
+      setShowUploadDialog(false);
+      setUploadPartnerId("");
+      setUploadAccountId("");
+      setUploadNotes("");
+      setUploadFiles([]);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const partnerAccounts = accounts?.filter(a => a.partnerId === Number(uploadPartnerId)) || [];
+
+  const handlePartnerChange = (val: string) => {
+    setUploadPartnerId(val);
+    setUploadAccountId("");
+  };
+
   const formatDate = (d: string | Date) => {
     const date = new Date(d);
     return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
@@ -72,6 +120,14 @@ export default function FinalWalkthroughsPage() {
           </h1>
           <p className="text-sm text-muted-foreground mt-1">Post-cleaning walkthrough videos uploaded by partners</p>
         </div>
+        <Button
+          onClick={() => setShowUploadDialog(true)}
+          className="bg-primary hover:bg-primary/90"
+          data-testid="button-upload-walkthrough"
+        >
+          <Upload className="w-4 h-4 mr-2" />
+          Upload Walkthrough
+        </Button>
       </div>
 
       <div className="flex flex-wrap gap-3 items-center">
@@ -194,6 +250,95 @@ export default function FinalWalkthroughsPage() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+      )}
+
+      {showUploadDialog && (
+        <Dialog open onOpenChange={() => setShowUploadDialog(false)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Upload className="w-5 h-5 text-primary" />
+                Upload Final Walkthrough
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label>Partner</Label>
+                <Select value={uploadPartnerId} onValueChange={handlePartnerChange}>
+                  <SelectTrigger data-testid="select-upload-partner">
+                    <SelectValue placeholder="Select a partner" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {partners?.map(p => (
+                      <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Account</Label>
+                {uploadPartnerId ? (
+                  partnerAccounts.length > 0 ? (
+                    <Select value={uploadAccountId} onValueChange={setUploadAccountId}>
+                      <SelectTrigger data-testid="select-upload-account">
+                        <SelectValue placeholder="Select an account" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {partnerAccounts.map(a => (
+                          <SelectItem key={a.id} value={String(a.id)}>{a.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">No accounts assigned to this partner.</p>
+                  )
+                ) : (
+                  <p className="text-sm text-muted-foreground">Select a partner first.</p>
+                )}
+              </div>
+              <div className="space-y-2">
+                <Label>Video Files</Label>
+                <p className="text-xs text-muted-foreground">You can select multiple clips — they'll be automatically combined into one video.</p>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="video/*"
+                  multiple
+                  className="block w-full text-sm text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:bg-primary file:text-primary-foreground hover:file:bg-primary/90 cursor-pointer"
+                  onChange={(e) => setUploadFiles(e.target.files ? Array.from(e.target.files) : [])}
+                  data-testid="input-upload-video"
+                />
+                {uploadFiles.length > 0 && (
+                  <div className="text-xs text-muted-foreground space-y-0.5">
+                    {uploadFiles.map((f, i) => (
+                      <p key={i}>{f.name} ({(f.size / 1024 / 1024).toFixed(1)} MB)</p>
+                    ))}
+                    {uploadFiles.length > 1 && (
+                      <p className="text-amber-400">These {uploadFiles.length} clips will be combined into one video.</p>
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="space-y-2">
+                <Label>Notes (optional)</Label>
+                <Textarea
+                  value={uploadNotes}
+                  onChange={(e) => setUploadNotes(e.target.value)}
+                  placeholder="Any notes about this walkthrough..."
+                  data-testid="input-upload-notes"
+                />
+              </div>
+              <Button
+                className="w-full"
+                onClick={() => uploadMutation.mutate()}
+                disabled={!uploadPartnerId || !uploadAccountId || uploadFiles.length === 0 || uploadMutation.isPending}
+                data-testid="button-submit-walkthrough"
+              >
+                {uploadMutation.isPending ? (uploadFiles.length > 1 ? "Combining & Uploading..." : "Uploading...") : "Upload Walkthrough"}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

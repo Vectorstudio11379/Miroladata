@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { LogOut, Building2, MapPin, Phone, Mail, Calendar, FileText, Clock, User2, Video, Upload, Trash2 } from "lucide-react";
+import { LogOut, Building2, MapPin, Phone, Mail, Calendar, FileText, Clock, User2, Users, Video, Upload, Trash2 } from "lucide-react";
 import type { CleaningAccount, Partner, FinalWalkthrough } from "@shared/schema";
 
 type CleaningScheduleEntry = { day: string; cadence: string };
@@ -274,7 +274,12 @@ export default function PartnerDashboard() {
                   <Button
                     size="sm"
                     className="bg-red-600 hover:bg-red-700"
-                    onClick={() => setShowUploadDialog(true)}
+                    onClick={() => {
+                      if (accounts && accounts.length === 1) {
+                        setUploadAccountId(String(accounts[0].id));
+                      }
+                      setShowUploadDialog(true);
+                    }}
                     data-testid="button-upload-walkthrough"
                   >
                     <Upload className="h-4 w-4 mr-2" />
@@ -347,17 +352,31 @@ export default function PartnerDashboard() {
             </DialogHeader>
             <div className="space-y-4">
               <div className="space-y-2">
+                <Label className="text-zinc-300">Partner</Label>
+                <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-300 text-sm">
+                  <Users className="w-4 h-4 text-zinc-500" />
+                  {partner?.name || "You"}
+                </div>
+              </div>
+              <div className="space-y-2">
                 <Label className="text-zinc-300">Account</Label>
-                <Select value={uploadAccountId} onValueChange={setUploadAccountId}>
-                  <SelectTrigger className="bg-zinc-800 border-zinc-700" data-testid="select-upload-account">
-                    <SelectValue placeholder="Select an account" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {accounts?.map(a => (
-                      <SelectItem key={a.id} value={String(a.id)}>{a.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {accounts && accounts.length === 1 ? (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-300 text-sm">
+                    <Building2 className="w-4 h-4 text-zinc-500" />
+                    {accounts[0].name}
+                  </div>
+                ) : (
+                  <Select value={uploadAccountId} onValueChange={setUploadAccountId}>
+                    <SelectTrigger className="bg-zinc-800 border-zinc-700" data-testid="select-upload-account">
+                      <SelectValue placeholder="Select an account" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {accounts?.map(a => (
+                        <SelectItem key={a.id} value={String(a.id)}>{a.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
               </div>
               <div className="space-y-2">
                 <Label className="text-zinc-300">Video Files</Label>

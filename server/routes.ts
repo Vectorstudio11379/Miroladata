@@ -2825,6 +2825,60 @@ ${signature}`;
     }
   });
 
+  app.post("/api/final-walkthroughs", requireAuth, upload.array("files", 10), async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "final_walkthroughs", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const files = req.files as Express.Multer.File[];
+      if (!files || files.length === 0) return res.status(400).json({ message: "No files uploaded" });
+      const partnerId = Number(req.body.partnerId);
+      const accountId = Number(req.body.accountId);
+      if (!partnerId || !accountId) return res.status(400).json({ message: "Partner and account required" });
+
+      const ts = Date.now();
+      let finalFilename: string;
+      let originalName: string;
+
+      if (files.length === 1) {
+        finalFilename = `walkthrough_${partnerId}_${accountId}_${ts}_${files[0].originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+        fs.writeFileSync(path.join(walkthroughsDir, finalFilename), files[0].buffer);
+        originalName = files[0].originalname;
+      } else {
+        const tempFiles: string[] = [];
+        for (let i = 0; i < files.length; i++) {
+          const tempName = `temp_${partnerId}_${ts}_${i}${path.extname(files[i].originalname) || ".mp4"}`;
+          const tempPath = path.join(walkthroughsDir, tempName);
+          fs.writeFileSync(tempPath, files[i].buffer);
+          tempFiles.push(tempPath);
+        }
+        const listFile = path.join(walkthroughsDir, `concat_${partnerId}_${ts}.txt`);
+        const listContent = tempFiles.map(f => `file '${f}'`).join("\n");
+        fs.writeFileSync(listFile, listContent);
+        finalFilename = `walkthrough_${partnerId}_${accountId}_${ts}_combined.mp4`;
+        const outputPath = path.join(walkthroughsDir, finalFilename);
+        const { execSync } = require("child_process");
+        try {
+          execSync(`ffmpeg -f concat -safe 0 -i "${listFile}" -c copy "${outputPath}" -y`, { timeout: 120000 });
+        } catch (ffErr: any) {
+          execSync(`ffmpeg -f concat -safe 0 -i "${listFile}" -c:v libx264 -c:a aac "${outputPath}" -y`, { timeout: 300000 });
+        }
+        for (const tf of tempFiles) { try { fs.unlinkSync(tf); } catch {} }
+        try { fs.unlinkSync(listFile); } catch {}
+        originalName = `combined_${files.length}_clips.mp4`;
+      }
+
+      const fw = await storage.createFinalWalkthrough({
+        partnerId,
+        accountId,
+        filename: finalFilename,
+        originalName,
+        notes: req.body.notes || null,
+      });
+      res.status(201).json(fw);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.delete("/api/final-walkthroughs/:id", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "final_walkthroughs", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
