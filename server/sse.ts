@@ -23,6 +23,9 @@ function sendToUser(userId: number, event: string, data: any) {
     if (client.userId === userId) {
       try {
         client.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        if (typeof (client.res as any).flush === "function") {
+          (client.res as any).flush();
+        }
       } catch {}
     }
   }

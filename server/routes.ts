@@ -1442,6 +1442,14 @@ export async function registerRoutes(
       const member = await storage.getNigerianTeamMember(id);
       if (!member) return res.status(404).json({ message: "Member not found" });
       if (member.firedAt) return res.status(400).json({ message: "Member is already fired" });
+      const requestingUser = await storage.getUser(req.session.userId!);
+      if (requestingUser?.role !== "admin") {
+        const requesterNg = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+        const HR: Record<string, number> = { agent: 0, commander: 1, executive: 2 };
+        if ((HR[requesterNg?.hierarchyLevel || "agent"] ?? 0) <= (HR[member.hierarchyLevel || "agent"] ?? 0)) {
+          return res.status(403).json({ message: "You can only fire members below your hierarchy level" });
+        }
+      }
       const fired = await storage.fireNigerianTeamMember(id);
       res.json(fired);
     } catch (err: any) {
@@ -1535,6 +1543,16 @@ export async function registerRoutes(
 
   app.patch("/api/nigerian-team/:id", requireVirtualAccess("ADMIN", "nigerian_team", "EDIT"), async (req: Request, res: Response) => {
     try {
+      const target = await storage.getNigerianTeamMember(Number(req.params.id));
+      if (!target) return res.status(404).json({ message: "Member not found" });
+      const requestingUser = await storage.getUser(req.session.userId!);
+      if (requestingUser?.role !== "admin") {
+        const requesterNg = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+        const HR: Record<string, number> = { agent: 0, commander: 1, executive: 2 };
+        if ((HR[requesterNg?.hierarchyLevel || "agent"] ?? 0) <= (HR[target.hierarchyLevel || "agent"] ?? 0)) {
+          return res.status(403).json({ message: "You can only edit members below your hierarchy level" });
+        }
+      }
       const updated = await storage.updateNigerianTeamMember(Number(req.params.id), req.body);
       if (!updated) return res.status(404).json({ message: "Member not found" });
       res.json(updated);
@@ -1545,6 +1563,16 @@ export async function registerRoutes(
 
   app.delete("/api/nigerian-team/:id", requireVirtualAccess("ADMIN", "nigerian_team", "EDIT"), async (req: Request, res: Response) => {
     try {
+      const target = await storage.getNigerianTeamMember(Number(req.params.id));
+      if (!target) return res.status(404).json({ message: "Member not found" });
+      const requestingUser = await storage.getUser(req.session.userId!);
+      if (requestingUser?.role !== "admin") {
+        const requesterNg = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+        const HR: Record<string, number> = { agent: 0, commander: 1, executive: 2 };
+        if ((HR[requesterNg?.hierarchyLevel || "agent"] ?? 0) <= (HR[target.hierarchyLevel || "agent"] ?? 0)) {
+          return res.status(403).json({ message: "You can only delete members below your hierarchy level" });
+        }
+      }
       await storage.deleteNigerianTeamMember(Number(req.params.id));
       res.json({ success: true });
     } catch (err: any) {
@@ -5494,6 +5522,7 @@ ${signature}`;
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     });
+    res.flushHeaders();
     res.write(":\n\n");
 
     addSSEClient(userId, res);
@@ -5514,8 +5543,14 @@ ${signature}`;
       if (!conv) return res.status(404).json({ message: "Conversation not found" });
 
       const sender = await storage.getUser(userId);
-      const recipientId = conv.partnerId === userId ? conv.teamMemberId : conv.partnerId;
-      broadcastTyping(conv.id, userId, sender?.name || "Unknown", recipientId);
+      if (conv.partnerId === userId) {
+        broadcastTyping(conv.id, userId, sender?.name || "Unknown", conv.teamMemberId);
+      } else if (conv.teamMemberId === userId) {
+        broadcastTyping(conv.id, userId, sender?.name || "Unknown", conv.partnerId);
+      } else {
+        broadcastTyping(conv.id, userId, sender?.name || "Unknown", conv.partnerId);
+        broadcastTyping(conv.id, userId, sender?.name || "Unknown", conv.teamMemberId);
+      }
       res.json({ ok: true });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -5610,7 +5645,7 @@ ${signature}`;
 
   // ==================== Admin: Password Management ====================
 
-  app.get("/api/admin/credentials", requireAdmin, async (req: Request, res: Response) => {
+  app.get("/api/admin/credentials", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const allUsers = await storage.getAllUsers();
       const credentials = allUsers.map(u => ({
@@ -5627,7 +5662,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/admin/users/:id/reset-password", requireAdmin, async (req: Request, res: Response) => {
+  app.post("/api/admin/users/:id/reset-password", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const userId = Number(req.params.id);
       const { newPassword } = req.body;

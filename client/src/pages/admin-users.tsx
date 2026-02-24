@@ -555,8 +555,10 @@ export default function AdminUsers() {
   const [newPassword, setNewPassword] = useState("");
   const [credentialsSearch, setCredentialsSearch] = useState("");
 
+  const canSeeCredentialsEarly = currentUser?.role === "admin" || myPerms?.access?.ADMIN?.manage_team === "EDIT";
   const { data: credentials } = useQuery<{ id: number; username: string; name: string; role: string; createdAt: string }[]>({
     queryKey: ["/api/admin/credentials"],
+    enabled: !!canSeeCredentialsEarly,
   });
 
   const resetPasswordMutation = useMutation({
@@ -725,6 +727,16 @@ export default function AdminUsers() {
   const hasManageTeamEdit = myPerms?.access?.ADMIN?.manage_team === "EDIT";
   const canApproveRequests = isAdmin || requesterHierarchy === "executive" || requesterHierarchy === "commander" || hasManageTeamEdit;
   const canSeeFiredMembers = !!hasFiredMembersAccess;
+  const canSeeCredentials = isAdmin || hasManageTeamEdit;
+
+  const HIERARCHY_RANK: Record<string, number> = { agent: 0, commander: 1, executive: 2 };
+  const requesterRank = requesterHierarchy === "admin" ? 999 : (HIERARCHY_RANK[requesterHierarchy] ?? 0);
+  const canActOnMember = (memberLevel: string) => {
+    if (isAdmin) return true;
+    const memberRank = HIERARCHY_RANK[memberLevel || "agent"] ?? 0;
+    return requesterRank > memberRank;
+  };
+  const canAddMembers = isAdmin || requesterHierarchy === "executive" || requesterHierarchy === "commander";
 
   const { data: firedNigerianTeam } = useQuery<NigerianTeamMember[]>({
     queryKey: ["/api/nigerian-team/fired"],
@@ -934,10 +946,12 @@ export default function AdminUsers() {
               </Badge>
             )}
           </TabsTrigger>
-          <TabsTrigger value="credentials" className="gap-2" data-testid="tab-credentials">
-            <Key className="w-4 h-4" />
-            Credentials
-          </TabsTrigger>
+          {canSeeCredentials && (
+            <TabsTrigger value="credentials" className="gap-2" data-testid="tab-credentials">
+              <Key className="w-4 h-4" />
+              Credentials
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="requests" className="space-y-4 mt-4">
@@ -1231,14 +1245,16 @@ export default function AdminUsers() {
                 <h2 className="text-lg font-bold text-green-900">Nigerian Team Members</h2>
                 <p className="text-sm text-green-800/70">{(nigerianTeam || []).filter(m => m.status === "active").length} active staff</p>
               </div>
-              <Button
-                className="bg-green-700 text-white border border-green-800"
-                onClick={() => { resetNigerianForm(); setShowNigerianForm(true); }}
-                data-testid="button-add-nigerian"
-              >
-                <Plus className="w-4 h-4 mr-1" />
-                Add Member
-              </Button>
+              {canAddMembers && (
+                <Button
+                  className="bg-green-700 text-white border border-green-800"
+                  onClick={() => { resetNigerianForm(); setShowNigerianForm(true); }}
+                  data-testid="button-add-nigerian"
+                >
+                  <Plus className="w-4 h-4 mr-1" />
+                  Add Member
+                </Button>
+              )}
             </div>
 
             {canSeeSalaryTotals && (
@@ -1317,41 +1333,45 @@ export default function AdminUsers() {
                             {m.notes && <p className="text-xs text-muted-foreground italic">{m.notes}</p>}
                           </div>
                         </div>
-                        <div className="flex items-center gap-1 flex-wrap">
-                          {canManagePermissions && (
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => {
-                                if (m.userId) {
-                                  openPermissions(m.userId);
-                                } else {
-                                  toast({ title: "No linked account", description: "This member doesn't have a user account yet. They need one to manage permissions.", variant: "destructive" });
-                                }
-                              }}
-                              data-testid={`button-permissions-nigerian-${m.id}`}
-                            >
-                              <Key className="w-3.5 h-3.5 mr-1" />
-                              Permissions
+                        {canActOnMember(m.hierarchyLevel || "agent") && (
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {canManagePermissions && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => {
+                                  if (m.userId) {
+                                    openPermissions(m.userId);
+                                  } else {
+                                    toast({ title: "No linked account", description: "This member doesn't have a user account yet. They need one to manage permissions.", variant: "destructive" });
+                                  }
+                                }}
+                                data-testid={`button-permissions-nigerian-${m.id}`}
+                              >
+                                <Key className="w-3.5 h-3.5 mr-1" />
+                                Permissions
+                              </Button>
+                            )}
+                            <Button variant="ghost" size="icon" onClick={() => openEditNigerian(m)} data-testid={`button-edit-nigerian-${m.id}`}>
+                              <Pencil className="w-4 h-4" />
                             </Button>
-                          )}
-                          <Button variant="ghost" size="icon" onClick={() => openEditNigerian(m)} data-testid={`button-edit-nigerian-${m.id}`}>
-                            <Pencil className="w-4 h-4" />
-                          </Button>
-                          <Button variant="ghost" size="icon" className="text-red-500" onClick={() => deleteNigerianMutation.mutate(m.id)} data-testid={`button-delete-nigerian-${m.id}`}>
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            className="ml-1"
-                            onClick={() => setFireNigerianConfirmId(m.id)}
-                            data-testid={`button-fire-nigerian-${m.id}`}
-                          >
-                            <Flame className="w-3.5 h-3.5 mr-1" />
-                            <span className="font-black">YOU'RE FIRED</span>
-                          </Button>
-                        </div>
+                            <Button variant="ghost" size="icon" className="text-red-500" onClick={() => deleteNigerianMutation.mutate(m.id)} data-testid={`button-delete-nigerian-${m.id}`}>
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                            {canSeeFiredMembers && (
+                              <Button
+                                variant="destructive"
+                                size="sm"
+                                className="ml-1"
+                                onClick={() => setFireNigerianConfirmId(m.id)}
+                                data-testid={`button-fire-nigerian-${m.id}`}
+                              >
+                                <Flame className="w-3.5 h-3.5 mr-1" />
+                                <span className="font-black">YOU'RE FIRED</span>
+                              </Button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </CardContent>
                   </Card>
