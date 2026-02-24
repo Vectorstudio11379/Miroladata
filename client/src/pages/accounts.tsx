@@ -1275,7 +1275,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
         </Card>
       )}
 
-      {canViewSensitive && (
+      {canViewSensitive && user?.role === "admin" && (
         <AccountBilling accountId={id} canEdit={canEditSensitive} />
       )}
 

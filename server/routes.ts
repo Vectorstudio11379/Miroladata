@@ -2139,11 +2139,22 @@ export async function registerRoutes(
 
   // ==================== BILLING ====================
 
-  app.get("/api/stripe/config", requireAuth, (_req: Request, res: Response) => {
+  async function requireAdminRole(req: Request, res: Response): Promise<boolean> {
+    const u = await storage.getUser(req.session.userId!);
+    if (!u || u.role !== "admin") {
+      res.status(403).json({ message: "Admin access required" });
+      return false;
+    }
+    return true;
+  }
+
+  app.get("/api/stripe/config", requireAuth, async (req: Request, res: Response) => {
+    if (!(await requireAdminRole(req, res))) return;
     res.json({ publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || "" });
   });
 
   app.post("/api/cleaning-accounts/:id/stripe-customer", requireAuth, async (req: Request, res: Response) => {
+    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const account = await storage.getCleaningAccount(Number(req.params.id));
@@ -2157,6 +2168,7 @@ export async function registerRoutes(
   });
 
   app.get("/api/cleaning-accounts/:id/setup-intent", requireAuth, async (req: Request, res: Response) => {
+    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const account = await storage.getCleaningAccount(Number(req.params.id));
@@ -2173,6 +2185,7 @@ export async function registerRoutes(
   });
 
   app.get("/api/cleaning-accounts/:id/payment-methods", requireAuth, async (req: Request, res: Response) => {
+    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW"))) return res.status(403).json({ message: "No access" });
     try {
       const account = await storage.getCleaningAccount(Number(req.params.id));
@@ -2191,6 +2204,7 @@ export async function registerRoutes(
   });
 
   app.post("/api/cleaning-accounts/:id/payment-methods", requireAuth, async (req: Request, res: Response) => {
+    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const account = await storage.getCleaningAccount(Number(req.params.id));
@@ -2215,6 +2229,7 @@ export async function registerRoutes(
   });
 
   app.delete("/api/payment-methods/:pmId", requireAuth, async (req: Request, res: Response) => {
+    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       await removePaymentMethod(req.params.pmId);
@@ -2225,6 +2240,7 @@ export async function registerRoutes(
   });
 
   app.get("/api/cleaning-accounts/:id/billing-schedule", requireAuth, async (req: Request, res: Response) => {
+    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW"))) return res.status(403).json({ message: "No access" });
     try {
       const accountId = Number(req.params.id);
@@ -2236,6 +2252,7 @@ export async function registerRoutes(
   });
 
   app.post("/api/cleaning-accounts/:id/billing-schedule", requireAuth, async (req: Request, res: Response) => {
+    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const accountId = Number(req.params.id);
@@ -2261,6 +2278,7 @@ export async function registerRoutes(
   });
 
   app.patch("/api/billing-schedules/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const scheduleId = Number(req.params.id);
@@ -2284,6 +2302,7 @@ export async function registerRoutes(
   });
 
   app.delete("/api/billing-schedules/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const [deleted] = await db.delete(billingSchedules).where(eq(billingSchedules.id, Number(req.params.id))).returning();
@@ -2295,6 +2314,7 @@ export async function registerRoutes(
   });
 
   app.get("/api/cleaning-accounts/:id/billing-history", requireAuth, async (req: Request, res: Response) => {
+    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW"))) return res.status(403).json({ message: "No access" });
     try {
       const accountId = Number(req.params.id);
@@ -2306,6 +2326,7 @@ export async function registerRoutes(
   });
 
   app.post("/api/cleaning-accounts/:id/charge", requireAuth, async (req: Request, res: Response) => {
+    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const accountId = Number(req.params.id);
