@@ -36,6 +36,7 @@ import FinalWalkthroughsPage from "@/pages/final-walkthroughs";
 import MiroBrainPage from "@/pages/mirobrain";
 import MiroscrapePage from "@/pages/miroscrape";
 import MisconductTrackerPage from "@/pages/misconduct-tracker";
+import PaymentTrackerPage from "@/pages/payment-tracker";
 import QualityChecksPage from "@/pages/quality-checks";
 import MiroChatPage from "@/pages/mirochat";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -171,6 +172,7 @@ function AuthenticatedLayout() {
               <Route path="/mirobrain" component={MiroBrainPage} />
               <Route path="/miroscrape" component={MiroscrapePage} />
               <Route path="/admin/misconduct" component={MisconductTrackerPage} />
+              <Route path="/admin/payment-tracker" component={PaymentTrackerPage} />
               <Route path="/chat" component={MiroChatPage} />
               <Route component={NotFound} />
             </Switch>

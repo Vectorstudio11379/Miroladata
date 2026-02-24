@@ -49,6 +49,8 @@ import {
   type MirobrainConversation,
   misconductLogs,
   type MisconductLog, type InsertMisconductLog,
+  nigerianPayments,
+  type NigerianPayment, type InsertNigerianPayment,
   qualityChecks, qualityCheckMedia,
   type QualityCheck, type InsertQualityCheck,
   type QualityCheckMedia, type InsertQualityCheckMedia,
@@ -306,6 +308,11 @@ export interface IStorage {
   createMisconductLog(data: InsertMisconductLog): Promise<MisconductLog>;
   getMisconductLogs(filters?: { teamMemberId?: number }): Promise<MisconductLog[]>;
   deleteMisconductLog(id: number): Promise<void>;
+
+  createNigerianPayment(data: InsertNigerianPayment): Promise<NigerianPayment>;
+  getNigerianPayments(filters?: { teamMemberId?: number; recipientType?: string; category?: string }): Promise<NigerianPayment[]>;
+  getNigerianPayment(id: number): Promise<NigerianPayment | undefined>;
+  deleteNigerianPayment(id: number): Promise<void>;
 
   createQualityCheck(data: InsertQualityCheck): Promise<QualityCheck>;
   getQualityChecks(filters?: { accountId?: number; partnerId?: number }): Promise<QualityCheck[]>;
@@ -1622,6 +1629,31 @@ export class DatabaseStorage implements IStorage {
 
   async deleteMisconductLog(id: number): Promise<void> {
     await db.delete(misconductLogs).where(eq(misconductLogs.id, id));
+  }
+
+  async createNigerianPayment(data: InsertNigerianPayment): Promise<NigerianPayment> {
+    const [payment] = await db.insert(nigerianPayments).values(data).returning();
+    return payment;
+  }
+
+  async getNigerianPayments(filters?: { teamMemberId?: number; recipientType?: string; category?: string }): Promise<NigerianPayment[]> {
+    const conditions: any[] = [];
+    if (filters?.teamMemberId) conditions.push(eq(nigerianPayments.teamMemberId, filters.teamMemberId));
+    if (filters?.recipientType) conditions.push(eq(nigerianPayments.recipientType, filters.recipientType));
+    if (filters?.category) conditions.push(eq(nigerianPayments.category, filters.category));
+    if (conditions.length > 0) {
+      return db.select().from(nigerianPayments).where(and(...conditions)).orderBy(desc(nigerianPayments.createdAt));
+    }
+    return db.select().from(nigerianPayments).orderBy(desc(nigerianPayments.createdAt));
+  }
+
+  async getNigerianPayment(id: number): Promise<NigerianPayment | undefined> {
+    const [payment] = await db.select().from(nigerianPayments).where(eq(nigerianPayments.id, id));
+    return payment;
+  }
+
+  async deleteNigerianPayment(id: number): Promise<void> {
+    await db.delete(nigerianPayments).where(eq(nigerianPayments.id, id));
   }
 
   async createQualityCheck(data: InsertQualityCheck): Promise<QualityCheck> {

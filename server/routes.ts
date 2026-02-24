@@ -1513,8 +1513,21 @@ export async function registerRoutes(
 
     const filtered = members.map(m => {
       const memberRank = HIERARCHY_RANK[m.hierarchyLevel || "agent"] ?? 0;
+      const isSelf = requesterNigerian && m.id === requesterNigerian.id;
+      if (isSelf) return m;
       if (memberRank >= requesterRank) {
-        return { ...m, salary: null };
+        return {
+          ...m,
+          salary: null,
+          address: null,
+          city: null,
+          state: null,
+          phone: null,
+          email: null,
+          position: null,
+          notes: null,
+          startDate: null,
+        };
       }
       return m;
     });
@@ -1533,8 +1546,20 @@ export async function registerRoutes(
     const HIERARCHY_RANK: Record<string, number> = { agent: 0, commander: 1, executive: 2 };
     const requesterRank = HIERARCHY_RANK[requesterLevel] ?? 0;
     const memberRank = HIERARCHY_RANK[member.hierarchyLevel || "agent"] ?? 0;
-    if (memberRank >= requesterRank) {
-      return res.json({ ...member, salary: null });
+    const isSelf = requesterNigerian && member.id === requesterNigerian.id;
+    if (!isSelf && memberRank >= requesterRank) {
+      return res.json({
+        ...member,
+        salary: null,
+        address: null,
+        city: null,
+        state: null,
+        phone: null,
+        email: null,
+        position: null,
+        notes: null,
+        startDate: null,
+      });
     }
     res.json(member);
   });
@@ -5023,6 +5048,182 @@ ${signature}`;
         action: "Deleted misconduct log",
         category: "misconduct",
         details: `Deleted misconduct log #${req.params.id}`,
+      });
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // Nigerian Payment Tracker routes
+  app.get("/api/nigerian-payments", requireVirtualAccess("ADMIN", "nigerian_payments", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const filters: any = {};
+      if (req.query.teamMemberId) filters.teamMemberId = Number(req.query.teamMemberId);
+      if (req.query.recipientType) filters.recipientType = String(req.query.recipientType);
+      if (req.query.category) filters.category = String(req.query.category);
+      const payments = await storage.getNigerianPayments(filters);
+      const members = await storage.getNigerianTeamMembers();
+      const users = await storage.getAllUsers();
+      const enriched = payments.map(p => ({
+        ...p,
+        teamMemberName: p.teamMemberId ? members.find(m => m.id === p.teamMemberId)?.name : null,
+        loggedByName: users.find(u => u.id === p.loggedById)?.username || "Unknown",
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/nigerian-payments/stats", requireVirtualAccess("ADMIN", "nigerian_payments", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const payments = await storage.getNigerianPayments();
+      const members = await storage.getNigerianTeamMembers();
+
+      const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
+      const totalPayments = payments.length;
+
+      const byRecipient: Record<string, { name: string; total: number; count: number }> = {};
+      for (const p of payments) {
+        const key = p.recipientType === "team_member" && p.teamMemberId
+          ? `member_${p.teamMemberId}`
+          : `outsider_${p.outsiderName || "Unknown"}`;
+        const name = p.recipientType === "team_member" && p.teamMemberId
+          ? members.find(m => m.id === p.teamMemberId)?.name || "Unknown"
+          : p.outsiderName || "Unknown Outsider";
+        if (!byRecipient[key]) byRecipient[key] = { name, total: 0, count: 0 };
+        byRecipient[key].total += p.amount;
+        byRecipient[key].count++;
+      }
+
+      const recipientStats = Object.values(byRecipient).sort((a, b) => b.total - a.total);
+      const mostPaid = recipientStats[0] || null;
+      const leastPaid = recipientStats.length > 0 ? recipientStats[recipientStats.length - 1] : null;
+
+      const byCategory: Record<string, { total: number; count: number }> = {};
+      for (const p of payments) {
+        if (!byCategory[p.category]) byCategory[p.category] = { total: 0, count: 0 };
+        byCategory[p.category].total += p.amount;
+        byCategory[p.category].count++;
+      }
+
+      const byMonth: Record<string, { total: number; count: number }> = {};
+      for (const p of payments) {
+        const month = p.date.substring(0, 7);
+        if (!byMonth[month]) byMonth[month] = { total: 0, count: 0 };
+        byMonth[month].total += p.amount;
+        byMonth[month].count++;
+      }
+
+      const teamMemberTotal = payments.filter(p => p.recipientType === "team_member").reduce((s, p) => s + p.amount, 0);
+      const outsiderTotal = payments.filter(p => p.recipientType === "outsider").reduce((s, p) => s + p.amount, 0);
+      const teamMemberCount = payments.filter(p => p.recipientType === "team_member").length;
+      const outsiderCount = payments.filter(p => p.recipientType === "outsider").length;
+
+      const avgPayment = totalPayments > 0 ? totalPaid / totalPayments : 0;
+      const amounts = payments.map(p => p.amount);
+      const largestPayment = amounts.length > 0 ? Math.max(...amounts) : 0;
+      const smallestPayment = amounts.length > 0 ? Math.min(...amounts) : 0;
+
+      const now = new Date();
+      const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      const thisMonthTotal = byMonth[thisMonth]?.total || 0;
+      const thisMonthCount = byMonth[thisMonth]?.count || 0;
+
+      res.json({
+        totalPaid,
+        totalPayments,
+        avgPayment,
+        largestPayment,
+        smallestPayment,
+        mostPaid,
+        leastPaid,
+        byCategory,
+        byMonth,
+        recipientStats,
+        teamMemberTotal,
+        outsiderTotal,
+        teamMemberCount,
+        outsiderCount,
+        thisMonthTotal,
+        thisMonthCount,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/nigerian-payments", requireVirtualAccess("ADMIN", "nigerian_payments", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const allowedFields = ["recipientType", "teamMemberId", "outsiderName", "amount", "currency", "reason", "category", "date", "receiptImage", "notes"];
+      const unknownFields = Object.keys(req.body).filter(k => !allowedFields.includes(k));
+      if (unknownFields.length > 0) {
+        return res.status(400).json({ message: `Unknown fields: ${unknownFields.join(", ")}` });
+      }
+      const { recipientType, teamMemberId, outsiderName, amount, currency, reason, category, date, receiptImage, notes } = req.body;
+      if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) {
+        return res.status(400).json({ message: "Valid positive amount is required" });
+      }
+      if (!reason || typeof reason !== "string") {
+        return res.status(400).json({ message: "Reason is required" });
+      }
+      if (!date || typeof date !== "string") {
+        return res.status(400).json({ message: "Date is required" });
+      }
+      if (!category || typeof category !== "string") {
+        return res.status(400).json({ message: "Category is required" });
+      }
+      const validRecipientTypes = ["team_member", "outsider"];
+      if (recipientType && !validRecipientTypes.includes(recipientType)) {
+        return res.status(400).json({ message: "Invalid recipient type" });
+      }
+      const rt = recipientType || "team_member";
+      if (rt === "team_member" && !teamMemberId) {
+        return res.status(400).json({ message: "Team member must be selected" });
+      }
+      if (rt === "outsider" && !outsiderName) {
+        return res.status(400).json({ message: "Outsider name is required" });
+      }
+      const payment = await storage.createNigerianPayment({
+        recipientType: rt,
+        teamMemberId: rt === "team_member" ? Number(teamMemberId) : null,
+        outsiderName: rt === "outsider" ? String(outsiderName) : null,
+        amount: Number(amount),
+        currency: currency && ["NGN", "USD"].includes(currency) ? currency : "NGN",
+        reason: String(reason),
+        category: String(category),
+        date: String(date),
+        receiptImage: receiptImage || null,
+        notes: notes ? String(notes) : null,
+        loggedById: req.session.userId!,
+      });
+
+      const currentUser = await storage.getUser(req.session.userId!);
+      await storage.createActivityLog({
+        userId: req.session.userId!,
+        userName: currentUser?.username || "Unknown",
+        action: "Logged payment",
+        category: "nigerian_payments",
+        details: `Logged payment of ${amount} - ${reason}`,
+      });
+
+      res.json(payment);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/nigerian-payments/:id", requireVirtualAccess("ADMIN", "nigerian_payments", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const currentUser = await storage.getUser(req.session.userId!);
+      await storage.deleteNigerianPayment(Number(req.params.id));
+      await storage.createActivityLog({
+        userId: req.session.userId!,
+        userName: currentUser?.username || "Unknown",
+        action: "Deleted payment record",
+        category: "nigerian_payments",
+        details: `Deleted payment record #${req.params.id}`,
       });
       res.json({ success: true });
     } catch (err: any) {
