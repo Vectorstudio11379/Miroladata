@@ -442,6 +442,16 @@ export function AppSidebar() {
                 </SidebarMenuButton>
               </SidebarMenuItem>
               )}
+              {canSee("TOOLS", "miroscrape") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location.startsWith("/miroscrape")}>
+                  <Link href="/miroscrape" data-testid="link-miroscrape">
+                    <Globe className="w-4 h-4" />
+                    <span>Miroscrape</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
               {canSee("TOOLS", "mirowatch") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location.startsWith("/mirowatch")}>
@@ -458,16 +468,6 @@ export function AppSidebar() {
                   <Link href="/mirobrain" data-testid="link-mirobrain">
                     <Brain className="w-4 h-4" />
                     <span>MiroBrain</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              )}
-              {canSee("TOOLS", "miroscrape") && (
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild data-active={location.startsWith("/miroscrape")}>
-                  <Link href="/miroscrape" data-testid="link-miroscrape">
-                    <Globe className="w-4 h-4" />
-                    <span>Miroscrape</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
