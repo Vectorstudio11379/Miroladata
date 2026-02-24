@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LogOut, Building2, MapPin, Phone, Mail, Calendar, FileText, Clock, User2, Users, Video, Upload, Trash2 } from "lucide-react";
+import { PartnerPackageGate } from "@/components/partner-package-gate";
 import type { CleaningAccount, Partner, FinalWalkthrough } from "@shared/schema";
 
 type CleaningScheduleEntry = { day: string; cadence: string };
@@ -105,6 +106,8 @@ export default function PartnerDashboard() {
   };
 
   return (
+    <PartnerPackageGate>
+    <>
     <div className="min-h-screen bg-black text-white">
       <header className="border-b border-zinc-800 bg-zinc-950">
         <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
@@ -430,5 +433,7 @@ export default function PartnerDashboard() {
         </Dialog>
       )}
     </div>
+    </>
+    </PartnerPackageGate>
   );
 }

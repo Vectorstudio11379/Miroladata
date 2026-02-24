@@ -41,6 +41,10 @@ import {
   type OpsCallLog, type InsertOpsCallLog, type OpsCallRecording,
   finalWalkthroughs,
   type FinalWalkthrough, type InsertFinalWalkthrough,
+  partnerPackages,
+  type PartnerPackage, type InsertPartnerPackage,
+  partnerPackageCompletions,
+  type PartnerPackageCompletion, type InsertPartnerPackageCompletion,
   mirobrainConversations,
   type MirobrainConversation,
   DEFAULT_LEAD_COLUMNS,
@@ -265,6 +269,13 @@ export interface IStorage {
   getFinalWalkthroughs(filters?: { partnerId?: number; accountId?: number }): Promise<FinalWalkthrough[]>;
   getFinalWalkthrough(id: number): Promise<FinalWalkthrough | undefined>;
   deleteFinalWalkthrough(id: number): Promise<void>;
+
+  getPartnerPackage(accountId: number): Promise<PartnerPackage | undefined>;
+  upsertPartnerPackage(accountId: number, data: Partial<InsertPartnerPackage>): Promise<PartnerPackage>;
+  deletePartnerPackage(accountId: number): Promise<void>;
+  getPartnerPackageCompletion(partnerId: number, accountId: number): Promise<PartnerPackageCompletion | undefined>;
+  getPartnerPackageCompletions(partnerId: number): Promise<PartnerPackageCompletion[]>;
+  upsertPartnerPackageCompletion(partnerId: number, accountId: number, data: Partial<InsertPartnerPackageCompletion>): Promise<PartnerPackageCompletion>;
 
   saveMirobrainMessage(userId: number, role: string, content: string, sessionId: string): Promise<MirobrainConversation>;
   getMirobrainHistory(userId: number, limit?: number): Promise<MirobrainConversation[]>;
@@ -1459,6 +1470,74 @@ export class DatabaseStorage implements IStorage {
 
   async deleteMirobrainHistory(userId: number): Promise<void> {
     await db.delete(mirobrainConversations).where(eq(mirobrainConversations.userId, userId));
+  }
+
+  async getPartnerPackage(accountId: number): Promise<PartnerPackage | undefined> {
+    const [pkg] = await db.select().from(partnerPackages).where(eq(partnerPackages.accountId, accountId));
+    return pkg;
+  }
+
+  async upsertPartnerPackage(accountId: number, data: Partial<InsertPartnerPackage>): Promise<PartnerPackage> {
+    const existing = await this.getPartnerPackage(accountId);
+    if (existing) {
+      const [updated] = await db.update(partnerPackages)
+        .set({ ...data, updatedAt: new Date() })
+        .where(eq(partnerPackages.accountId, accountId))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(partnerPackages)
+      .values({ accountId, ...data })
+      .returning();
+    return created;
+  }
+
+  async deletePartnerPackage(accountId: number): Promise<void> {
+    await db.delete(partnerPackages).where(eq(partnerPackages.accountId, accountId));
+  }
+
+  async getPartnerPackageCompletion(partnerId: number, accountId: number): Promise<PartnerPackageCompletion | undefined> {
+    const [comp] = await db.select().from(partnerPackageCompletions)
+      .where(and(eq(partnerPackageCompletions.partnerId, partnerId), eq(partnerPackageCompletions.accountId, accountId)));
+    return comp;
+  }
+
+  async getPartnerPackageCompletions(partnerId: number): Promise<PartnerPackageCompletion[]> {
+    return db.select().from(partnerPackageCompletions)
+      .where(eq(partnerPackageCompletions.partnerId, partnerId));
+  }
+
+  async upsertPartnerPackageCompletion(partnerId: number, accountId: number, data: Partial<InsertPartnerPackageCompletion>): Promise<PartnerPackageCompletion> {
+    const existing = await this.getPartnerPackageCompletion(partnerId, accountId);
+    if (existing) {
+      const updateData: any = { ...data };
+      if (data.videoWatched && !existing.videoWatched) updateData.videoWatchedAt = new Date();
+      if (data.graphicAcknowledged && !existing.graphicAcknowledged) updateData.graphicAcknowledgedAt = new Date();
+      if (data.partnerAgreementSigned && !existing.partnerAgreementSigned) updateData.partnerAgreementSignedAt = new Date();
+      if (data.keyHolderAgreementSigned && !existing.keyHolderAgreementSigned) updateData.keyHolderAgreementSignedAt = new Date();
+      const allDone = (updateData.videoWatched ?? existing.videoWatched) &&
+        (updateData.graphicAcknowledged ?? existing.graphicAcknowledged) &&
+        (updateData.partnerAgreementSigned ?? existing.partnerAgreementSigned) &&
+        (updateData.keyHolderAgreementSigned ?? existing.keyHolderAgreementSigned);
+      if (allDone && !existing.completedAt) updateData.completedAt = new Date();
+      const [updated] = await db.update(partnerPackageCompletions)
+        .set(updateData)
+        .where(and(eq(partnerPackageCompletions.partnerId, partnerId), eq(partnerPackageCompletions.accountId, accountId)))
+        .returning();
+      return updated;
+    }
+    const insertData: any = { partnerId, accountId, ...data };
+    if (data.videoWatched) insertData.videoWatchedAt = new Date();
+    if (data.graphicAcknowledged) insertData.graphicAcknowledgedAt = new Date();
+    if (data.partnerAgreementSigned) insertData.partnerAgreementSignedAt = new Date();
+    if (data.keyHolderAgreementSigned) insertData.keyHolderAgreementSignedAt = new Date();
+    const allDone = insertData.videoWatched && insertData.graphicAcknowledged &&
+      insertData.partnerAgreementSigned && insertData.keyHolderAgreementSigned;
+    if (allDone) insertData.completedAt = new Date();
+    const [created] = await db.insert(partnerPackageCompletions)
+      .values(insertData)
+      .returning();
+    return created;
   }
 }
 

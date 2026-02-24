@@ -732,6 +732,49 @@ export const insertFinalWalkthroughSchema = createInsertSchema(finalWalkthroughs
 export type InsertFinalWalkthrough = z.infer<typeof insertFinalWalkthroughSchema>;
 export type FinalWalkthrough = typeof finalWalkthroughs.$inferSelect;
 
+export const partnerPackages = pgTable("partner_packages", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  accountId: integer("account_id").references(() => cleaningAccounts.id, { onDelete: "cascade" }).notNull(),
+  videoTourFilename: text("video_tour_filename"),
+  videoTourOriginalName: text("video_tour_original_name"),
+  partnerAgreementFile: text("partner_agreement_file"),
+  partnerAgreementOriginalName: text("partner_agreement_original_name"),
+  keyHolderAgreementFile: text("key_holder_agreement_file"),
+  keyHolderAgreementOriginalName: text("key_holder_agreement_original_name"),
+  accountGraphicFile: text("account_graphic_file"),
+  accountGraphicOriginalName: text("account_graphic_original_name"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertPartnerPackageSchema = createInsertSchema(partnerPackages).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertPartnerPackage = z.infer<typeof insertPartnerPackageSchema>;
+export type PartnerPackage = typeof partnerPackages.$inferSelect;
+
+export const partnerPackageCompletions = pgTable("partner_package_completions", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  partnerId: integer("partner_id").references(() => partners.id, { onDelete: "cascade" }).notNull(),
+  accountId: integer("account_id").references(() => cleaningAccounts.id, { onDelete: "cascade" }).notNull(),
+  videoWatched: boolean("video_watched").default(false).notNull(),
+  videoWatchedAt: timestamp("video_watched_at"),
+  graphicAcknowledged: boolean("graphic_acknowledged").default(false).notNull(),
+  graphicAcknowledgedAt: timestamp("graphic_acknowledged_at"),
+  partnerAgreementSigned: boolean("partner_agreement_signed").default(false).notNull(),
+  partnerAgreementSignedName: text("partner_agreement_signed_name"),
+  partnerAgreementSignature: text("partner_agreement_signature"),
+  partnerAgreementSignedAt: timestamp("partner_agreement_signed_at"),
+  keyHolderAgreementSigned: boolean("key_holder_agreement_signed").default(false).notNull(),
+  keyHolderAgreementSignedName: text("key_holder_agreement_signed_name"),
+  keyHolderAgreementSignature: text("key_holder_agreement_signature"),
+  keyHolderAgreementSignedAt: timestamp("key_holder_agreement_signed_at"),
+  completedAt: timestamp("completed_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertPartnerPackageCompletionSchema = createInsertSchema(partnerPackageCompletions).omit({ id: true, createdAt: true });
+export type InsertPartnerPackageCompletion = z.infer<typeof insertPartnerPackageCompletionSchema>;
+export type PartnerPackageCompletion = typeof partnerPackageCompletions.$inferSelect;
+
 export const mirobrainConversations = pgTable("mirobrain_conversations", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   userId: integer("user_id").references(() => users.id).notNull(),

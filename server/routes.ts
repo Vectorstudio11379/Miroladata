@@ -2989,6 +2989,280 @@ ${signature}`;
     }
   });
 
+  // Partner Package Routes (Admin)
+  const partnerPackagesDir = path.join(process.cwd(), "uploads", "partner-packages");
+  if (!fs.existsSync(partnerPackagesDir)) fs.mkdirSync(partnerPackagesDir, { recursive: true });
+
+  app.get("/api/cleaning-accounts/:id/partner-package", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const accountId = Number(req.params.id);
+      if (user.role === "admin") {
+      } else if (user.role === "partner") {
+        const allPartners = await storage.getPartners();
+        const partner = allPartners.find(p => p.userId === user.id);
+        const accounts = await storage.getCleaningAccounts();
+        const isAssigned = accounts.some(a => a.id === accountId && a.partnerId === partner?.id);
+        if (!isAssigned) return res.status(403).json({ message: "Not your account" });
+      } else {
+        if (!(await checkSubsectionAccess(user.id, "CLEANING_OPS", "accounts", "VIEW"))) {
+          return res.status(403).json({ message: "No access" });
+        }
+      }
+      const pkg = await storage.getPartnerPackage(accountId);
+      if (!pkg) return res.json(null);
+      const { partnerAgreementFile, keyHolderAgreementFile, accountGraphicFile, ...meta } = pkg;
+      res.json({
+        ...meta,
+        hasPartnerAgreement: !!partnerAgreementFile,
+        hasKeyHolderAgreement: !!keyHolderAgreementFile,
+        hasAccountGraphic: !!accountGraphicFile,
+        hasVideoTour: !!pkg.videoTourFilename,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/cleaning-accounts/:id/partner-package", requireAuth, upload.fields([
+    { name: "videoTour", maxCount: 1 },
+    { name: "partnerAgreement", maxCount: 1 },
+    { name: "keyHolderAgreement", maxCount: 1 },
+    { name: "accountGraphic", maxCount: 1 },
+  ]), async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "EDIT"))) {
+      return res.status(403).json({ message: "No access" });
+    }
+    try {
+      const accountId = Number(req.params.id);
+      const files = req.files as { [fieldname: string]: Express.Multer.File[] };
+      const updateData: any = {};
+
+      if (files.videoTour && files.videoTour[0]) {
+        const vf = files.videoTour[0];
+        const fname = `pkg_video_${accountId}_${Date.now()}_${vf.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+        fs.writeFileSync(path.join(partnerPackagesDir, fname), vf.buffer);
+        updateData.videoTourFilename = fname;
+        updateData.videoTourOriginalName = vf.originalname;
+      }
+
+      if (files.partnerAgreement && files.partnerAgreement[0]) {
+        const pf = files.partnerAgreement[0];
+        updateData.partnerAgreementFile = pf.buffer.toString("base64");
+        updateData.partnerAgreementOriginalName = pf.originalname;
+      }
+
+      if (files.keyHolderAgreement && files.keyHolderAgreement[0]) {
+        const kf = files.keyHolderAgreement[0];
+        updateData.keyHolderAgreementFile = kf.buffer.toString("base64");
+        updateData.keyHolderAgreementOriginalName = kf.originalname;
+      }
+
+      if (files.accountGraphic && files.accountGraphic[0]) {
+        const gf = files.accountGraphic[0];
+        updateData.accountGraphicFile = gf.buffer.toString("base64");
+        updateData.accountGraphicOriginalName = gf.originalname;
+      }
+
+      const pkg = await storage.upsertPartnerPackage(accountId, updateData);
+      res.json(pkg);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/cleaning-accounts/:id/partner-package/video", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const accountId = Number(req.params.id);
+      if (user.role === "partner") {
+        const allPartners = await storage.getPartners();
+        const partner = allPartners.find(p => p.userId === user.id);
+        const accounts = await storage.getCleaningAccounts();
+        if (!accounts.some(a => a.id === accountId && a.partnerId === partner?.id)) {
+          return res.status(403).json({ message: "Not your account" });
+        }
+      } else if (user.role !== "admin") {
+        if (!(await checkSubsectionAccess(user.id, "CLEANING_OPS", "accounts", "VIEW"))) {
+          return res.status(403).json({ message: "No access" });
+        }
+      }
+      const pkg = await storage.getPartnerPackage(accountId);
+      if (!pkg || !pkg.videoTourFilename) return res.status(404).json({ message: "No video tour" });
+      const filePath = path.join(partnerPackagesDir, pkg.videoTourFilename);
+      if (!fs.existsSync(filePath)) return res.status(404).json({ message: "Video file not found" });
+      const stat = fs.statSync(filePath);
+      const range = req.headers.range;
+      if (range) {
+        const parts = range.replace(/bytes=/, "").split("-");
+        const start = parseInt(parts[0], 10);
+        const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
+        res.writeHead(206, {
+          "Content-Range": `bytes ${start}-${end}/${stat.size}`,
+          "Accept-Ranges": "bytes",
+          "Content-Length": end - start + 1,
+          "Content-Type": "video/mp4",
+        });
+        fs.createReadStream(filePath, { start, end }).pipe(res);
+      } else {
+        res.writeHead(200, { "Content-Length": stat.size, "Content-Type": "video/mp4" });
+        fs.createReadStream(filePath).pipe(res);
+      }
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/cleaning-accounts/:id/partner-package/document/:docType", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const accountId = Number(req.params.id);
+      if (user.role === "partner") {
+        const allPartners = await storage.getPartners();
+        const partner = allPartners.find(p => p.userId === user.id);
+        const accounts = await storage.getCleaningAccounts();
+        if (!accounts.some(a => a.id === accountId && a.partnerId === partner?.id)) {
+          return res.status(403).json({ message: "Not your account" });
+        }
+      } else if (user.role !== "admin") {
+        if (!(await checkSubsectionAccess(user.id, "CLEANING_OPS", "accounts", "VIEW"))) {
+          return res.status(403).json({ message: "No access" });
+        }
+      }
+      const pkg = await storage.getPartnerPackage(accountId);
+      if (!pkg) return res.status(404).json({ message: "No package" });
+      const { docType } = req.params;
+      let fileData: string | null = null;
+      let originalName = "";
+      if (docType === "partner-agreement") {
+        fileData = pkg.partnerAgreementFile;
+        originalName = pkg.partnerAgreementOriginalName || "partner_agreement.pdf";
+      } else if (docType === "key-holder-agreement") {
+        fileData = pkg.keyHolderAgreementFile;
+        originalName = pkg.keyHolderAgreementOriginalName || "key_holder_agreement.pdf";
+      } else if (docType === "account-graphic") {
+        fileData = pkg.accountGraphicFile;
+        originalName = pkg.accountGraphicOriginalName || "account_graphic.png";
+      } else {
+        return res.status(400).json({ message: "Invalid document type" });
+      }
+      if (!fileData) return res.status(404).json({ message: "Document not uploaded" });
+      const buffer = Buffer.from(fileData, "base64");
+      const ext = originalName.split(".").pop()?.toLowerCase() || "";
+      const mimeTypes: Record<string, string> = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+      res.setHeader("Content-Type", mimeTypes[ext] || "application/octet-stream");
+      res.setHeader("Content-Disposition", `inline; filename="${originalName}"`);
+      res.send(buffer);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // Partner Package Routes (Partner-facing)
+  app.get("/api/partner/package-status", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const allPartners = await storage.getPartners();
+      const partner = allPartners.find(p => p.userId === req.session.userId!);
+      if (!partner) return res.json({ packages: [], allComplete: true });
+      const accounts = await storage.getCleaningAccounts();
+      const myAccounts = accounts.filter(a => a.partnerId === partner.id);
+      const completions = await storage.getPartnerPackageCompletions(partner.id);
+      const results = [];
+      for (const account of myAccounts) {
+        const pkg = await storage.getPartnerPackage(account.id);
+        if (!pkg) continue;
+        const hasAnyContent = pkg.videoTourFilename || pkg.partnerAgreementFile || pkg.keyHolderAgreementFile || pkg.accountGraphicFile;
+        if (!hasAnyContent) continue;
+        const completion = completions.find(c => c.accountId === account.id);
+        results.push({
+          accountId: account.id,
+          accountName: account.name,
+          hasVideoTour: !!pkg.videoTourFilename,
+          hasPartnerAgreement: !!pkg.partnerAgreementFile,
+          hasKeyHolderAgreement: !!pkg.keyHolderAgreementFile,
+          hasAccountGraphic: !!pkg.accountGraphicFile,
+          videoWatched: completion?.videoWatched || false,
+          graphicAcknowledged: completion?.graphicAcknowledged || false,
+          partnerAgreementSigned: completion?.partnerAgreementSigned || false,
+          keyHolderAgreementSigned: completion?.keyHolderAgreementSigned || false,
+          completedAt: completion?.completedAt || null,
+        });
+      }
+      const allComplete = results.every(r => {
+        const videoOk = !r.hasVideoTour || r.videoWatched;
+        const graphicOk = !r.hasAccountGraphic || r.graphicAcknowledged;
+        const paOk = !r.hasPartnerAgreement || r.partnerAgreementSigned;
+        const khOk = !r.hasKeyHolderAgreement || r.keyHolderAgreementSigned;
+        return videoOk && graphicOk && paOk && khOk;
+      });
+      res.json({ packages: results, allComplete });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/partner/accounts/:id/package/video-watched", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const allPartners = await storage.getPartners();
+      const partner = allPartners.find(p => p.userId === req.session.userId!);
+      if (!partner) return res.status(403).json({ message: "Not a partner" });
+      const accounts = await storage.getCleaningAccounts();
+      const account = accounts.find(a => a.id === Number(req.params.id) && a.partnerId === partner.id);
+      if (!account) return res.status(403).json({ message: "Not your account" });
+      const comp = await storage.upsertPartnerPackageCompletion(partner.id, account.id, { videoWatched: true });
+      res.json(comp);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/partner/accounts/:id/package/graphic-ack", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const allPartners = await storage.getPartners();
+      const partner = allPartners.find(p => p.userId === req.session.userId!);
+      if (!partner) return res.status(403).json({ message: "Not a partner" });
+      const accounts = await storage.getCleaningAccounts();
+      const account = accounts.find(a => a.id === Number(req.params.id) && a.partnerId === partner.id);
+      if (!account) return res.status(403).json({ message: "Not your account" });
+      const comp = await storage.upsertPartnerPackageCompletion(partner.id, account.id, { graphicAcknowledged: true });
+      res.json(comp);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/partner/accounts/:id/package/sign", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const allPartners = await storage.getPartners();
+      const partner = allPartners.find(p => p.userId === req.session.userId!);
+      if (!partner) return res.status(403).json({ message: "Not a partner" });
+      const accounts = await storage.getCleaningAccounts();
+      const account = accounts.find(a => a.id === Number(req.params.id) && a.partnerId === partner.id);
+      if (!account) return res.status(403).json({ message: "Not your account" });
+      const { docType, name, signatureBase64 } = req.body;
+      if (!docType || !name || !signatureBase64) return res.status(400).json({ message: "Missing required fields" });
+      const updateData: any = {};
+      if (docType === "partner_agreement") {
+        updateData.partnerAgreementSigned = true;
+        updateData.partnerAgreementSignedName = name;
+        updateData.partnerAgreementSignature = signatureBase64;
+      } else if (docType === "key_holder_agreement") {
+        updateData.keyHolderAgreementSigned = true;
+        updateData.keyHolderAgreementSignedName = name;
+        updateData.keyHolderAgreementSignature = signatureBase64;
+      } else {
+        return res.status(400).json({ message: "Invalid document type" });
+      }
+      const comp = await storage.upsertPartnerPackageCompletion(partner.id, account.id, updateData);
+      res.json(comp);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // Partner Questionnaire Routes
   app.get("/api/partner-questionnaire", requireAuth, async (req: Request, res: Response) => {
     const pq = await storage.getPartnerQuestionnaireByUserId(req.session.userId!);

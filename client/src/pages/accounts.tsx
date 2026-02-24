@@ -17,7 +17,8 @@ import {
   Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText,
   Upload, Download, X, Clock, UserPlus, UserMinus
 } from "lucide-react";
-import type { CleaningAccount, CleaningScheduleEntry, Partner } from "@shared/schema";
+import { Package, Video, Image } from "lucide-react";
+import type { CleaningAccount, CleaningScheduleEntry, Partner, PartnerPackage } from "@shared/schema";
 
 const BUILDING_TYPES = [
   "Office", "Daycare", "Gym", "Car Dealership", "Medical Office", "Dental Office",
@@ -118,6 +119,163 @@ function SchedulePicker({ schedule, onChange }: {
             </div>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+type PackageMeta = {
+  id: number;
+  accountId: number;
+  hasVideoTour: boolean;
+  hasPartnerAgreement: boolean;
+  hasKeyHolderAgreement: boolean;
+  hasAccountGraphic: boolean;
+  videoTourOriginalName: string | null;
+  partnerAgreementOriginalName: string | null;
+  keyHolderAgreementOriginalName: string | null;
+  accountGraphicOriginalName: string | null;
+};
+
+function PartnerPackageManager({ accountId }: { accountId: number }) {
+  const { toast } = useToast();
+  const videoRef = useRef<HTMLInputElement>(null);
+  const paRef = useRef<HTMLInputElement>(null);
+  const khRef = useRef<HTMLInputElement>(null);
+  const graphicRef = useRef<HTMLInputElement>(null);
+
+  const { data: pkg, isLoading } = useQuery<PackageMeta | null>({
+    queryKey: ["/api/cleaning-accounts", accountId, "partner-package"],
+    queryFn: async () => {
+      const res = await fetch(`/api/cleaning-accounts/${accountId}/partner-package`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch");
+      return res.json();
+    },
+  });
+
+  const uploadMutation = useMutation({
+    mutationFn: async ({ fieldName, file }: { fieldName: string; file: File }) => {
+      const formData = new FormData();
+      formData.append(fieldName, file);
+      const res = await fetch(`/api/cleaning-accounts/${accountId}/partner-package`, {
+        method: "POST",
+        credentials: "include",
+        body: formData,
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.message || "Upload failed");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts", accountId, "partner-package"] });
+      toast({ title: "Package item uploaded" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const handleUpload = (fieldName: string, ref: React.RefObject<HTMLInputElement | null>) => {
+    const file = ref.current?.files?.[0];
+    if (!file) return;
+    uploadMutation.mutate({ fieldName, file });
+    if (ref.current) ref.current.value = "";
+  };
+
+  const items = [
+    {
+      label: "Video Tour",
+      fieldName: "videoTour",
+      ref: videoRef,
+      accept: "video/*",
+      has: pkg?.hasVideoTour,
+      originalName: pkg?.videoTourOriginalName,
+      icon: <Video className="w-4 h-4 text-blue-400" />,
+      viewUrl: `/api/cleaning-accounts/${accountId}/partner-package/video`,
+    },
+    {
+      label: "Partner Agreement",
+      fieldName: "partnerAgreement",
+      ref: paRef,
+      accept: ".pdf,application/pdf",
+      has: pkg?.hasPartnerAgreement,
+      originalName: pkg?.partnerAgreementOriginalName,
+      icon: <FileText className="w-4 h-4 text-amber-400" />,
+      viewUrl: `/api/cleaning-accounts/${accountId}/partner-package/document/partner-agreement`,
+    },
+    {
+      label: "Key Holder Agreement",
+      fieldName: "keyHolderAgreement",
+      ref: khRef,
+      accept: ".pdf,application/pdf",
+      has: pkg?.hasKeyHolderAgreement,
+      originalName: pkg?.keyHolderAgreementOriginalName,
+      icon: <FileText className="w-4 h-4 text-amber-400" />,
+      viewUrl: `/api/cleaning-accounts/${accountId}/partner-package/document/key-holder-agreement`,
+    },
+    {
+      label: "Account Graphic",
+      fieldName: "accountGraphic",
+      ref: graphicRef,
+      accept: "image/*",
+      has: pkg?.hasAccountGraphic,
+      originalName: pkg?.accountGraphicOriginalName,
+      icon: <Image className="w-4 h-4 text-green-400" />,
+      viewUrl: `/api/cleaning-accounts/${accountId}/partner-package/document/account-graphic`,
+    },
+  ];
+
+  if (isLoading) return <Skeleton className="h-48" />;
+
+  return (
+    <div className="space-y-3">
+      {items.map(item => (
+        <div key={item.fieldName} className="flex items-center gap-3 p-3 rounded-md bg-muted/30 border">
+          {item.icon}
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium">{item.label}</p>
+            {item.has ? (
+              <p className="text-xs text-muted-foreground truncate">{item.originalName}</p>
+            ) : (
+              <p className="text-xs text-muted-foreground">Not uploaded yet</p>
+            )}
+          </div>
+          <input
+            ref={item.ref}
+            type="file"
+            accept={item.accept}
+            className="hidden"
+            onChange={() => handleUpload(item.fieldName, item.ref)}
+            data-testid={`input-package-${item.fieldName}`}
+          />
+          {item.has && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => window.open(item.viewUrl, "_blank")}
+              data-testid={`button-view-${item.fieldName}`}
+            >
+              View
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant={item.has ? "ghost" : "default"}
+            size="sm"
+            onClick={() => item.ref.current?.click()}
+            disabled={uploadMutation.isPending}
+            data-testid={`button-upload-${item.fieldName}`}
+          >
+            <Upload className="w-3.5 h-3.5 mr-1" />
+            {item.has ? "Replace" : "Upload"}
+          </Button>
+        </div>
+      ))}
+      {uploadMutation.isPending && (
+        <p className="text-xs text-muted-foreground text-center">Uploading...</p>
       )}
     </div>
   );
@@ -925,6 +1083,18 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
               <p className="text-sm whitespace-pre-wrap">{account.scopeNotes}</p>
             </div>
           )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            <Package className="w-4 h-4" /> Partner Package
+          </CardTitle>
+          <p className="text-xs text-muted-foreground">Upload materials that partners must review before servicing this account</p>
+        </CardHeader>
+        <CardContent>
+          <PartnerPackageManager accountId={id} />
         </CardContent>
       </Card>
 
