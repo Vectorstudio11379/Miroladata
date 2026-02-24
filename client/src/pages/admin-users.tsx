@@ -14,7 +14,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
 import { AddressAutocomplete } from "@/components/address-autocomplete";
-import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw, Globe, DollarSign, MapPin, Phone, Mail, Calendar as CalendarIcon, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle, Handshake } from "lucide-react";
+import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw, Globe, DollarSign, MapPin, Phone, Mail, Calendar as CalendarIcon, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle, Handshake, Loader2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import type { User, Section, Permission, NigerianTeamMember, PartnerQuestionnaire } from "@shared/schema";
 import { SUBSECTIONS } from "@shared/schema";
@@ -548,6 +548,28 @@ export default function AdminUsers() {
     },
   });
 
+  const [resetPasswordUserId, setResetPasswordUserId] = useState<number | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [credentialsSearch, setCredentialsSearch] = useState("");
+
+  const { data: credentials } = useQuery<{ id: number; username: string; name: string; role: string; createdAt: string }[]>({
+    queryKey: ["/api/admin/credentials"],
+  });
+
+  const resetPasswordMutation = useMutation({
+    mutationFn: async ({ userId, password }: { userId: number; password: string }) => {
+      await apiRequest("POST", `/api/admin/users/${userId}/reset-password`, { newPassword: password });
+    },
+    onSuccess: () => {
+      toast({ title: "Password reset successfully" });
+      setResetPasswordUserId(null);
+      setNewPassword("");
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
   const [permUserId, setPermUserId] = useState<number | null>(null);
   const [permMap, setPermMap] = useState<Record<string, string>>({});
 
@@ -904,6 +926,10 @@ export default function AdminUsers() {
                 {pendingPartnerCount}
               </Badge>
             )}
+          </TabsTrigger>
+          <TabsTrigger value="credentials" className="gap-2" data-testid="tab-credentials">
+            <Key className="w-4 h-4" />
+            Credentials
           </TabsTrigger>
         </TabsList>
 
@@ -1388,7 +1414,99 @@ export default function AdminUsers() {
             </div>
           )}
         </TabsContent>
+
+        <TabsContent value="credentials" className="space-y-4 mt-4">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold">User Credentials</h2>
+              <Input
+                value={credentialsSearch}
+                onChange={(e) => setCredentialsSearch(e.target.value)}
+                placeholder="Search by name or username..."
+                className="max-w-xs"
+                data-testid="input-credentials-search"
+              />
+            </div>
+            <p className="text-sm text-muted-foreground">
+              View all user accounts and reset passwords. Passwords are securely encrypted and cannot be viewed — only reset.
+            </p>
+            <div className="space-y-2">
+              {credentials
+                ?.filter(c => {
+                  if (!credentialsSearch.trim()) return true;
+                  const q = credentialsSearch.toLowerCase();
+                  return c.name.toLowerCase().includes(q) || c.username.toLowerCase().includes(q);
+                })
+                .map(cred => (
+                  <Card key={cred.id} data-testid={`card-credential-${cred.id}`}>
+                    <CardContent className="p-4">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
+                            <User2 className="w-5 h-5 text-primary" />
+                          </div>
+                          <div>
+                            <p className="font-medium text-sm" data-testid={`text-cred-name-${cred.id}`}>{cred.name}</p>
+                            <div className="flex items-center gap-2 mt-0.5">
+                              <p className="text-xs text-muted-foreground font-mono" data-testid={`text-cred-username-${cred.id}`}>@{cred.username}</p>
+                              <Badge variant="secondary" className="text-xs h-4 px-1.5">
+                                {cred.role === "admin" ? "Admin" : cred.role === "partner" ? "Partner" : "Team Member"}
+                              </Badge>
+                            </div>
+                          </div>
+                        </div>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => { setResetPasswordUserId(cred.id); setNewPassword(""); }}
+                          data-testid={`button-reset-password-${cred.id}`}
+                        >
+                          <Key className="w-4 h-4 mr-1" />
+                          Reset Password
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+            </div>
+          </div>
+        </TabsContent>
       </Tabs>
+
+      <Dialog open={!!resetPasswordUserId} onOpenChange={(v) => { if (!v) { setResetPasswordUserId(null); setNewPassword(""); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Key className="w-5 h-5 text-primary" />
+              Reset Password
+            </DialogTitle>
+            <DialogDescription>
+              Set a new password for {credentials?.find(c => c.id === resetPasswordUserId)?.name}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>New Password</Label>
+              <Input
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Enter new password (min 6 characters)"
+                data-testid="input-new-password"
+              />
+            </div>
+            <Button
+              className="w-full"
+              onClick={() => resetPasswordUserId && resetPasswordMutation.mutate({ userId: resetPasswordUserId, password: newPassword })}
+              disabled={!newPassword || newPassword.length < 6 || resetPasswordMutation.isPending}
+              data-testid="button-confirm-reset-password"
+            >
+              {resetPasswordMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Key className="w-4 h-4 mr-2" />}
+              Reset Password
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!viewingPartnerApp} onOpenChange={(v) => { if (!v) setViewingPartnerApp(null); }}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">

@@ -15,6 +15,7 @@ import { activityLoggerMiddleware, logLogout } from "./activity-logger";
 import { transcribeAudioFile, summarizeTranscription } from "./transcribe";
 import { createStripeCustomer, attachPaymentMethod, getPaymentMethods, removePaymentMethod, chargeAccount, getNextBillingDate, createSetupIntent } from "./billing";
 import { billingSchedules, billingHistory } from "@shared/schema";
+import { addSSEClient, broadcastTyping, broadcastNewMessage, broadcastMessageRead, broadcastNotification, broadcastUnreadCount } from "./sse";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
 
@@ -5386,6 +5387,16 @@ ${signature}`;
 
       await storage.markMessagesRead(conv.id, userId);
 
+      const readUser = await storage.getUser(userId);
+      if (!readUser?.hideReadReceipts) {
+        const recipientId = conv.partnerId === userId ? conv.teamMemberId : conv.partnerId;
+        broadcastMessageRead(recipientId, {
+          conversationId: conv.id,
+          readBy: userId,
+          readAt: new Date().toISOString(),
+        });
+      }
+
       res.json(messages);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -5411,6 +5422,36 @@ ${signature}`;
         content: content.trim(),
       });
 
+      const sender = await storage.getUser(userId);
+      const recipientId = conv.partnerId === userId ? conv.teamMemberId : conv.partnerId;
+      broadcastNewMessage(recipientId, {
+        conversationId: conv.id,
+        messageId: msg.id,
+        senderId: userId,
+        senderName: sender?.name || "Unknown",
+        content: content.trim(),
+      });
+
+      const recipient = await storage.getUser(recipientId);
+      if (recipient) {
+        const notif = await storage.createNotification({
+          userId: recipientId,
+          type: "chat_message",
+          title: `New message from ${sender?.name || "Unknown"}`,
+          message: content.trim().substring(0, 100),
+          link: "/chat",
+        });
+        broadcastNotification(recipientId, {
+          id: notif.id,
+          type: notif.type,
+          title: notif.title,
+          message: notif.message,
+          link: notif.link || undefined,
+        });
+        const unreadCount = await storage.getUnreadNotificationCount(recipientId);
+        broadcastUnreadCount(recipientId, unreadCount);
+      }
+
       res.status(201).json(msg);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -5422,6 +5463,171 @@ ${signature}`;
       const counts = await storage.getUnreadCounts(req.session.userId!);
       const total = counts.reduce((sum, c) => sum + c.count, 0);
       res.json({ total, conversations: counts });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ==================== SSE Events ====================
+
+  app.get("/api/events", requireAuth, (req: Request, res: Response) => {
+    const userId = req.session.userId!;
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    res.write(":\n\n");
+
+    addSSEClient(userId, res);
+
+    const heartbeat = setInterval(() => {
+      try { res.write(":\n\n"); } catch { clearInterval(heartbeat); }
+    }, 30000);
+
+    res.on("close", () => clearInterval(heartbeat));
+  });
+
+  // ==================== Typing Indicator ====================
+
+  app.post("/api/chat/conversations/:id/typing", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const conv = await storage.getChatConversation(Number(req.params.id));
+      if (!conv) return res.status(404).json({ message: "Conversation not found" });
+
+      const sender = await storage.getUser(userId);
+      const recipientId = conv.partnerId === userId ? conv.teamMemberId : conv.partnerId;
+      broadcastTyping(conv.id, userId, sender?.name || "Unknown", recipientId);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ==================== Read Receipts ====================
+
+  app.post("/api/chat/conversations/:id/read", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      const conv = await storage.getChatConversation(Number(req.params.id));
+      if (!conv) return res.status(404).json({ message: "Conversation not found" });
+
+      await storage.markMessagesRead(conv.id, userId);
+
+      if (!user?.hideReadReceipts) {
+        const recipientId = conv.partnerId === userId ? conv.teamMemberId : conv.partnerId;
+        broadcastMessageRead(recipientId, {
+          conversationId: conv.id,
+          readBy: userId,
+          readAt: new Date().toISOString(),
+        });
+      }
+
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ==================== Read Receipt Toggle ====================
+
+  app.patch("/api/user/read-receipts", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const { hideReadReceipts } = req.body;
+      if (typeof hideReadReceipts !== "boolean") return res.status(400).json({ message: "hideReadReceipts must be a boolean" });
+
+      const { db: database } = await import("./db");
+      const { users } = await import("@shared/schema");
+      const { eq: eqOp } = await import("drizzle-orm");
+      await database.update(users).set({ hideReadReceipts }).where(eqOp(users.id, userId));
+
+      res.json({ ok: true, hideReadReceipts });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/user/read-receipts", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      res.json({ hideReadReceipts: user?.hideReadReceipts || false });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ==================== Notifications ====================
+
+  app.get("/api/notifications", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const limit = req.query.limit ? Number(req.query.limit) : 50;
+      const notifs = await storage.getNotifications(userId, limit);
+      const unreadCount = await storage.getUnreadNotificationCount(userId);
+      res.json({ notifications: notifs, unreadCount });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/notifications/:id/read", requireAuth, async (req: Request, res: Response) => {
+    try {
+      await storage.markNotificationRead(Number(req.params.id), req.session.userId!);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/notifications/read-all", requireAuth, async (req: Request, res: Response) => {
+    try {
+      await storage.markAllNotificationsRead(req.session.userId!);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ==================== Admin: Password Management ====================
+
+  app.get("/api/admin/credentials", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const allUsers = await storage.getAllUsers();
+      const credentials = allUsers.map(u => ({
+        id: u.id,
+        username: u.username,
+        name: u.name,
+        role: u.role,
+        createdAt: u.createdAt,
+        firedAt: u.firedAt,
+      }));
+      res.json(credentials);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/admin/users/:id/reset-password", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const userId = Number(req.params.id);
+      const { newPassword } = req.body;
+      if (!newPassword || newPassword.length < 6) {
+        return res.status(400).json({ message: "Password must be at least 6 characters" });
+      }
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(404).json({ message: "User not found" });
+
+      const hashedPassword = await bcrypt.hash(newPassword, 10);
+      const { db: database } = await import("./db");
+      const { users } = await import("@shared/schema");
+      const { eq: eqOp } = await import("drizzle-orm");
+      await database.update(users).set({ password: hashedPassword }).where(eqOp(users.id, userId));
+
+      res.json({ ok: true, message: `Password reset for ${user.username}` });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

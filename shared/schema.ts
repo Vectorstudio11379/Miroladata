@@ -23,6 +23,7 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   firedAt: timestamp("fired_at"),
   firedPermissionsSnapshot: jsonb("fired_permissions_snapshot"),
+  hideReadReceipts: boolean("hide_read_receipts").notNull().default(false),
 });
 
 export const accountRequests = pgTable("account_requests", {
@@ -990,3 +991,18 @@ export const chatDesignations = pgTable("chat_designations", {
 export const insertChatDesignationSchema = createInsertSchema(chatDesignations).omit({ id: true, createdAt: true });
 export type InsertChatDesignation = z.infer<typeof insertChatDesignationSchema>;
 export type ChatDesignation = typeof chatDesignations.$inferSelect;
+
+export const notifications = pgTable("notifications", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  message: text("message").notNull(),
+  link: text("link"),
+  readAt: timestamp("read_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertNotificationSchema = createInsertSchema(notifications).omit({ id: true, createdAt: true, readAt: true });
+export type InsertNotification = z.infer<typeof insertNotificationSchema>;
+export type Notification = typeof notifications.$inferSelect;

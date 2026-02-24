@@ -3,6 +3,7 @@ import { useAuth } from "@/lib/auth";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLocation, Link } from "wouter";
+import { NotificationBell } from "@/components/notification-bell";
 import {
   Sidebar,
   SidebarContent,
@@ -138,15 +139,18 @@ export function AppSidebar() {
   return (
     <Sidebar>
       <SidebarHeader className="p-4">
-        <Link href="/">
-          <div className="flex items-center gap-2.5 cursor-pointer">
-            <img src={logoImage} alt="Mirola Enterprises" className="w-8 h-8 rounded-md object-cover" />
-            <div>
-              <h2 className="text-sm font-semibold leading-none">MIRODATA</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">Mirola Enterprises</p>
+        <div className="flex items-center justify-between">
+          <Link href="/">
+            <div className="flex items-center gap-2.5 cursor-pointer">
+              <img src={logoImage} alt="Mirola Enterprises" className="w-8 h-8 rounded-md object-cover" />
+              <div>
+                <h2 className="text-sm font-semibold leading-none">MIRODATA</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">Mirola Enterprises</p>
+              </div>
             </div>
-          </div>
-        </Link>
+          </Link>
+          <NotificationBell />
+        </div>
       </SidebarHeader>
 
       <SidebarContent>

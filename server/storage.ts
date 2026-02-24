@@ -62,6 +62,8 @@ import {
   type ChatConversation, type InsertChatConversation,
   type ChatMessage, type InsertChatMessage,
   type ChatDesignation, type InsertChatDesignation,
+  notifications,
+  type Notification, type InsertNotification,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -339,6 +341,12 @@ export interface IStorage {
   getChatDesignation(userId: number): Promise<ChatDesignation | undefined>;
   createChatDesignation(data: InsertChatDesignation): Promise<ChatDesignation>;
   deleteChatDesignation(userId: number): Promise<void>;
+
+  getNotifications(userId: number, limit?: number): Promise<Notification[]>;
+  getUnreadNotificationCount(userId: number): Promise<number>;
+  createNotification(data: InsertNotification): Promise<Notification>;
+  markNotificationRead(id: number, userId: number): Promise<void>;
+  markAllNotificationsRead(userId: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1834,6 +1842,38 @@ export class DatabaseStorage implements IStorage {
 
   async deleteChatDesignation(userId: number): Promise<void> {
     await db.delete(chatDesignations).where(eq(chatDesignations.userId, userId));
+  }
+
+  async getNotifications(userId: number, limit = 50): Promise<Notification[]> {
+    return db.select().from(notifications)
+      .where(eq(notifications.userId, userId))
+      .orderBy(desc(notifications.createdAt))
+      .limit(limit);
+  }
+
+  async getUnreadNotificationCount(userId: number): Promise<number> {
+    const { isNull } = await import("drizzle-orm");
+    const [result] = await db.select({ count: count() }).from(notifications)
+      .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)));
+    return result?.count || 0;
+  }
+
+  async createNotification(data: InsertNotification): Promise<Notification> {
+    const [n] = await db.insert(notifications).values(data).returning();
+    return n;
+  }
+
+  async markNotificationRead(id: number, userId: number): Promise<void> {
+    await db.update(notifications)
+      .set({ readAt: new Date() })
+      .where(and(eq(notifications.id, id), eq(notifications.userId, userId)));
+  }
+
+  async markAllNotificationsRead(userId: number): Promise<void> {
+    const { isNull } = await import("drizzle-orm");
+    await db.update(notifications)
+      .set({ readAt: new Date() })
+      .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)));
   }
 }
 

@@ -3,17 +3,19 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
+import { useSSE } from "@/hooks/use-sse";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
 import {
   MessageCircle, Send, ArrowLeft, Users, User, Plus,
-  Loader2, Settings, Trash2, Clock,
+  Loader2, Settings, Trash2, Clock, Check, CheckCheck, EyeOff,
 } from "lucide-react";
 import type { ChatMessage, ChatConversation } from "@shared/schema";
 
@@ -42,9 +44,48 @@ export default function MiroChatPage() {
   const [showDesignations, setShowDesignations] = useState(false);
   const [designationUserId, setDesignationUserId] = useState("");
   const [designationTitle, setDesignationTitle] = useState("");
+  const [showSettings, setShowSettings] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const lastTypingSentRef = useRef<number>(0);
   const isAdmin = user?.role === "admin";
+
+  const [typingUsers, setTypingUsers] = useState<Record<number, { userName: string; timeout: ReturnType<typeof setTimeout> }>>({});
+  const [readConversations, setReadConversations] = useState<Record<number, string>>({});
+
+  useSSE({
+    typing: (data: { conversationId: number; userId: number; userName: string }) => {
+      if (data.userId === user?.id) return;
+      setTypingUsers(prev => {
+        if (prev[data.conversationId]) clearTimeout(prev[data.conversationId].timeout);
+        const timeout = setTimeout(() => {
+          setTypingUsers(p => {
+            const next = { ...p };
+            delete next[data.conversationId];
+            return next;
+          });
+        }, 3500);
+        return { ...prev, [data.conversationId]: { userName: data.userName, timeout } };
+      });
+    },
+    typing_stop: (data: { conversationId: number; userId: number }) => {
+      setTypingUsers(prev => {
+        if (prev[data.conversationId]) clearTimeout(prev[data.conversationId].timeout);
+        const next = { ...prev };
+        delete next[data.conversationId];
+        return next;
+      });
+    },
+    new_message: (data: { conversationId: number }) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/chat/conversations"] });
+      if (data.conversationId === selectedConvId) {
+        queryClient.invalidateQueries({ queryKey: ["/api/chat/conversations", selectedConvId, "messages"] });
+      }
+    },
+    messages_read: (data: { conversationId: number; readAt: string }) => {
+      setReadConversations(prev => ({ ...prev, [data.conversationId]: data.readAt }));
+    },
+  });
 
   const { data: conversations, isLoading: convsLoading } = useQuery<EnrichedConversation[]>({
     queryKey: ["/api/chat/conversations"],
@@ -63,6 +104,10 @@ export default function MiroChatPage() {
   const { data: partners } = useQuery<any[]>({
     queryKey: ["/api/partners"],
     enabled: isAdmin || (user?.role === "team_member"),
+  });
+
+  const { data: readReceiptSetting } = useQuery<{ hideReadReceipts: boolean }>({
+    queryKey: ["/api/user/read-receipts"],
   });
 
   const selectedConv = conversations?.find(c => c.id === selectedConvId);
@@ -86,6 +131,12 @@ export default function MiroChatPage() {
       messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
     }
   }, [sortedMessages.length]);
+
+  useEffect(() => {
+    if (selectedConvId) {
+      apiRequest("POST", `/api/chat/conversations/${selectedConvId}/read`).catch(() => {});
+    }
+  }, [selectedConvId, sortedMessages.length]);
 
   const sendMutation = useMutation({
     mutationFn: async (content: string) => {
@@ -141,6 +192,16 @@ export default function MiroChatPage() {
     },
   });
 
+  const toggleReadReceiptsMutation = useMutation({
+    mutationFn: async (hide: boolean) => {
+      await apiRequest("PATCH", "/api/user/read-receipts", { hideReadReceipts: hide });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/user/read-receipts"] });
+      toast({ title: "Read receipt setting updated" });
+    },
+  });
+
   const handleSend = useCallback(() => {
     if (!messageInput.trim() || !selectedConvId) return;
     sendMutation.mutate(messageInput.trim());
@@ -150,6 +211,21 @@ export default function MiroChatPage() {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSend();
+    }
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setMessageInput(e.target.value);
+    if (selectedConvId && e.target.value.trim()) {
+      const now = Date.now();
+      if (now - lastTypingSentRef.current > 2000) {
+        lastTypingSentRef.current = now;
+        fetch(`/api/chat/conversations/${selectedConvId}/typing`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+        }).catch(() => {});
+      }
     }
   };
 
@@ -167,6 +243,16 @@ export default function MiroChatPage() {
   const teamMembers = allUsers?.filter(u => u.role !== "partner" && !u.firedAt) || [];
   const designatedIds = new Set((designations || []).map(d => d.userId));
 
+  const isTypingInConv = selectedConvId ? typingUsers[selectedConvId] : null;
+
+  const getReadStatus = (msg: ChatMessage) => {
+    if (msg.senderId !== user?.id) return null;
+    if (msg.readAt) return "read";
+    const convReadAt = selectedConvId ? readConversations[selectedConvId] : null;
+    if (convReadAt && new Date(convReadAt) >= new Date(msg.createdAt)) return "read";
+    return "sent";
+  };
+
   return (
     <div className="h-[calc(100vh-4rem)] flex flex-col" data-testid="page-mirochat">
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
@@ -183,10 +269,16 @@ export default function MiroChatPage() {
         </div>
         <div className="flex items-center gap-2">
           {isAdmin && (
-            <Button variant="outline" size="sm" onClick={() => setShowDesignations(true)} data-testid="button-manage-designations">
-              <Settings className="w-4 h-4 mr-1" />
-              Designations
-            </Button>
+            <>
+              <Button variant="outline" size="sm" onClick={() => setShowSettings(true)} data-testid="button-chat-settings">
+                <EyeOff className="w-4 h-4 mr-1" />
+                Settings
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setShowDesignations(true)} data-testid="button-manage-designations">
+                <Settings className="w-4 h-4 mr-1" />
+                Designations
+              </Button>
+            </>
           )}
           <Button size="sm" onClick={() => setShowNewChat(true)} data-testid="button-new-chat">
             <Plus className="w-4 h-4 mr-1" />
@@ -230,11 +322,15 @@ export default function MiroChatPage() {
                     {conv.teamMemberTitle && (
                       <p className="text-xs text-muted-foreground">{conv.teamMemberName} · {conv.teamMemberTitle}</p>
                     )}
-                    {conv.lastMessage && (
+                    {typingUsers[conv.id] ? (
+                      <p className="text-xs text-primary italic mt-0.5 animate-pulse" data-testid={`typing-indicator-list-${conv.id}`}>
+                        {typingUsers[conv.id].userName} is typing...
+                      </p>
+                    ) : conv.lastMessage ? (
                       <p className="text-xs text-muted-foreground truncate mt-0.5">
                         {conv.lastMessage.content}
                       </p>
-                    )}
+                    ) : null}
                   </div>
                   {conv.lastMessage && (
                     <span className="text-xs text-muted-foreground whitespace-nowrap">
@@ -281,17 +377,43 @@ export default function MiroChatPage() {
                 ) : (
                   sortedMessages.map(msg => {
                     const isMe = msg.senderId === user?.id;
+                    const readStatus = getReadStatus(msg);
                     return (
                       <div key={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`} data-testid={`message-${msg.id}`}>
                         <div className={`max-w-[75%] rounded-2xl px-4 py-2 ${isMe ? "bg-primary text-primary-foreground rounded-br-md" : "bg-muted rounded-bl-md"}`}>
                           <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
-                          <p className={`text-xs mt-1 ${isMe ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
-                            {formatTime(msg.createdAt)}
-                          </p>
+                          <div className={`flex items-center gap-1 mt-1 ${isMe ? "justify-end" : ""}`}>
+                            <span className={`text-xs ${isMe ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
+                              {formatTime(msg.createdAt)}
+                            </span>
+                            {isMe && readStatus && (
+                              <span data-testid={`read-status-${msg.id}`}>
+                                {readStatus === "read" ? (
+                                  <CheckCheck className="w-3.5 h-3.5 text-blue-400" />
+                                ) : (
+                                  <Check className="w-3.5 h-3.5 text-primary-foreground/60" />
+                                )}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
                   })
+                )}
+                {isTypingInConv && (
+                  <div className="flex justify-start" data-testid="typing-indicator-chat">
+                    <div className="bg-muted rounded-2xl rounded-bl-md px-4 py-2">
+                      <div className="flex items-center gap-1">
+                        <span className="text-xs text-muted-foreground italic">{isTypingInConv.userName} is typing</span>
+                        <span className="flex gap-0.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/50 animate-bounce" style={{ animationDelay: "0ms" }} />
+                          <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/50 animate-bounce" style={{ animationDelay: "150ms" }} />
+                          <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/50 animate-bounce" style={{ animationDelay: "300ms" }} />
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 )}
                 <div ref={messagesEndRef} />
               </div>
@@ -300,7 +422,7 @@ export default function MiroChatPage() {
                 <div className="flex items-center gap-2">
                   <Input
                     value={messageInput}
-                    onChange={(e) => setMessageInput(e.target.value)}
+                    onChange={handleInputChange}
                     onKeyDown={handleKeyDown}
                     placeholder="Type a message..."
                     className="flex-1"
@@ -419,6 +541,35 @@ export default function MiroChatPage() {
                 >
                   Add Designation
                 </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {showSettings && isAdmin && (
+        <Dialog open onOpenChange={() => setShowSettings(false)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <EyeOff className="w-5 h-5 text-primary" />
+                Chat Settings
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="flex items-center justify-between p-4 bg-muted/50 rounded-lg">
+                <div className="space-y-0.5">
+                  <Label className="text-sm font-medium">Hide Read Receipts</Label>
+                  <p className="text-xs text-muted-foreground">
+                    When enabled, other users won't see when you've read their messages
+                  </p>
+                </div>
+                <Switch
+                  checked={readReceiptSetting?.hideReadReceipts || false}
+                  onCheckedChange={(checked) => toggleReadReceiptsMutation.mutate(checked)}
+                  disabled={toggleReadReceiptsMutation.isPending}
+                  data-testid="switch-hide-read-receipts"
+                />
               </div>
             </div>
           </DialogContent>
