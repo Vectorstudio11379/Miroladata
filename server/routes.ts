@@ -5246,6 +5246,167 @@ ${signature}`;
     }
   });
 
+  // ==================== MiroChat Routes ====================
+
+  app.get("/api/chat/designations", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const designations = await storage.getChatDesignations();
+      const enriched = [];
+      for (const d of designations) {
+        const user = await storage.getUser(d.userId);
+        enriched.push({ ...d, userName: user?.name || "Unknown" });
+      }
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/chat/designations", requireAdminRole, async (req: Request, res: Response) => {
+    try {
+      const { userId, title } = req.body;
+      if (!userId || !title) return res.status(400).json({ message: "userId and title are required" });
+      const existing = await storage.getChatDesignation(Number(userId));
+      if (existing) {
+        await storage.deleteChatDesignation(Number(userId));
+      }
+      const d = await storage.createChatDesignation({ userId: Number(userId), title });
+      res.status(201).json(d);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/chat/designations/:userId", requireAdminRole, async (req: Request, res: Response) => {
+    try {
+      await storage.deleteChatDesignation(Number(req.params.userId));
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/chat/conversations", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const conversations = await storage.getChatConversationsByUser(userId);
+      const unreadCounts = await storage.getUnreadCounts(userId);
+      const unreadMap = new Map(unreadCounts.map(u => [u.conversationId, u.count]));
+
+      const enriched = [];
+      for (const conv of conversations) {
+        const partner = await storage.getUser(conv.partnerId);
+        const teamMember = await storage.getUser(conv.teamMemberId);
+        const designation = await storage.getChatDesignation(conv.teamMemberId);
+        const messages = await storage.getChatMessages(conv.id, 1);
+        const lastMessage = messages[0] || null;
+
+        enriched.push({
+          ...conv,
+          partnerName: partner?.name || "Unknown",
+          teamMemberName: teamMember?.name || "Unknown",
+          teamMemberTitle: designation?.title || "",
+          lastMessage: lastMessage ? { content: lastMessage.content, senderId: lastMessage.senderId, createdAt: lastMessage.createdAt } : null,
+          unreadCount: unreadMap.get(conv.id) || 0,
+        });
+      }
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/chat/conversations", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+
+      const { teamMemberId, partnerId } = req.body;
+      let actualPartnerId: number;
+      let actualTeamMemberId: number;
+
+      if (user.role === "partner") {
+        actualPartnerId = userId;
+        actualTeamMemberId = Number(teamMemberId);
+        if (!actualTeamMemberId) return res.status(400).json({ message: "teamMemberId is required" });
+        const designation = await storage.getChatDesignation(actualTeamMemberId);
+        if (!designation) return res.status(400).json({ message: "This team member is not available for chat" });
+      } else {
+        actualTeamMemberId = userId;
+        actualPartnerId = Number(partnerId);
+        if (!actualPartnerId) return res.status(400).json({ message: "partnerId is required" });
+        const partnerUser = await storage.getUser(actualPartnerId);
+        if (!partnerUser || partnerUser.role !== "partner") return res.status(400).json({ message: "Invalid partner" });
+      }
+
+      const existing = await storage.getChatConversationByParticipants(actualPartnerId, actualTeamMemberId);
+      if (existing) return res.json(existing);
+
+      const conv = await storage.createChatConversation({ partnerId: actualPartnerId, teamMemberId: actualTeamMemberId });
+      res.status(201).json(conv);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/chat/conversations/:id/messages", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const conv = await storage.getChatConversation(Number(req.params.id));
+      if (!conv) return res.status(404).json({ message: "Conversation not found" });
+      if (conv.partnerId !== userId && conv.teamMemberId !== userId) {
+        const user = await storage.getUser(userId);
+        if (user?.role !== "admin") return res.status(403).json({ message: "Not authorized" });
+      }
+
+      const limit = req.query.limit ? Number(req.query.limit) : 100;
+      const beforeId = req.query.beforeId ? Number(req.query.beforeId) : undefined;
+      const messages = await storage.getChatMessages(conv.id, limit, beforeId);
+
+      await storage.markMessagesRead(conv.id, userId);
+
+      res.json(messages);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/chat/conversations/:id/messages", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const conv = await storage.getChatConversation(Number(req.params.id));
+      if (!conv) return res.status(404).json({ message: "Conversation not found" });
+      if (conv.partnerId !== userId && conv.teamMemberId !== userId) {
+        const user = await storage.getUser(userId);
+        if (user?.role !== "admin") return res.status(403).json({ message: "Not authorized" });
+      }
+
+      const { content } = req.body;
+      if (!content || !content.trim()) return res.status(400).json({ message: "Message content is required" });
+
+      const msg = await storage.createChatMessage({
+        conversationId: conv.id,
+        senderId: userId,
+        content: content.trim(),
+      });
+
+      res.status(201).json(msg);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/chat/unread", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const counts = await storage.getUnreadCounts(req.session.userId!);
+      const total = counts.reduce((sum, c) => sum + c.count, 0);
+      res.json({ total, conversations: counts });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   return httpServer;
 }
 

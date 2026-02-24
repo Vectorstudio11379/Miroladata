@@ -954,3 +954,39 @@ export const billingHistory = pgTable("billing_history", {
 export const insertBillingHistorySchema = createInsertSchema(billingHistory).omit({ id: true, createdAt: true });
 export type InsertBillingHistory = z.infer<typeof insertBillingHistorySchema>;
 export type BillingHistory = typeof billingHistory.$inferSelect;
+
+export const chatConversations = pgTable("chat_conversations", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  partnerId: integer("partner_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  teamMemberId: integer("team_member_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  lastMessageAt: timestamp("last_message_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertChatConversationSchema = createInsertSchema(chatConversations).omit({ id: true, createdAt: true, lastMessageAt: true });
+export type InsertChatConversation = z.infer<typeof insertChatConversationSchema>;
+export type ChatConversation = typeof chatConversations.$inferSelect;
+
+export const chatMessages = pgTable("chat_messages", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  conversationId: integer("conversation_id").references(() => chatConversations.id, { onDelete: "cascade" }).notNull(),
+  senderId: integer("sender_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  content: text("content").notNull(),
+  readAt: timestamp("read_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertChatMessageSchema = createInsertSchema(chatMessages).omit({ id: true, createdAt: true, readAt: true });
+export type InsertChatMessage = z.infer<typeof insertChatMessageSchema>;
+export type ChatMessage = typeof chatMessages.$inferSelect;
+
+export const chatDesignations = pgTable("chat_designations", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull().unique(),
+  title: text("title").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertChatDesignationSchema = createInsertSchema(chatDesignations).omit({ id: true, createdAt: true });
+export type InsertChatDesignation = z.infer<typeof insertChatDesignationSchema>;
+export type ChatDesignation = typeof chatDesignations.$inferSelect;

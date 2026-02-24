@@ -58,6 +58,10 @@ import {
   DEFAULT_LEAD_COLUMNS,
   activeCleans,
   type ActiveClean, type InsertActiveClean,
+  chatConversations, chatMessages, chatDesignations,
+  type ChatConversation, type InsertChatConversation,
+  type ChatMessage, type InsertChatMessage,
+  type ChatDesignation, type InsertChatDesignation,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -320,6 +324,21 @@ export interface IStorage {
   getScrapedLeads(sessionId: number): Promise<ScrapedLead[]>;
   getKeywordFeedback(businessType: string): Promise<{ keyword: string; useful: boolean }[]>;
   createKeywordFeedback(data: { businessType: string; keyword: string; useful: boolean; userId: number }): Promise<void>;
+
+  getChatConversation(id: number): Promise<ChatConversation | undefined>;
+  getChatConversationByParticipants(partnerId: number, teamMemberId: number): Promise<ChatConversation | undefined>;
+  getChatConversationsByUser(userId: number): Promise<ChatConversation[]>;
+  createChatConversation(data: InsertChatConversation): Promise<ChatConversation>;
+
+  getChatMessages(conversationId: number, limit?: number, beforeId?: number): Promise<ChatMessage[]>;
+  createChatMessage(data: InsertChatMessage): Promise<ChatMessage>;
+  markMessagesRead(conversationId: number, userId: number): Promise<void>;
+  getUnreadCounts(userId: number): Promise<{ conversationId: number; count: number }[]>;
+
+  getChatDesignations(): Promise<ChatDesignation[]>;
+  getChatDesignation(userId: number): Promise<ChatDesignation | undefined>;
+  createChatDesignation(data: InsertChatDesignation): Promise<ChatDesignation>;
+  deleteChatDesignation(userId: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1726,6 +1745,95 @@ export class DatabaseStorage implements IStorage {
       .where(eq(activeCleans.id, id))
       .returning();
     return clean;
+  }
+
+  async getChatConversation(id: number): Promise<ChatConversation | undefined> {
+    const [conv] = await db.select().from(chatConversations).where(eq(chatConversations.id, id));
+    return conv;
+  }
+
+  async getChatConversationByParticipants(partnerId: number, teamMemberId: number): Promise<ChatConversation | undefined> {
+    const [conv] = await db.select().from(chatConversations)
+      .where(and(eq(chatConversations.partnerId, partnerId), eq(chatConversations.teamMemberId, teamMemberId)));
+    return conv;
+  }
+
+  async getChatConversationsByUser(userId: number): Promise<ChatConversation[]> {
+    return db.select().from(chatConversations)
+      .where(or(eq(chatConversations.partnerId, userId), eq(chatConversations.teamMemberId, userId)))
+      .orderBy(desc(chatConversations.lastMessageAt));
+  }
+
+  async createChatConversation(data: InsertChatConversation): Promise<ChatConversation> {
+    const [conv] = await db.insert(chatConversations).values(data).returning();
+    return conv;
+  }
+
+  async getChatMessages(conversationId: number, limit = 100, beforeId?: number): Promise<ChatMessage[]> {
+    const conditions = [eq(chatMessages.conversationId, conversationId)];
+    if (beforeId) {
+      const { lt } = await import("drizzle-orm");
+      conditions.push(lt(chatMessages.id, beforeId));
+    }
+    return db.select().from(chatMessages)
+      .where(and(...conditions))
+      .orderBy(desc(chatMessages.createdAt))
+      .limit(limit);
+  }
+
+  async createChatMessage(data: InsertChatMessage): Promise<ChatMessage> {
+    const [msg] = await db.insert(chatMessages).values(data).returning();
+    await db.update(chatConversations)
+      .set({ lastMessageAt: new Date() })
+      .where(eq(chatConversations.id, data.conversationId));
+    return msg;
+  }
+
+  async markMessagesRead(conversationId: number, userId: number): Promise<void> {
+    const { ne, isNull } = await import("drizzle-orm");
+    await db.update(chatMessages)
+      .set({ readAt: new Date() })
+      .where(and(
+        eq(chatMessages.conversationId, conversationId),
+        ne(chatMessages.senderId, userId),
+        isNull(chatMessages.readAt)
+      ));
+  }
+
+  async getUnreadCounts(userId: number): Promise<{ conversationId: number; count: number }[]> {
+    const { ne, isNull } = await import("drizzle-orm");
+    const convos = await this.getChatConversationsByUser(userId);
+    const results: { conversationId: number; count: number }[] = [];
+    for (const conv of convos) {
+      const [result] = await db.select({ count: count() }).from(chatMessages)
+        .where(and(
+          eq(chatMessages.conversationId, conv.id),
+          ne(chatMessages.senderId, userId),
+          isNull(chatMessages.readAt)
+        ));
+      if (result && result.count > 0) {
+        results.push({ conversationId: conv.id, count: result.count });
+      }
+    }
+    return results;
+  }
+
+  async getChatDesignations(): Promise<ChatDesignation[]> {
+    return db.select().from(chatDesignations);
+  }
+
+  async getChatDesignation(userId: number): Promise<ChatDesignation | undefined> {
+    const [d] = await db.select().from(chatDesignations).where(eq(chatDesignations.userId, userId));
+    return d;
+  }
+
+  async createChatDesignation(data: InsertChatDesignation): Promise<ChatDesignation> {
+    const [d] = await db.insert(chatDesignations).values(data).returning();
+    return d;
+  }
+
+  async deleteChatDesignation(userId: number): Promise<void> {
+    await db.delete(chatDesignations).where(eq(chatDesignations.userId, userId));
   }
 }
 

@@ -37,6 +37,7 @@ import MiroBrainPage from "@/pages/mirobrain";
 import MiroscrapePage from "@/pages/miroscrape";
 import MisconductTrackerPage from "@/pages/misconduct-tracker";
 import QualityChecksPage from "@/pages/quality-checks";
+import MiroChatPage from "@/pages/mirochat";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function ChangeUsernameScreen() {
@@ -170,6 +171,7 @@ function AuthenticatedLayout() {
               <Route path="/mirobrain" component={MiroBrainPage} />
               <Route path="/miroscrape" component={MiroscrapePage} />
               <Route path="/admin/misconduct" component={MisconductTrackerPage} />
+              <Route path="/chat" component={MiroChatPage} />
               <Route component={NotFound} />
             </Switch>
           </main>

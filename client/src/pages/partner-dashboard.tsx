@@ -11,7 +11,9 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { LogOut, Building2, MapPin, Phone, Mail, Calendar, FileText, Clock, User2, Users, Video, Upload, Trash2, Play, Square, Loader2 } from "lucide-react";
+import { LogOut, Building2, MapPin, Phone, Mail, Calendar, FileText, Clock, User2, Users, Video, Upload, Trash2, Play, Square, Loader2, MessageCircle, Send, Plus, ArrowLeft } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { apiRequest } from "@/lib/queryClient";
 import { PartnerPackageGate } from "@/components/partner-package-gate";
 import { GeoDenialDialog } from "@/components/geo-denial";
 import type { CleaningAccount, Partner, FinalWalkthrough, ActiveClean } from "@shared/schema";
@@ -42,6 +44,12 @@ export default function PartnerDashboard() {
   const [showGeoDenial, setShowGeoDenial] = useState(false);
   const [geoDenialDistance, setGeoDenialDistance] = useState<number | undefined>();
   const [geoCheckingAccountId, setGeoCheckingAccountId] = useState<number | null>(null);
+  const [showChatDialog, setShowChatDialog] = useState(false);
+  const [selectedChatConvId, setSelectedChatConvId] = useState<number | null>(null);
+  const [chatMessageInput, setChatMessageInput] = useState("");
+  const [showNewChatDialog, setShowNewChatDialog] = useState(false);
+  const [newChatTeamMemberId, setNewChatTeamMemberId] = useState("");
+  const chatMessagesEndRef = useRef<HTMLDivElement>(null);
 
   const { data: partner, isLoading: partnerLoading } = useQuery<Partner | null>({
     queryKey: ["/api/partner/profile"],
@@ -59,6 +67,67 @@ export default function PartnerDashboard() {
     queryKey: ["/api/partner/active-cleans"],
     refetchInterval: 30000,
   });
+
+  type ChatConvEnriched = { id: number; partnerId: number; teamMemberId: number; partnerName: string; teamMemberName: string; teamMemberTitle: string; lastMessage: { content: string; senderId: number; createdAt: string } | null; unreadCount: number };
+  type ChatDesignationEnriched = { id: number; userId: number; title: string; userName: string };
+  type ChatMsg = { id: number; conversationId: number; senderId: number; content: string; readAt: string | null; createdAt: string };
+
+  const { data: chatConversations } = useQuery<ChatConvEnriched[]>({
+    queryKey: ["/api/chat/conversations"],
+    refetchInterval: 5000,
+  });
+
+  const { data: chatDesignations } = useQuery<ChatDesignationEnriched[]>({
+    queryKey: ["/api/chat/designations"],
+  });
+
+  const { data: chatMessages } = useQuery<ChatMsg[]>({
+    queryKey: ["/api/chat/conversations", selectedChatConvId, "messages"],
+    queryFn: async () => {
+      if (!selectedChatConvId) return [];
+      const res = await fetch(`/api/chat/conversations/${selectedChatConvId}/messages`);
+      if (!res.ok) throw new Error("Failed");
+      return res.json();
+    },
+    enabled: !!selectedChatConvId,
+    refetchInterval: 3000,
+  });
+
+  const sortedChatMessages = chatMessages ? [...chatMessages].reverse() : [];
+
+  useEffect(() => {
+    if (chatMessagesEndRef.current && selectedChatConvId) {
+      chatMessagesEndRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [sortedChatMessages.length, selectedChatConvId]);
+
+  const sendChatMutation = useMutation({
+    mutationFn: async (content: string) => {
+      const res = await apiRequest("POST", `/api/chat/conversations/${selectedChatConvId}/messages`, { content });
+      return res.json();
+    },
+    onSuccess: () => {
+      setChatMessageInput("");
+      queryClient.invalidateQueries({ queryKey: ["/api/chat/conversations", selectedChatConvId, "messages"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/chat/conversations"] });
+    },
+  });
+
+  const createChatMutation = useMutation({
+    mutationFn: async (teamMemberId: number) => {
+      const res = await apiRequest("POST", "/api/chat/conversations", { teamMemberId });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/chat/conversations"] });
+      setSelectedChatConvId(data.id);
+      setShowNewChatDialog(false);
+      setNewChatTeamMemberId("");
+      setShowChatDialog(true);
+    },
+  });
+
+  const totalChatUnread = chatConversations?.reduce((sum, c) => sum + c.unreadCount, 0) || 0;
 
   useEffect(() => {
     if (showUploadDialog && accounts && accounts.length === 1 && !uploadAccountId) {
@@ -415,6 +484,69 @@ export default function PartnerDashboard() {
               </div>
             )}
 
+            <div className="space-y-4 pt-4 border-t border-zinc-800">
+              <div className="flex items-center justify-between">
+                <h3 className="font-semibold text-zinc-300 flex items-center gap-2">
+                  <MessageCircle className="h-4 w-4 text-red-500" />
+                  Messages
+                  {totalChatUnread > 0 && (
+                    <Badge className="bg-red-600 text-white text-xs px-1.5 py-0" data-testid="badge-partner-chat-unread">{totalChatUnread}</Badge>
+                  )}
+                </h3>
+                <Button
+                  size="sm"
+                  className="bg-red-600 hover:bg-red-700"
+                  onClick={() => setShowNewChatDialog(true)}
+                  data-testid="button-new-partner-chat"
+                >
+                  <Plus className="h-4 w-4 mr-1" />
+                  New Message
+                </Button>
+              </div>
+
+              {chatConversations && chatConversations.length > 0 ? (
+                <div className="space-y-2">
+                  {chatConversations.map(conv => (
+                    <Card
+                      key={conv.id}
+                      className="bg-zinc-900 border-zinc-800 cursor-pointer hover:border-zinc-700 transition-colors"
+                      onClick={() => { setSelectedChatConvId(conv.id); setShowChatDialog(true); }}
+                      data-testid={`partner-conv-${conv.id}`}
+                    >
+                      <CardContent className="p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-medium text-zinc-200">{conv.teamMemberName}</span>
+                              {conv.teamMemberTitle && (
+                                <Badge variant="outline" className="text-xs border-zinc-700 text-zinc-400">{conv.teamMemberTitle}</Badge>
+                              )}
+                              {conv.unreadCount > 0 && (
+                                <Badge className="bg-red-600 text-white text-xs px-1.5 py-0">{conv.unreadCount}</Badge>
+                              )}
+                            </div>
+                            {conv.lastMessage && (
+                              <p className="text-xs text-zinc-500 truncate mt-0.5">{conv.lastMessage.content}</p>
+                            )}
+                          </div>
+                          {conv.lastMessage && (
+                            <span className="text-xs text-zinc-600 whitespace-nowrap">{(() => { const d = new Date(conv.lastMessage.createdAt); const diff = Date.now() - d.getTime(); if (diff < 60000) return "Now"; if (diff < 3600000) return `${Math.floor(diff/60000)}m`; if (diff < 86400000) return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); })()}</span>
+                          )}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              ) : (
+                <Card className="bg-zinc-900 border-zinc-800">
+                  <CardContent className="p-6 text-center">
+                    <MessageCircle className="h-8 w-8 mx-auto text-zinc-600 mb-2" />
+                    <p className="text-sm text-zinc-500">No messages yet. Start a conversation with your team contacts.</p>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+
             {accounts && accounts.length > 0 && (
               <div className="space-y-4 pt-4 border-t border-zinc-800">
                 <div className="flex items-center justify-between">
@@ -597,6 +729,113 @@ export default function PartnerDashboard() {
                 data-testid="button-submit-walkthrough"
               >
                 {uploadMutation.isPending ? (uploadFiles.length > 1 ? "Combining & Uploading..." : "Uploading...") : "Upload Walkthrough"}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {showChatDialog && selectedChatConvId && (
+        <Dialog open onOpenChange={() => { setShowChatDialog(false); setSelectedChatConvId(null); setChatMessageInput(""); }}>
+          <DialogContent className="bg-zinc-900 border-zinc-800 text-white max-w-lg h-[70vh] flex flex-col p-0">
+            <DialogHeader className="px-4 pt-4 pb-2 border-b border-zinc-800">
+              <DialogTitle className="flex items-center gap-2 text-zinc-200">
+                <MessageCircle className="w-5 h-5 text-red-500" />
+                {chatConversations?.find(c => c.id === selectedChatConvId)?.teamMemberName}
+                {chatConversations?.find(c => c.id === selectedChatConvId)?.teamMemberTitle && (
+                  <Badge variant="outline" className="text-xs border-zinc-700 text-zinc-400 ml-1">
+                    {chatConversations?.find(c => c.id === selectedChatConvId)?.teamMemberTitle}
+                  </Badge>
+                )}
+              </DialogTitle>
+            </DialogHeader>
+            <div className="flex-1 overflow-y-auto px-4 py-2 space-y-3">
+              {sortedChatMessages.length === 0 ? (
+                <div className="flex items-center justify-center h-full">
+                  <p className="text-sm text-zinc-500">No messages yet. Say hello!</p>
+                </div>
+              ) : (
+                sortedChatMessages.map(msg => {
+                  const isMe = msg.senderId === user?.id;
+                  return (
+                    <div key={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`} data-testid={`partner-msg-${msg.id}`}>
+                      <div className={`max-w-[75%] rounded-2xl px-4 py-2 ${isMe ? "bg-red-600 text-white rounded-br-md" : "bg-zinc-800 text-zinc-200 rounded-bl-md"}`}>
+                        <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
+                        <p className={`text-xs mt-1 ${isMe ? "text-red-200" : "text-zinc-500"}`}>
+                          {(() => { const d = new Date(msg.createdAt); const diff = Date.now() - d.getTime(); if (diff < 60000) return "Now"; if (diff < 3600000) return `${Math.floor(diff/60000)}m ago`; return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); })()}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+              <div ref={chatMessagesEndRef} />
+            </div>
+            <div className="px-4 py-3 border-t border-zinc-800">
+              <div className="flex items-center gap-2">
+                <Input
+                  value={chatMessageInput}
+                  onChange={(e) => setChatMessageInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (chatMessageInput.trim()) sendChatMutation.mutate(chatMessageInput.trim()); } }}
+                  placeholder="Type a message..."
+                  className="flex-1 bg-zinc-800 border-zinc-700"
+                  data-testid="input-partner-chat-message"
+                />
+                <Button
+                  size="icon"
+                  className="bg-red-600 hover:bg-red-700"
+                  onClick={() => chatMessageInput.trim() && sendChatMutation.mutate(chatMessageInput.trim())}
+                  disabled={!chatMessageInput.trim() || sendChatMutation.isPending}
+                  data-testid="button-partner-send-message"
+                >
+                  {sendChatMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {showNewChatDialog && (
+        <Dialog open onOpenChange={() => { setShowNewChatDialog(false); setNewChatTeamMemberId(""); }}>
+          <DialogContent className="bg-zinc-900 border-zinc-800 text-white">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-zinc-200">
+                <Plus className="w-5 h-5 text-red-500" />
+                New Conversation
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              {chatDesignations && chatDesignations.length > 0 ? (
+                <div className="space-y-2">
+                  <Label className="text-zinc-300">Select a team contact</Label>
+                  {chatDesignations.map(d => (
+                    <Card
+                      key={d.id}
+                      className={`bg-zinc-800 border-zinc-700 cursor-pointer hover:border-red-500/50 transition-colors ${newChatTeamMemberId === String(d.userId) ? "border-red-500" : ""}`}
+                      onClick={() => setNewChatTeamMemberId(String(d.userId))}
+                      data-testid={`select-chat-contact-${d.userId}`}
+                    >
+                      <CardContent className="p-3">
+                        <p className="text-sm font-medium text-zinc-200">{d.userName}</p>
+                        <p className="text-xs text-zinc-400">{d.title}</p>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-center p-4">
+                  <p className="text-sm text-zinc-500">No team contacts are available for chat yet.</p>
+                </div>
+              )}
+              <Button
+                className="w-full bg-red-600 hover:bg-red-700"
+                onClick={() => newChatTeamMemberId && createChatMutation.mutate(Number(newChatTeamMemberId))}
+                disabled={!newChatTeamMemberId || createChatMutation.isPending}
+                data-testid="button-partner-create-conversation"
+              >
+                {createChatMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <MessageCircle className="w-4 h-4 mr-2" />}
+                Start Conversation
               </Button>
             </div>
           </DialogContent>

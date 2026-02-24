@@ -29,7 +29,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Video, Brain, ClipboardCheck, Globe
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Video, Brain, ClipboardCheck, Globe, MessageCircle
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -75,6 +75,11 @@ export function AppSidebar() {
 
   const { data: stats } = useQuery<{ pendingRequests?: number }>({
     queryKey: ["/api/stats"],
+  });
+
+  const { data: chatUnread } = useQuery<{ total: number }>({
+    queryKey: ["/api/chat/unread"],
+    refetchInterval: 10000,
   });
 
   const { data: stateSheets } = useQuery<TableType[]>({
@@ -486,6 +491,26 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
         )}
+
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/chat"}>
+                  <Link href="/chat" data-testid="link-mirochat">
+                    <MessageCircle className="w-4 h-4" />
+                    <span>MiroChat</span>
+                    {chatUnread && chatUnread.total > 0 && (
+                      <Badge className="ml-auto bg-primary text-primary-foreground text-xs px-1.5 py-0" data-testid="badge-chat-unread">
+                        {chatUnread.total}
+                      </Badge>
+                    )}
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
 
         {canSee("ADMIN") && (
           <SidebarGroup>
