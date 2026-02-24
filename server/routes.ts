@@ -2072,11 +2072,26 @@ export async function registerRoutes(
   });
 
   app.patch("/api/cleaning-accounts/:id", requireAuth, async (req: Request, res: Response) => {
-    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "EDIT"))) return res.status(403).json({ message: "No access" });
-    const allowedFields = ["name", "address", "city", "state", "zip", "startDate", "grossRevenue",
+    const hasAccountsEdit = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "EDIT");
+    const hasManagePartnersEdit = await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "manage_partners", "EDIT");
+    const bodyKeys = Object.keys(req.body);
+    const isPartnerOnlyUpdate = bodyKeys.length === 1 && bodyKeys[0] === "partnerId";
+
+    if (!hasAccountsEdit && !(hasManagePartnersEdit && isPartnerOnlyUpdate)) {
+      return res.status(403).json({ message: "No access" });
+    }
+
+    const allAccountFields = ["name", "address", "city", "state", "zip", "startDate", "grossRevenue",
       "laborCost", "frequency", "cleaningSchedule", "scopeNotes", "scopeOfWorkFile", "contactName", "contactEmail", "contactPhone",
       "pointOfContact", "buildingType", "status", "notes", "partnerId"];
     const billingFields = ["billingCardholderName", "billingCardLast4", "billingCardType", "billingCardExpiration", "billingAddress", "billingNotes"];
+    const allowedFields = hasAccountsEdit ? allAccountFields : ["partnerId"];
+
+    const unknownKeys = bodyKeys.filter(k => ![...allAccountFields, ...billingFields].includes(k));
+    if (unknownKeys.length > 0) {
+      return res.status(400).json({ message: "Invalid fields: " + unknownKeys.join(", ") });
+    }
+
     const updates: Record<string, any> = {};
     for (const key of allowedFields) {
       if (key in req.body) updates[key] = req.body[key];
@@ -2090,7 +2105,9 @@ export async function registerRoutes(
       }
     }
     if ("partnerId" in updates && updates.partnerId !== null) {
-      const partner = await storage.getPartner(Number(updates.partnerId));
+      const partnerId = Number(updates.partnerId);
+      if (isNaN(partnerId)) return res.status(400).json({ message: "Invalid partner ID" });
+      const partner = await storage.getPartner(partnerId);
       if (!partner) return res.status(400).json({ message: "Partner not found" });
     }
     if (("address" in updates || "city" in updates || "state" in updates || "zip" in updates)) {
