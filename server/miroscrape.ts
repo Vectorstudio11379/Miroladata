@@ -378,6 +378,12 @@ function extractEmails(html: string): string | null {
   return prioritized[0] || null;
 }
 
+function firstNameOnly(name: string | null): string | null {
+  if (!name) return null;
+  const parts = name.trim().split(/\s+/);
+  return parts[0] || null;
+}
+
 function extractDmName(html: string): string | null {
   const ownerPatterns = [
     /(?:owner|founder|ceo|president|manager|director|proprietor|principal|general\s*manager|facility\s*manager|operations\s*manager|managing\s*partner|head\s*of|vp|vice\s*president)[:\s]*(?:<[^>]*>)*\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})/gi,
@@ -657,7 +663,7 @@ export async function runScrape(
               phone: place.nationalPhoneNumber || place.internationalPhoneNumber || null,
               email: null,
               website: place.websiteUri || null,
-              dmName: reviewDmName,
+              dmName: firstNameOnly(reviewDmName),
               instagram: null,
               facebook: null,
               linkedin: null,
@@ -707,7 +713,7 @@ export async function runScrape(
             phone: details?.formatted_phone_number || details?.international_phone_number || null,
             email: null,
             website: details?.website || null,
-            dmName: reviewDmName,
+            dmName: firstNameOnly(reviewDmName),
             instagram: null,
             facebook: null,
             linkedin: null,
@@ -753,11 +759,11 @@ export async function runScrape(
 
           if (!lead.dmName && lead.linkedin) {
             const linkedinDm = await tryExtractDmFromLinkedIn(lead.linkedin);
-            if (linkedinDm) lead.dmName = linkedinDm;
+            if (linkedinDm) lead.dmName = firstNameOnly(linkedinDm);
           }
 
           if (!lead.dmName && websiteDmName) {
-            lead.dmName = websiteDmName;
+            lead.dmName = firstNameOnly(websiteDmName);
           }
         }));
         onProgress?.({ phase: "emails", current: Math.min(i + emailBatchSize, finalLeads.length), total: finalLeads.length, message: `Extracting contact info... (${Math.min(i + emailBatchSize, finalLeads.length)}/${finalLeads.length})` });
