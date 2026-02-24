@@ -5153,15 +5153,20 @@ ${signature}`;
 
       const getRecipientName = (p: any): string => {
         if (p.recipientType === "team_member" && p.teamMemberId) return members.find(m => m.id === p.teamMemberId)?.name || "Unknown";
+        if (p.recipientType === "team_member" && p.userId) return allUsers.find(u => u.id === p.userId)?.name || "Unknown";
         if (p.recipientType === "employee" && p.userId) return allUsers.find(u => u.id === p.userId)?.name || "Unknown";
         if (p.recipientType === "partner" && p.partnerId) return allPartners.find(pr => pr.id === p.partnerId)?.name || "Unknown";
-        return p.outsiderName || "Unknown Outsider";
+        if (p.recipientType === "project_work" || p.recipientType === "misc") return p.outsiderName || "Unknown";
+        return p.outsiderName || "Unknown";
       };
 
       const getRecipientKey = (p: any): string => {
         if (p.recipientType === "team_member" && p.teamMemberId) return `member_${p.teamMemberId}`;
+        if (p.recipientType === "team_member" && p.userId) return `employee_${p.userId}`;
         if (p.recipientType === "employee" && p.userId) return `employee_${p.userId}`;
         if (p.recipientType === "partner" && p.partnerId) return `partner_${p.partnerId}`;
+        if (p.recipientType === "project_work") return `project_${p.outsiderName || "Unknown"}`;
+        if (p.recipientType === "misc") return `misc_${p.outsiderName || "Unknown"}`;
         return `outsider_${p.outsiderName || "Unknown"}`;
       };
 
@@ -5271,12 +5276,15 @@ ${signature}`;
       }
       const validRegions = ["us", "nigerian"];
       const region = paymentRegion && validRegions.includes(paymentRegion) ? paymentRegion : "nigerian";
-      const validRecipientTypes = ["team_member", "employee", "partner", "outsider"];
+      const validRecipientTypes = ["team_member", "employee", "partner", "outsider", "project_work", "misc"];
       if (recipientType && !validRecipientTypes.includes(recipientType)) {
         return res.status(400).json({ message: "Invalid recipient type" });
       }
       const rt = recipientType || "team_member";
-      if (rt === "team_member" && !teamMemberId) {
+      if (rt === "team_member" && region === "nigerian" && !teamMemberId) {
+        return res.status(400).json({ message: "Team member must be selected" });
+      }
+      if (rt === "team_member" && region === "us" && !userId) {
         return res.status(400).json({ message: "Team member must be selected" });
       }
       if (rt === "employee" && !userId) {
@@ -5285,16 +5293,16 @@ ${signature}`;
       if (rt === "partner" && !partnerId) {
         return res.status(400).json({ message: "Partner must be selected" });
       }
-      if (rt === "outsider" && !outsiderName) {
-        return res.status(400).json({ message: "Outsider name is required" });
+      if ((rt === "outsider" || rt === "project_work" || rt === "misc") && !outsiderName) {
+        return res.status(400).json({ message: "Recipient name is required" });
       }
       const payment = await storage.createNigerianPayment({
         paymentRegion: region,
         recipientType: rt,
-        teamMemberId: rt === "team_member" ? Number(teamMemberId) : null,
-        userId: rt === "employee" ? Number(userId) : null,
+        teamMemberId: (rt === "team_member" && region === "nigerian") ? Number(teamMemberId) : null,
+        userId: (rt === "employee" || (rt === "team_member" && region === "us")) ? Number(userId) : null,
         partnerId: rt === "partner" ? Number(partnerId) : null,
-        outsiderName: rt === "outsider" ? String(outsiderName) : null,
+        outsiderName: (rt === "outsider" || rt === "project_work" || rt === "misc") ? String(outsiderName) : null,
         amount: Number(amount),
         currency: currency && ["NGN", "USD"].includes(currency) ? currency : (region === "us" ? "USD" : "NGN"),
         reason: String(reason),

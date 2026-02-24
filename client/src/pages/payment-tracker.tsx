@@ -16,7 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Wallet, Plus, Trash2, Users, Calendar, Filter, TrendingUp, TrendingDown,
   DollarSign, BarChart3, ArrowUpDown, Image, Eye, X, UserCheck, UserX,
-  Globe, PieChart, LineChart, BarChart2
+  Globe, PieChart, LineChart, BarChart2, FileText, Briefcase, HelpCircle
 } from "lucide-react";
 import {
   PieChart as RechartsPieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer,
@@ -49,6 +49,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 const RECIPIENT_TYPE_LABELS: Record<string, string> = {
   team_member: "Team Member", employee: "Employee", partner: "Partner", outsider: "Outsider",
+  project_work: "Project Work", misc: "MISC",
 };
 
 const CHART_COLORS = [
@@ -75,10 +76,15 @@ function getCategoryColor(cat: string) {
 }
 
 function getRecipientDisplayName(p: EnrichedPayment) {
-  if (p.recipientType === "team_member") return p.teamMemberName || "Unknown";
+  if (p.recipientType === "team_member") return p.teamMemberName || p.userName || "Unknown";
   if (p.recipientType === "employee") return p.userName || "Unknown";
   if (p.recipientType === "partner") return p.partnerName || "Unknown";
+  if (p.recipientType === "project_work" || p.recipientType === "misc") return p.outsiderName || "Unknown";
   return p.outsiderName || "Unknown";
+}
+
+function isReceiptPdf(receipt: string): boolean {
+  return receipt.startsWith("data:application/pdf");
 }
 
 function CustomTooltipContent({ active, payload, label }: any) {
@@ -111,6 +117,7 @@ function PieLabelRenderer({ cx, cy, midAngle, innerRadius, outerRadius, percent 
 export default function PaymentTrackerPage() {
   const { toast } = useToast();
   const [regionTab, setRegionTab] = useState("us");
+  const [showRegionPicker, setShowRegionPicker] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [formRegion, setFormRegion] = useState("us");
   const [showReceipt, setShowReceipt] = useState<string | null>(null);
@@ -121,7 +128,7 @@ export default function PaymentTrackerPage() {
   const [activeTab, setActiveTab] = useState("payments");
   const [chartType, setChartType] = useState<Record<string, string>>({});
 
-  const [recipientType, setRecipientType] = useState("employee");
+  const [recipientType, setRecipientType] = useState("team_member");
   const [teamMemberId, setTeamMemberId] = useState("");
   const [userId, setUserId] = useState("");
   const [partnerId, setPartnerId] = useState("");
@@ -214,7 +221,7 @@ export default function PaymentTrackerPage() {
 
   function resetForm() {
     setShowForm(false);
-    setRecipientType(formRegion === "us" ? "employee" : "team_member");
+    setRecipientType("team_member");
     setTeamMemberId("");
     setUserId("");
     setPartnerId("");
@@ -228,18 +235,28 @@ export default function PaymentTrackerPage() {
     setReceiptImage(null);
   }
 
-  function openForm(region: string) {
+  function openRegionPicker() {
+    setShowRegionPicker(true);
+  }
+
+  function selectRegionAndOpenForm(region: string) {
     setFormRegion(region);
-    setRecipientType(region === "us" ? "employee" : "team_member");
+    setRecipientType("team_member");
     setCurrency(region === "us" ? "USD" : "NGN");
+    setShowRegionPicker(false);
     setShowForm(true);
   }
 
   function handleReceiptUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      toast({ title: "File too large", description: "Max 5MB", variant: "destructive" });
+    if (file.size > 10 * 1024 * 1024) {
+      toast({ title: "File too large", description: "Max 10MB", variant: "destructive" });
+      return;
+    }
+    const validTypes = ["image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf"];
+    if (!validTypes.includes(file.type)) {
+      toast({ title: "Invalid file type", description: "Upload an image or PDF", variant: "destructive" });
       return;
     }
     const reader = new FileReader();
@@ -252,13 +269,31 @@ export default function PaymentTrackerPage() {
       toast({ title: "Missing fields", description: "Fill in amount, reason, category, and date", variant: "destructive" });
       return;
     }
+    const isUsTeamMember = recipientType === "team_member" && formRegion === "us";
+    const isNgTeamMember = recipientType === "team_member" && formRegion === "nigerian";
+    if (isNgTeamMember && !teamMemberId) {
+      toast({ title: "Missing field", description: "Please select a team member", variant: "destructive" });
+      return;
+    }
+    if (isUsTeamMember && !userId) {
+      toast({ title: "Missing field", description: "Please select a team member", variant: "destructive" });
+      return;
+    }
+    if (recipientType === "partner" && !partnerId) {
+      toast({ title: "Missing field", description: "Please select a partner", variant: "destructive" });
+      return;
+    }
+    if ((recipientType === "project_work" || recipientType === "misc") && !outsiderName.trim()) {
+      toast({ title: "Missing field", description: "Please enter a recipient name", variant: "destructive" });
+      return;
+    }
     createMutation.mutate({
       paymentRegion: formRegion,
       recipientType,
-      teamMemberId: recipientType === "team_member" ? Number(teamMemberId) : null,
-      userId: recipientType === "employee" ? Number(userId) : null,
+      teamMemberId: isNgTeamMember ? Number(teamMemberId) : null,
+      userId: isUsTeamMember ? Number(userId) : null,
       partnerId: recipientType === "partner" ? Number(partnerId) : null,
-      outsiderName: recipientType === "outsider" ? outsiderName : null,
+      outsiderName: (recipientType === "project_work" || recipientType === "misc") ? outsiderName : null,
       amount: Number(amount),
       currency,
       reason,
@@ -375,9 +410,9 @@ export default function PaymentTrackerPage() {
             <p className="text-sm text-muted-foreground">Track all outgoing payments across US and Nigerian teams</p>
           </div>
         </div>
-        <Button onClick={() => openForm(regionTab)} data-testid="button-log-payment">
+        <Button onClick={openRegionPicker} data-testid="button-log-payment">
           <Plus className="w-4 h-4 mr-2" />
-          Log {regionTab === "us" ? "US" : "Nigerian"} Payment
+          Log Payment
         </Button>
       </div>
 
@@ -467,14 +502,14 @@ export default function PaymentTrackerPage() {
                     <SelectItem value="all">All Recipients</SelectItem>
                     {regionTab === "us" ? (
                       <>
-                        <SelectItem value="employee">Employees</SelectItem>
+                        <SelectItem value="team_member">Team Members</SelectItem>
                         <SelectItem value="partner">Partners</SelectItem>
-                        <SelectItem value="outsider">Outsiders</SelectItem>
                       </>
                     ) : (
                       <>
                         <SelectItem value="team_member">Team Members</SelectItem>
-                        <SelectItem value="outsider">Outsiders</SelectItem>
+                        <SelectItem value="project_work">Project Work</SelectItem>
+                        <SelectItem value="misc">MISC</SelectItem>
                       </>
                     )}
                   </SelectContent>
@@ -496,7 +531,7 @@ export default function PaymentTrackerPage() {
                   <CardContent className="py-12 text-center">
                     <Wallet className="w-12 h-12 mx-auto text-muted-foreground/30 mb-3" />
                     <p className="text-muted-foreground">No {regionTab === "us" ? "US" : "Nigerian"} payments found</p>
-                    <Button variant="outline" className="mt-3" onClick={() => openForm(regionTab)}>
+                    <Button variant="outline" className="mt-3" onClick={openRegionPicker}>
                       <Plus className="w-4 h-4 mr-2" /> Log First Payment
                     </Button>
                   </CardContent>
@@ -516,11 +551,15 @@ export default function PaymentTrackerPage() {
                                 p.recipientType === "team_member" ? "border-blue-500/30 text-blue-400" :
                                 p.recipientType === "employee" ? "border-emerald-500/30 text-emerald-400" :
                                 p.recipientType === "partner" ? "border-purple-500/30 text-purple-400" :
+                                p.recipientType === "project_work" ? "border-amber-500/30 text-amber-400" :
+                                p.recipientType === "misc" ? "border-cyan-500/30 text-cyan-400" :
                                 "border-orange-500/30 text-orange-400"
                               }`}>
-                                {p.recipientType === "team_member" && <><UserCheck className="w-3 h-3 mr-1" />Team</>}
-                                {p.recipientType === "employee" && <><UserCheck className="w-3 h-3 mr-1" />Employee</>}
+                                {p.recipientType === "team_member" && <><UserCheck className="w-3 h-3 mr-1" />Team Member</>}
+                                {p.recipientType === "employee" && <><UserCheck className="w-3 h-3 mr-1" />Team Member</>}
                                 {p.recipientType === "partner" && <><Users className="w-3 h-3 mr-1" />Partner</>}
+                                {p.recipientType === "project_work" && <><Briefcase className="w-3 h-3 mr-1" />Project Work</>}
+                                {p.recipientType === "misc" && <><HelpCircle className="w-3 h-3 mr-1" />MISC</>}
                                 {p.recipientType === "outsider" && <><UserX className="w-3 h-3 mr-1" />Outsider</>}
                               </Badge>
                               <Badge className={`text-xs ${getCategoryColor(p.category)}`}>
@@ -892,6 +931,38 @@ export default function PaymentTrackerPage() {
         </TabsContent>
       </Tabs>
 
+      <Dialog open={showRegionPicker} onOpenChange={setShowRegionPicker}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Wallet className="w-5 h-5" />
+              Log Payment
+            </DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">Select the payment region:</p>
+          <div className="grid grid-cols-2 gap-3 mt-2">
+            <Button
+              variant="outline"
+              className="h-24 flex flex-col items-center gap-2 hover:border-blue-500/50 hover:bg-blue-500/5"
+              onClick={() => selectRegionAndOpenForm("us")}
+              data-testid="button-region-us"
+            >
+              <Globe className="w-6 h-6 text-blue-400" />
+              <span className="font-semibold">US Payment</span>
+            </Button>
+            <Button
+              variant="outline"
+              className="h-24 flex flex-col items-center gap-2 hover:border-green-500/50 hover:bg-green-500/5"
+              onClick={() => selectRegionAndOpenForm("nigerian")}
+              data-testid="button-region-nigerian"
+            >
+              <Globe className="w-6 h-6 text-green-400" />
+              <span className="font-semibold">Nigerian Payment</span>
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={showForm} onOpenChange={(open) => { if (!open) resetForm(); }}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -910,21 +981,21 @@ export default function PaymentTrackerPage() {
                 <SelectContent>
                   {formRegion === "us" ? (
                     <>
-                      <SelectItem value="employee">Employee</SelectItem>
+                      <SelectItem value="team_member">Team Member</SelectItem>
                       <SelectItem value="partner">Partner</SelectItem>
-                      <SelectItem value="outsider">Outsider</SelectItem>
                     </>
                   ) : (
                     <>
                       <SelectItem value="team_member">Team Member</SelectItem>
-                      <SelectItem value="outsider">Outsider</SelectItem>
+                      <SelectItem value="project_work">Project Work</SelectItem>
+                      <SelectItem value="misc">MISC</SelectItem>
                     </>
                   )}
                 </SelectContent>
               </Select>
             </div>
 
-            {recipientType === "team_member" && (
+            {recipientType === "team_member" && formRegion === "nigerian" && (
               <div>
                 <Label>Team Member</Label>
                 <Select value={teamMemberId} onValueChange={setTeamMemberId}>
@@ -940,12 +1011,12 @@ export default function PaymentTrackerPage() {
               </div>
             )}
 
-            {recipientType === "employee" && (
+            {recipientType === "team_member" && formRegion === "us" && (
               <div>
-                <Label>Employee</Label>
+                <Label>Team Member</Label>
                 <Select value={userId} onValueChange={setUserId}>
-                  <SelectTrigger data-testid="select-employee">
-                    <SelectValue placeholder="Select employee" />
+                  <SelectTrigger data-testid="select-us-team-member">
+                    <SelectValue placeholder="Select team member" />
                   </SelectTrigger>
                   <SelectContent>
                     {activeUsUsers.map(u => (
@@ -972,14 +1043,26 @@ export default function PaymentTrackerPage() {
               </div>
             )}
 
-            {recipientType === "outsider" && (
+            {recipientType === "project_work" && (
               <div>
-                <Label>Outsider Name</Label>
+                <Label>Project / Recipient Name</Label>
                 <Input
                   value={outsiderName}
                   onChange={e => setOutsiderName(e.target.value)}
-                  placeholder="Enter name of person being paid"
-                  data-testid="input-outsider-name"
+                  placeholder="Enter project or recipient name"
+                  data-testid="input-project-name"
+                />
+              </div>
+            )}
+
+            {recipientType === "misc" && (
+              <div>
+                <Label>Recipient Name</Label>
+                <Input
+                  value={outsiderName}
+                  onChange={e => setOutsiderName(e.target.value)}
+                  placeholder="Enter recipient name or description"
+                  data-testid="input-misc-name"
                 />
               </div>
             )}
@@ -1044,11 +1127,21 @@ export default function PaymentTrackerPage() {
             </div>
 
             <div>
-              <Label>Receipt Screenshot (optional)</Label>
+              <Label>Receipt / Document (optional)</Label>
               <div className="mt-1">
                 {receiptImage ? (
                   <div className="relative border rounded-lg overflow-hidden">
-                    <img src={receiptImage} alt="Receipt" className="w-full max-h-48 object-contain bg-black/5" />
+                    {isReceiptPdf(receiptImage) ? (
+                      <div className="flex items-center gap-3 p-4 bg-muted/30">
+                        <FileText className="w-8 h-8 text-red-400" />
+                        <div>
+                          <p className="text-sm font-medium">PDF Document</p>
+                          <p className="text-xs text-muted-foreground">Uploaded successfully</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <img src={receiptImage} alt="Receipt" className="w-full max-h-48 object-contain bg-black/5" />
+                    )}
                     <Button variant="destructive" size="icon" className="absolute top-2 right-2 w-6 h-6" onClick={() => setReceiptImage(null)}>
                       <X className="w-3 h-3" />
                     </Button>
@@ -1056,8 +1149,8 @@ export default function PaymentTrackerPage() {
                 ) : (
                   <label className="flex items-center gap-2 p-3 border border-dashed rounded-lg cursor-pointer hover:border-primary/50 transition-colors">
                     <Image className="w-5 h-5 text-muted-foreground" />
-                    <span className="text-sm text-muted-foreground">Click to upload receipt</span>
-                    <input type="file" accept="image/*" className="hidden" onChange={handleReceiptUpload} data-testid="input-receipt-upload" />
+                    <span className="text-sm text-muted-foreground">Click to upload receipt (image or PDF)</span>
+                    <input type="file" accept="image/*,.pdf,application/pdf" className="hidden" onChange={handleReceiptUpload} data-testid="input-receipt-upload" />
                   </label>
                 )}
               </div>
@@ -1082,11 +1175,22 @@ export default function PaymentTrackerPage() {
       </Dialog>
 
       <Dialog open={!!showReceipt} onOpenChange={() => setShowReceipt(null)}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className={showReceipt && isReceiptPdf(showReceipt) ? "max-w-4xl h-[85vh]" : "max-w-2xl"}>
           <DialogHeader>
-            <DialogTitle>Receipt</DialogTitle>
+            <DialogTitle>{showReceipt && isReceiptPdf(showReceipt) ? "Document" : "Receipt"}</DialogTitle>
           </DialogHeader>
-          {showReceipt && <img src={showReceipt} alt="Receipt" className="w-full rounded-lg" data-testid="img-receipt-preview" />}
+          {showReceipt && (
+            isReceiptPdf(showReceipt) ? (
+              <iframe
+                src={showReceipt}
+                className="w-full flex-1 min-h-[70vh] rounded-lg border"
+                title="PDF Receipt"
+                data-testid="iframe-receipt-preview"
+              />
+            ) : (
+              <img src={showReceipt} alt="Receipt" className="w-full rounded-lg" data-testid="img-receipt-preview" />
+            )
+          )}
         </DialogContent>
       </Dialog>
 
