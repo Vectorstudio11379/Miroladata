@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -49,6 +49,12 @@ export default function PartnerDashboard() {
   const { data: myWalkthroughs } = useQuery<EnrichedWalkthrough[]>({
     queryKey: ["/api/partner/final-walkthroughs"],
   });
+
+  useEffect(() => {
+    if (showUploadDialog && accounts && accounts.length === 1 && !uploadAccountId) {
+      setUploadAccountId(String(accounts[0].id));
+    }
+  }, [showUploadDialog, accounts, uploadAccountId]);
 
   const uploadMutation = useMutation({
     mutationFn: async () => {
