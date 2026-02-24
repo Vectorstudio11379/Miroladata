@@ -173,6 +173,7 @@ export default function PartnerDashboard() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/partner/final-walkthroughs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/partner/active-cleans"] });
       toast({ title: "Walkthrough uploaded successfully" });
       setShowUploadDialog(false);
       setUploadAccountId("");
@@ -471,6 +472,14 @@ export default function PartnerDashboard() {
                                 <Calendar className="w-3 h-3" />
                                 {formatDate(fw.createdAt)}
                               </p>
+                              {fw.cleaningDurationMinutes != null && (
+                                <p className="text-xs text-zinc-500 mt-0.5 flex items-center gap-1">
+                                  <Clock className="w-3 h-3" />
+                                  Cleaning time: {fw.cleaningDurationMinutes >= 60
+                                    ? `${Math.floor(fw.cleaningDurationMinutes / 60)}h ${fw.cleaningDurationMinutes % 60}m`
+                                    : `${fw.cleaningDurationMinutes}m`}
+                                </p>
+                              )}
                             </div>
                             <Button
                               variant="ghost"

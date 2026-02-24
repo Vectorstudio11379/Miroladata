@@ -20,12 +20,15 @@ export function GeoDenialDialog({ open, onClose, distance }: GeoDenialDialogProp
             data-testid="img-geo-denial"
           />
           <h3 className="text-xl font-bold text-red-500">Uh uh uh!</h3>
+          <p className="text-zinc-300 text-sm font-medium">
+            You're not at the location!
+          </p>
           <p className="text-zinc-400 text-sm">
-            You're not at the location. You need to be on-site to do this.
+            You need to be physically on-site at the building to do this. Please try again when you arrive at the location.
           </p>
           {distance !== undefined && (
             <p className="text-xs text-zinc-500">
-              You are approximately {distance > 1000 ? `${(distance / 1000).toFixed(1)} km` : `${distance} meters`} away.
+              You are approximately {distance > 1000 ? `${(distance / 1000).toFixed(1)} km` : `${Math.round(distance)} meters`} away from the building.
             </p>
           )}
           <Button

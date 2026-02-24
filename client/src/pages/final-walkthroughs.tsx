@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import {
-  Video, Trash2, Building2, Users, Calendar, Filter, Upload,
+  Video, Trash2, Building2, Users, Calendar, Filter, Upload, Clock,
 } from "lucide-react";
 import type { FinalWalkthrough, Partner, CleaningAccount } from "@shared/schema";
 
@@ -201,6 +201,14 @@ export default function FinalWalkthroughsPage() {
                       <Calendar className="w-3 h-3" />
                       {formatDate(fw.createdAt)}
                     </p>
+                    {fw.cleaningDurationMinutes != null && (
+                      <p className="text-xs text-muted-foreground flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        Cleaning time: {fw.cleaningDurationMinutes >= 60
+                          ? `${Math.floor(fw.cleaningDurationMinutes / 60)}h ${fw.cleaningDurationMinutes % 60}m`
+                          : `${fw.cleaningDurationMinutes}m`}
+                      </p>
+                    )}
                   </div>
                   <Button
                     variant="ghost"

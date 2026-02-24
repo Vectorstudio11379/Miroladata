@@ -3170,12 +3170,22 @@ ${signature}`;
         originalName = `combined_${files.length}_clips.mp4`;
       }
 
+      let cleaningDurationMinutes: number | null = null;
+      const activeClean = await storage.getActiveClean(partner.id, accountId);
+      if (activeClean) {
+        const started = new Date(activeClean.startedAt).getTime();
+        const now = Date.now();
+        cleaningDurationMinutes = Math.round((now - started) / 60000);
+        await storage.endActiveClean(activeClean.id);
+      }
+
       const fw = await storage.createFinalWalkthrough({
         partnerId: partner.id,
         accountId,
         filename: finalFilename,
         originalName,
         notes: req.body.notes || null,
+        cleaningDurationMinutes,
       });
       res.status(201).json(fw);
     } catch (err: any) {
