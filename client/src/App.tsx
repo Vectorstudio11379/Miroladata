@@ -1,11 +1,13 @@
+import { useState } from "react";
 import { Switch, Route } from "wouter";
-import { queryClient } from "./lib/queryClient";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient, apiRequest } from "./lib/queryClient";
+import { QueryClientProvider, useMutation } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
+import { useToast } from "@/hooks/use-toast";
 import NotFound from "@/pages/not-found";
 import LoginPage from "@/pages/login";
 import Dashboard from "@/pages/dashboard";
@@ -37,6 +39,63 @@ import MisconductTrackerPage from "@/pages/misconduct-tracker";
 import QualityChecksPage from "@/pages/quality-checks";
 import { Skeleton } from "@/components/ui/skeleton";
 
+function ChangeUsernameScreen() {
+  const [newUsername, setNewUsername] = useState("");
+  const { toast } = useToast();
+  const mutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/auth/change-username", { username: newUsername });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      toast({ title: "Username updated successfully" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const hasSpace = /\s/.test(newUsername);
+  const tooShort = newUsername.trim().length < 3;
+
+  return (
+    <div className="min-h-screen bg-black flex items-center justify-center p-6">
+      <div className="w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-lg p-8 space-y-6">
+        <div className="text-center space-y-2">
+          <div className="w-12 h-12 rounded-lg bg-red-600/10 flex items-center justify-center mx-auto">
+            <svg xmlns="http://www.w3.org/2000/svg" className="w-6 h-6 text-red-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          </div>
+          <h2 className="text-2xl font-bold text-white" data-testid="text-change-username-heading">Update Your Username</h2>
+          <p className="text-sm text-zinc-400">
+            Your current username contains spaces, which are no longer allowed. Please choose a new username to continue.
+          </p>
+        </div>
+        <div className="space-y-2">
+          <label className="text-sm font-medium text-zinc-300">New Username</label>
+          <input
+            type="text"
+            data-testid="input-new-username"
+            value={newUsername}
+            onChange={(e) => setNewUsername(e.target.value.replace(/\s/g, ""))}
+            placeholder="Enter new username (no spaces)"
+            className="w-full rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-red-600 focus:border-transparent"
+            autoFocus
+          />
+          {hasSpace && <p className="text-xs text-red-500">Spaces are not allowed</p>}
+        </div>
+        <button
+          data-testid="button-submit-username"
+          onClick={() => mutation.mutate()}
+          disabled={hasSpace || tooShort || mutation.isPending}
+          className="w-full rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        >
+          {mutation.isPending ? "Updating..." : "Update Username"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function AuthenticatedLayout() {
   const { user, isLoading } = useAuth();
 
@@ -53,6 +112,10 @@ function AuthenticatedLayout() {
 
   if (!user) {
     return <LoginPage />;
+  }
+
+  if (user.needsUsernameChange) {
+    return <ChangeUsernameScreen />;
   }
 
   if (user.needsOnboarding) {

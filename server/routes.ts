@@ -236,7 +236,8 @@ export async function registerRoutes(
         partnerQuestionnaireStatus = pq?.status || "not_started";
       }
     }
-    res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt, needsOnboarding, partnerQuestionnaireStatus });
+    const needsUsernameChange = /\s/.test(user.username);
+    res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt, needsOnboarding, partnerQuestionnaireStatus, needsUsernameChange });
   });
 
   app.get("/api/me/permissions", requireAuth, async (req: Request, res: Response) => {
@@ -261,6 +262,28 @@ export async function registerRoutes(
     }
     req.session.destroy(() => {});
     res.json({ ok: true });
+  });
+
+  app.post("/api/auth/change-username", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const { username } = req.body;
+      if (!username || typeof username !== "string" || username.trim().length < 3) {
+        return res.status(400).json({ message: "Username must be at least 3 characters" });
+      }
+      const newUsername = username.trim();
+      if (/\s/.test(newUsername)) {
+        return res.status(400).json({ message: "Username cannot contain spaces" });
+      }
+      const existing = await storage.getUserByUsername(newUsername);
+      if (existing && existing.id !== userId) {
+        return res.status(400).json({ message: "Username is already taken" });
+      }
+      await db.update(users).set({ username: newUsername }).where(eq(users.id, userId));
+      res.json({ ok: true, username: newUsername });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
   });
 
   app.patch("/api/nigerian-onboarding/complete", requireAuth, async (req: Request, res: Response) => {
@@ -304,6 +327,9 @@ export async function registerRoutes(
       }
       if (password.length < 6) {
         return res.status(400).json({ message: "Password must be at least 6 characters" });
+      }
+      if (/\s/.test(username)) {
+        return res.status(400).json({ message: "Username cannot contain spaces" });
       }
       const existingUser = await storage.getUserByUsername(username);
       if (existingUser) {
@@ -4860,6 +4886,7 @@ ${signature}`;
 }
 
 import { db } from "./db";
+import { eq } from "drizzle-orm";
 import { users } from "@shared/schema";
 
 async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string, role: string = "team_member") {

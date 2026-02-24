@@ -413,11 +413,14 @@ export default function LoginPage() {
                     id="req-username"
                     data-testid="input-req-username"
                     value={reqUsername}
-                    onChange={(e) => setReqUsername(e.target.value)}
-                    placeholder="Choose a username"
+                    onChange={(e) => setReqUsername(e.target.value.replace(/\s/g, ""))}
+                    placeholder="Choose a username (no spaces)"
                     required
                     minLength={3}
                   />
+                  {reqUsername && /\s/.test(reqUsername) && (
+                    <p className="text-xs text-destructive">Username cannot contain spaces</p>
+                  )}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="req-password">Password</Label>
