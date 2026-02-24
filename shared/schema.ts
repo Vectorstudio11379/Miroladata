@@ -752,6 +752,7 @@ export const finalWalkthroughs = pgTable("final_walkthroughs", {
   filename: text("filename").notNull(),
   originalName: text("original_name").notNull(),
   notes: text("notes"),
+  cleaningDurationMinutes: integer("cleaning_duration_minutes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
