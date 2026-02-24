@@ -90,7 +90,7 @@ function JobListView({ onSelectJob, onNewJob }: { onSelectJob: (id: number, stat
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-cleaner-title">
             <Sparkles className="w-6 h-6 text-primary" />
-            Miro Clean
+            Miroclean
           </h1>
           <p className="text-muted-foreground mt-1">Clean CSV files by checking for wrong states, duplicates, and wrong business types</p>
         </div>

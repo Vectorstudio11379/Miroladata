@@ -565,7 +565,7 @@ export default function MiroscrapePage() {
                       <SelectValue placeholder="Choose a sheet" />
                     </SelectTrigger>
                     <SelectContent className="max-h-[300px]">
-                      {allSheets?.map(sheet => (
+                      {allSheets?.filter(sheet => sheet.sectionName === "DATA_SHEETS").map(sheet => (
                         <SelectItem key={sheet.id} value={String(sheet.id)}>
                           {sheet.name}
                           <span className="text-xs text-muted-foreground ml-2">({sheet.sectionName})</span>

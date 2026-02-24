@@ -437,7 +437,7 @@ export function AppSidebar() {
                 <SidebarMenuButton asChild data-active={location.startsWith("/cleaner")}>
                   <Link href="/cleaner" data-testid="link-sheet-cleaner">
                     <Sparkles className="w-4 h-4" />
-                    <span>Miro Clean</span>
+                    <span>Miroclean</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
