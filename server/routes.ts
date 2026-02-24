@@ -2839,27 +2839,76 @@ ${signature}`;
     }
   });
 
-  app.post("/api/partner/final-walkthroughs", requireAuth, upload.single("file"), async (req: Request, res: Response) => {
+  app.post("/api/partner/final-walkthroughs", requireAuth, upload.array("files", 10), async (req: Request, res: Response) => {
     try {
       const allPartners = await storage.getPartners();
       const partner = allPartners.find(p => p.userId === req.session.userId!);
       if (!partner) return res.status(403).json({ message: "Not a partner" });
-      if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+      const files = req.files as Express.Multer.File[];
+      if (!files || files.length === 0) return res.status(400).json({ message: "No files uploaded" });
       const accountId = Number(req.body.accountId);
       if (!accountId) return res.status(400).json({ message: "Account required" });
       const accounts = await storage.getCleaningAccounts();
       const account = accounts.find(a => a.id === accountId && a.partnerId === partner.id);
       if (!account) return res.status(403).json({ message: "Account not assigned to you" });
-      const filename = `walkthrough_${partner.id}_${accountId}_${Date.now()}_${req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-      fs.writeFileSync(path.join(walkthroughsDir, filename), req.file.buffer);
+
+      const ts = Date.now();
+      let finalFilename: string;
+      let originalName: string;
+
+      if (files.length === 1) {
+        finalFilename = `walkthrough_${partner.id}_${accountId}_${ts}_${files[0].originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+        fs.writeFileSync(path.join(walkthroughsDir, finalFilename), files[0].buffer);
+        originalName = files[0].originalname;
+      } else {
+        const tempFiles: string[] = [];
+        for (let i = 0; i < files.length; i++) {
+          const tempName = `temp_${partner.id}_${ts}_${i}${path.extname(files[i].originalname) || ".mp4"}`;
+          const tempPath = path.join(walkthroughsDir, tempName);
+          fs.writeFileSync(tempPath, files[i].buffer);
+          tempFiles.push(tempPath);
+        }
+        const listFile = path.join(walkthroughsDir, `concat_${partner.id}_${ts}.txt`);
+        const listContent = tempFiles.map(f => `file '${f}'`).join("\n");
+        fs.writeFileSync(listFile, listContent);
+        finalFilename = `walkthrough_${partner.id}_${accountId}_${ts}_combined.mp4`;
+        const outputPath = path.join(walkthroughsDir, finalFilename);
+        const { execSync } = require("child_process");
+        try {
+          execSync(`ffmpeg -f concat -safe 0 -i "${listFile}" -c copy "${outputPath}" -y`, { timeout: 120000 });
+        } catch (ffErr: any) {
+          execSync(`ffmpeg -f concat -safe 0 -i "${listFile}" -c:v libx264 -c:a aac "${outputPath}" -y`, { timeout: 300000 });
+        }
+        for (const tf of tempFiles) { try { fs.unlinkSync(tf); } catch {} }
+        try { fs.unlinkSync(listFile); } catch {}
+        originalName = `combined_${files.length}_clips.mp4`;
+      }
+
       const fw = await storage.createFinalWalkthrough({
         partnerId: partner.id,
         accountId,
-        filename,
-        originalName: req.file.originalname,
+        filename: finalFilename,
+        originalName,
         notes: req.body.notes || null,
       });
       res.status(201).json(fw);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/partner/final-walkthroughs/:id", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const allPartners = await storage.getPartners();
+      const partner = allPartners.find(p => p.userId === req.session.userId!);
+      if (!partner) return res.status(403).json({ message: "Not a partner" });
+      const fw = await storage.getFinalWalkthrough(Number(req.params.id));
+      if (!fw) return res.status(404).json({ message: "Not found" });
+      if (fw.partnerId !== partner.id) return res.status(403).json({ message: "Not your walkthrough" });
+      const filePath = path.join(walkthroughsDir, fw.filename);
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      await storage.deleteFinalWalkthrough(fw.id);
+      res.json({ success: true });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

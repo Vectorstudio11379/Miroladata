@@ -35,7 +35,7 @@ export default function PartnerDashboard() {
   const [showUploadDialog, setShowUploadDialog] = useState(false);
   const [uploadAccountId, setUploadAccountId] = useState("");
   const [uploadNotes, setUploadNotes] = useState("");
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadFiles, setUploadFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: partner, isLoading: partnerLoading } = useQuery<Partner | null>({
@@ -52,9 +52,9 @@ export default function PartnerDashboard() {
 
   const uploadMutation = useMutation({
     mutationFn: async () => {
-      if (!uploadFile || !uploadAccountId) throw new Error("Missing required fields");
+      if (uploadFiles.length === 0 || !uploadAccountId) throw new Error("Missing required fields");
       const formData = new FormData();
-      formData.append("file", uploadFile);
+      uploadFiles.forEach(f => formData.append("files", f));
       formData.append("accountId", uploadAccountId);
       if (uploadNotes) formData.append("notes", uploadNotes);
       const res = await fetch("/api/partner/final-walkthroughs", {
@@ -73,10 +73,21 @@ export default function PartnerDashboard() {
       setShowUploadDialog(false);
       setUploadAccountId("");
       setUploadNotes("");
-      setUploadFile(null);
+      setUploadFiles([]);
     },
     onError: (err: Error) => {
       toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteWalkthroughMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await fetch(`/api/partner/final-walkthroughs/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Delete failed");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/partner/final-walkthroughs"] });
+      toast({ title: "Walkthrough deleted" });
     },
   });
 
@@ -286,6 +297,16 @@ export default function PartnerDashboard() {
                                 {formatDate(fw.createdAt)}
                               </p>
                             </div>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="text-red-400 hover:text-red-300 shrink-0"
+                              onClick={() => deleteWalkthroughMutation.mutate(fw.id)}
+                              disabled={deleteWalkthroughMutation.isPending}
+                              data-testid={`button-delete-walkthrough-${fw.id}`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
                           </div>
                           <video
                             controls
@@ -339,17 +360,26 @@ export default function PartnerDashboard() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label className="text-zinc-300">Video File</Label>
+                <Label className="text-zinc-300">Video Files</Label>
+                <p className="text-xs text-zinc-500">You can select multiple clips — they'll be automatically combined into one video.</p>
                 <input
                   ref={fileInputRef}
                   type="file"
                   accept="video/*"
+                  multiple
                   className="block w-full text-sm text-zinc-400 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:bg-red-600 file:text-white hover:file:bg-red-700 cursor-pointer"
-                  onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                  onChange={(e) => setUploadFiles(e.target.files ? Array.from(e.target.files) : [])}
                   data-testid="input-upload-video"
                 />
-                {uploadFile && (
-                  <p className="text-xs text-zinc-500">{uploadFile.name} ({(uploadFile.size / 1024 / 1024).toFixed(1)} MB)</p>
+                {uploadFiles.length > 0 && (
+                  <div className="text-xs text-zinc-500 space-y-0.5">
+                    {uploadFiles.map((f, i) => (
+                      <p key={i}>{f.name} ({(f.size / 1024 / 1024).toFixed(1)} MB)</p>
+                    ))}
+                    {uploadFiles.length > 1 && (
+                      <p className="text-amber-400">These {uploadFiles.length} clips will be combined into one video.</p>
+                    )}
+                  </div>
                 )}
               </div>
               <div className="space-y-2">
@@ -365,10 +395,10 @@ export default function PartnerDashboard() {
               <Button
                 className="w-full bg-red-600 hover:bg-red-700"
                 onClick={() => uploadMutation.mutate()}
-                disabled={!uploadAccountId || !uploadFile || uploadMutation.isPending}
+                disabled={!uploadAccountId || uploadFiles.length === 0 || uploadMutation.isPending}
                 data-testid="button-submit-walkthrough"
               >
-                {uploadMutation.isPending ? "Uploading..." : "Upload Walkthrough"}
+                {uploadMutation.isPending ? (uploadFiles.length > 1 ? "Combining & Uploading..." : "Uploading...") : "Upload Walkthrough"}
               </Button>
             </div>
           </DialogContent>
