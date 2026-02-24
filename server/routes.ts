@@ -4495,6 +4495,25 @@ ${signature}`;
     }
   });
 
+  app.get("/api/all-tables", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      const sections = await storage.getSections();
+      const allTables: any[] = [];
+      for (const section of sections) {
+        const tables = await storage.getTablesBySection(section.id);
+        for (const t of tables) {
+          if (user?.role === "admin" || await checkTableAccess(req.session.userId!, t.id, "VIEW")) {
+            allTables.push({ ...t, sectionName: section.name });
+          }
+        }
+      }
+      res.json(allTables);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // ==================== MIROSCRAPE ROUTES ====================
 
   app.post("/api/miroscrape/search", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
@@ -4590,47 +4609,63 @@ ${signature}`;
 
   app.post("/api/miroscrape/save-to-sheet", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
     try {
-      const { sessionId, sheetName, sectionId } = req.body;
-      if (!sessionId || !sheetName) return res.status(400).json({ message: "Session ID and sheet name are required" });
+      const { sessionId, sheetName, existingTableId } = req.body;
+      if (!sessionId) return res.status(400).json({ message: "Session ID is required" });
+      if (!sheetName && !existingTableId) return res.status(400).json({ message: "Sheet name or existing table ID is required" });
 
       const leads = await storage.getScrapedLeads(Number(sessionId));
       if (leads.length === 0) return res.status(400).json({ message: "No leads to save" });
 
-      let targetSectionId = sectionId ? Number(sectionId) : null;
-      if (!targetSectionId) {
-        const sections = await storage.getSections();
-        const dataSheetSection = sections.find(s => s.name === "DATA_SHEETS");
-        if (dataSheetSection) {
-          targetSectionId = dataSheetSection.id;
-        } else {
-          return res.status(400).json({ message: "No DATA_SHEETS section found" });
-        }
-      }
+      const columns = ["Business Name", "Phone", "Town", "Email", "DM Name", "Website", "Instagram", "Facebook", "LinkedIn"];
 
-      const columns = ["Business Name", "Address", "City", "State", "Zip Code", "Phone", "Email", "Website", "Rating", "Source"];
-      const table = await storage.createTable({
-        name: sheetName,
-        sectionId: targetSectionId,
-        columns,
-        createdById: req.session.userId!,
-      });
-
-      const rowsData = leads.map(lead => ({
-        tableId: table.id,
+      const buildRowData = (lead: any, tableId: number) => ({
+        tableId,
         data: {
           "Business Name": lead.businessName || "",
-          "Address": lead.address || "",
-          "City": lead.city || "",
-          "State": lead.state || "",
-          "Zip Code": lead.zipCode || "",
           "Phone": lead.phone || "",
+          "Town": lead.city || "",
           "Email": lead.email || "",
+          "DM Name": lead.dmName || "",
           "Website": lead.website || "",
-          "Rating": lead.rating ? String(lead.rating) : "",
-          "Source": lead.source || "google_places",
+          "Instagram": lead.instagram || "",
+          "Facebook": lead.facebook || "",
+          "LinkedIn": lead.linkedin || "",
         },
-      }));
+      });
 
+      let targetTableId: number;
+      let targetName: string;
+
+      if (existingTableId) {
+        const existingTable = await storage.getTable(Number(existingTableId));
+        if (!existingTable) return res.status(404).json({ message: "Table not found" });
+        const user = await storage.getUser(req.session.userId!);
+        if (user?.role !== "admin" && !(await checkTableAccess(req.session.userId!, existingTable.id, "EDIT"))) {
+          return res.status(403).json({ message: "No edit access to this sheet" });
+        }
+        targetTableId = existingTable.id;
+        targetName = existingTable.name;
+        const existingCols = existingTable.columns as string[];
+        const missingCols = columns.filter(c => !existingCols.includes(c));
+        if (missingCols.length > 0) {
+          const updatedCols = [...existingCols, ...missingCols];
+          await storage.updateTable(existingTable.id, { columns: updatedCols });
+        }
+      } else {
+        const sections = await storage.getSections();
+        const dataSheetSection = sections.find(s => s.name === "DATA_SHEETS");
+        if (!dataSheetSection) return res.status(400).json({ message: "No DATA_SHEETS section found" });
+        const table = await storage.createTable({
+          name: sheetName,
+          sectionId: dataSheetSection.id,
+          columns,
+          createdById: req.session.userId!,
+        });
+        targetTableId = table.id;
+        targetName = sheetName;
+      }
+
+      const rowsData = leads.map(lead => buildRowData(lead, targetTableId));
       await storage.createRowsBatch(rowsData);
 
       await storage.createActivityLog({
@@ -4638,10 +4673,10 @@ ${signature}`;
         userName: (await storage.getUser(req.session.userId!))?.name || "Unknown",
         action: "saved_scrape_to_sheet",
         category: "miroscrape",
-        details: `Saved ${leads.length} scraped leads to sheet "${sheetName}"`,
+        details: `Saved ${leads.length} scraped leads to sheet "${targetName}"`,
       });
 
-      res.json({ success: true, tableId: table.id, rowCount: leads.length });
+      res.json({ success: true, tableId: targetTableId, rowCount: leads.length });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

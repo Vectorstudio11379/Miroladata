@@ -514,12 +514,22 @@ export async function runScrape(
       }
     }
 
-    if (allLeads.length > 0) {
-      onProgress?.({ phase: "emails", current: 0, total: allLeads.length, message: "Extracting contact info from websites..." });
+    const filteredLeads = allLeads.filter(lead => {
+      if (!lead.zipCode) return false;
+      return lead.zipCode.trim().startsWith(zipCode.trim());
+    });
+    const removedCount = allLeads.length - filteredLeads.length;
+    if (removedCount > 0) {
+      console.log(`[Miroscrape] Filtered out ${removedCount} leads outside zip code ${zipCode} (${allLeads.length} → ${filteredLeads.length})`);
+    }
+    const finalLeads = filteredLeads;
+
+    if (finalLeads.length > 0) {
+      onProgress?.({ phase: "emails", current: 0, total: finalLeads.length, message: "Extracting contact info from websites..." });
 
       const emailBatchSize = 10;
-      for (let i = 0; i < allLeads.length; i += emailBatchSize) {
-        const batch = allLeads.slice(i, i + emailBatchSize);
+      for (let i = 0; i < finalLeads.length; i += emailBatchSize) {
+        const batch = finalLeads.slice(i, i + emailBatchSize);
         await Promise.allSettled(batch.map(async (lead) => {
           if (lead.website) {
             const extracted = await tryExtractFromWebsite(lead.website);
@@ -529,16 +539,16 @@ export async function runScrape(
             if (extracted.linkedin) lead.linkedin = extracted.linkedin;
           }
         }));
-        onProgress?.({ phase: "emails", current: Math.min(i + emailBatchSize, allLeads.length), total: allLeads.length, message: `Extracting contact info... (${Math.min(i + emailBatchSize, allLeads.length)}/${allLeads.length})` });
+        onProgress?.({ phase: "emails", current: Math.min(i + emailBatchSize, finalLeads.length), total: finalLeads.length, message: `Extracting contact info... (${Math.min(i + emailBatchSize, finalLeads.length)}/${finalLeads.length})` });
       }
 
       onProgress?.({ phase: "saving", current: 0, total: 1, message: "Saving results..." });
-      await storage.createScrapedLeads(allLeads);
+      await storage.createScrapedLeads(finalLeads);
     }
 
-    await storage.updateScrapeSession(sessionId, { status: "completed", totalResults: allLeads.length });
-    onProgress?.({ phase: "done", current: allLeads.length, total: allLeads.length, message: `Found ${allLeads.length} businesses` });
-    console.log(`[Miroscrape] Session ${sessionId} complete: ${allLeads.length} total businesses found`);
+    await storage.updateScrapeSession(sessionId, { status: "completed", totalResults: finalLeads.length });
+    onProgress?.({ phase: "done", current: finalLeads.length, total: finalLeads.length, message: `Found ${finalLeads.length} businesses in ${zipCode}` });
+    console.log(`[Miroscrape] Session ${sessionId} complete: ${finalLeads.length} businesses in zip ${zipCode} (${allLeads.length} total found)`);
   } catch (err: any) {
     console.error("[Miroscrape] Scrape error:", err);
     await storage.updateScrapeSession(sessionId, { status: "failed" });

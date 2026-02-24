@@ -12,12 +12,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Search, Globe, MapPin, Phone, Mail, ExternalLink, Star, AlertCircle,
   Download, Save, Loader2, History, Trash2, ThumbsUp, ThumbsDown,
-  Building2, Zap, TrendingUp, Clock,
+  Building2, Zap, TrendingUp, Clock, Plus, FileSpreadsheet,
 } from "lucide-react";
-import type { ScrapeSession, ScrapedLead } from "@shared/schema";
+import type { ScrapeSession, ScrapedLead, Table as DataTable } from "@shared/schema";
 
 const US_STATES = [
   "AL","AK","AZ","AR","CA","CO","CT","DE","FL","GA","HI","ID","IL","IN","IA","KS","KY",
@@ -50,11 +51,17 @@ export default function MiroscrapePage() {
   const [showHistory, setShowHistory] = useState(false);
   const [showSaveDialog, setShowSaveDialog] = useState(false);
   const [saveSheetName, setSaveSheetName] = useState("");
+  const [saveMode, setSaveMode] = useState<"new" | "existing">("existing");
+  const [selectedTableId, setSelectedTableId] = useState<string>("");
   const [viewingSessionId, setViewingSessionId] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const { data: sessions, isLoading: sessionsLoading } = useQuery<ScrapeSession[]>({
     queryKey: ["/api/miroscrape/sessions"],
+  });
+
+  const { data: allSheets } = useQuery<(DataTable & { sectionName: string })[]>({
+    queryKey: ["/api/all-tables"],
   });
 
   const { data: viewData } = useQuery<{ session: ScrapeSession; leads: ScrapedLead[] }>({
@@ -82,14 +89,19 @@ export default function MiroscrapePage() {
   });
 
   const saveMutation = useMutation({
-    mutationFn: async (data: { sessionId: number; sheetName: string }) => {
+    mutationFn: async (data: { sessionId: number; sheetName?: string; existingTableId?: number }) => {
       const res = await apiRequest("POST", "/api/miroscrape/save-to-sheet", data);
       return res.json();
     },
     onSuccess: (data) => {
-      toast({ title: "Saved to sheet", description: `${data.rowCount} leads saved to "${saveSheetName}"` });
+      const name = saveMode === "existing"
+        ? allSheets?.find(s => s.id === Number(selectedTableId))?.name || "sheet"
+        : saveSheetName;
+      toast({ title: "Saved to sheet", description: `${data.rowCount} leads saved to "${name}"` });
       setShowSaveDialog(false);
       setSaveSheetName("");
+      setSelectedTableId("");
+      queryClient.invalidateQueries({ queryKey: ["/api/all-tables"] });
     },
     onError: (err: Error) => {
       toast({ title: "Save failed", description: err.message, variant: "destructive" });
@@ -163,19 +175,19 @@ export default function MiroscrapePage() {
   }, [searchState, searchZip, searchBusiness, toast]);
 
   const exportCSV = (leads: ScrapedLead[]) => {
-    const headers = ["Business Name", "Address", "City", "State", "Zip Code", "Phone", "Email", "Website", "Rating"];
+    const headers = ["BUSINESS NAME", "PHONE NUMBER", "TOWN", "EMAIL", "DM NAME", "WEBSITE", "INSTAGRAM", "FACEBOOK", "LINKEDIN"];
     const csvRows = [headers.join(",")];
     for (const lead of leads) {
       csvRows.push([
         `"${(lead.businessName || "").replace(/"/g, '""')}"`,
-        `"${(lead.address || "").replace(/"/g, '""')}"`,
-        `"${(lead.city || "").replace(/"/g, '""')}"`,
-        `"${(lead.state || "").replace(/"/g, '""')}"`,
-        `"${(lead.zipCode || "").replace(/"/g, '""')}"`,
         `"${(lead.phone || "").replace(/"/g, '""')}"`,
+        `"${(lead.city || "").replace(/"/g, '""')}"`,
         `"${(lead.email || "").replace(/"/g, '""')}"`,
+        `"${(lead.dmName || "").replace(/"/g, '""')}"`,
         `"${(lead.website || "").replace(/"/g, '""')}"`,
-        lead.rating || "",
+        `"${(lead.instagram || "").replace(/"/g, '""')}"`,
+        `"${(lead.facebook || "").replace(/"/g, '""')}"`,
+        `"${(lead.linkedin || "").replace(/"/g, '""')}"`,
       ].join(","));
     }
     const blob = new Blob([csvRows.join("\n")], { type: "text/csv" });
@@ -349,23 +361,23 @@ export default function MiroscrapePage() {
                 <thead>
                   <tr className="border-b bg-muted/50">
                     <th className="text-left p-3 font-medium">#</th>
-                    <th className="text-left p-3 font-medium">Business Name</th>
-                    <th className="text-left p-3 font-medium">Address</th>
-                    <th className="text-left p-3 font-medium">Phone</th>
+                    <th className="text-left p-3 font-medium whitespace-nowrap">Business Name</th>
+                    <th className="text-left p-3 font-medium whitespace-nowrap">Phone Number</th>
+                    <th className="text-left p-3 font-medium">Town</th>
                     <th className="text-left p-3 font-medium">Email</th>
+                    <th className="text-left p-3 font-medium whitespace-nowrap">DM Name</th>
                     <th className="text-left p-3 font-medium">Website</th>
-                    <th className="text-left p-3 font-medium">Rating</th>
+                    <th className="text-left p-3 font-medium">Instagram</th>
+                    <th className="text-left p-3 font-medium">Facebook</th>
+                    <th className="text-left p-3 font-medium">LinkedIn</th>
                   </tr>
                 </thead>
                 <tbody>
                   {displayLeads.map((lead, idx) => (
                     <tr key={lead.id} className="border-b hover:bg-muted/30 transition-colors" data-testid={`row-lead-${lead.id}`}>
                       <td className="p-3 text-muted-foreground">{idx + 1}</td>
-                      <td className="p-3 font-medium">{lead.businessName}</td>
-                      <td className="p-3 text-muted-foreground">
-                        {[lead.address, lead.city, lead.state, lead.zipCode].filter(Boolean).join(", ")}
-                      </td>
-                      <td className="p-3">
+                      <td className="p-3 font-medium whitespace-nowrap">{lead.businessName}</td>
+                      <td className="p-3 whitespace-nowrap">
                         {lead.phone ? (
                           <a href={`tel:${lead.phone}`} className="text-primary hover:underline flex items-center gap-1">
                             <Phone className="w-3 h-3" /> {lead.phone}
@@ -374,6 +386,7 @@ export default function MiroscrapePage() {
                           <span className="text-muted-foreground">—</span>
                         )}
                       </td>
+                      <td className="p-3 whitespace-nowrap">{lead.city || <span className="text-muted-foreground">—</span>}</td>
                       <td className="p-3">
                         {lead.email ? (
                           <a href={`mailto:${lead.email}`} className="text-primary hover:underline flex items-center gap-1">
@@ -383,6 +396,7 @@ export default function MiroscrapePage() {
                           <span className="text-muted-foreground">—</span>
                         )}
                       </td>
+                      <td className="p-3 whitespace-nowrap">{lead.dmName || <span className="text-muted-foreground">—</span>}</td>
                       <td className="p-3">
                         {lead.website ? (
                           <a href={lead.website} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center gap-1">
@@ -392,17 +406,9 @@ export default function MiroscrapePage() {
                           <span className="text-muted-foreground">—</span>
                         )}
                       </td>
-                      <td className="p-3">
-                        {lead.rating ? (
-                          <span className="flex items-center gap-1">
-                            <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
-                            {lead.rating}
-                            {lead.totalRatings && <span className="text-muted-foreground text-xs">({lead.totalRatings})</span>}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </td>
+                      <td className="p-3 whitespace-nowrap">{lead.instagram || <span className="text-muted-foreground">—</span>}</td>
+                      <td className="p-3 whitespace-nowrap">{lead.facebook || <span className="text-muted-foreground">—</span>}</td>
+                      <td className="p-3 whitespace-nowrap">{lead.linkedin || <span className="text-muted-foreground">—</span>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -528,7 +534,7 @@ export default function MiroscrapePage() {
 
       {showSaveDialog && displaySession && (
         <Dialog open onOpenChange={() => setShowSaveDialog(false)}>
-          <DialogContent>
+          <DialogContent className="max-w-lg">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <Save className="w-5 h-5 text-primary" />
@@ -536,22 +542,60 @@ export default function MiroscrapePage() {
               </DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
-              <div className="space-y-2">
-                <Label>Sheet Name</Label>
-                <Input
-                  value={saveSheetName}
-                  onChange={(e) => setSaveSheetName(e.target.value)}
-                  placeholder="Enter a name for the new sheet"
-                  data-testid="input-sheet-name"
-                />
-              </div>
+              <RadioGroup value={saveMode} onValueChange={(v) => setSaveMode(v as "new" | "existing")} className="flex gap-4">
+                <div className="flex items-center space-x-2">
+                  <RadioGroupItem value="existing" id="save-existing" data-testid="radio-existing-sheet" />
+                  <Label htmlFor="save-existing" className="cursor-pointer">Existing Sheet</Label>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <RadioGroupItem value="new" id="save-new" data-testid="radio-new-sheet" />
+                  <Label htmlFor="save-new" className="cursor-pointer">New Sheet</Label>
+                </div>
+              </RadioGroup>
+
+              {saveMode === "existing" ? (
+                <div className="space-y-2">
+                  <Label>Select Sheet</Label>
+                  <Select value={selectedTableId} onValueChange={setSelectedTableId}>
+                    <SelectTrigger data-testid="select-existing-sheet">
+                      <FileSpreadsheet className="w-4 h-4 mr-2 text-muted-foreground" />
+                      <SelectValue placeholder="Choose a sheet" />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-[300px]">
+                      {allSheets?.map(sheet => (
+                        <SelectItem key={sheet.id} value={String(sheet.id)}>
+                          {sheet.name}
+                          <span className="text-xs text-muted-foreground ml-2">({sheet.sectionName})</span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <Label>Sheet Name</Label>
+                  <Input
+                    value={saveSheetName}
+                    onChange={(e) => setSaveSheetName(e.target.value)}
+                    placeholder="Enter a name for the new sheet"
+                    data-testid="input-sheet-name"
+                  />
+                </div>
+              )}
+
               <p className="text-xs text-muted-foreground">
-                This will create a new data sheet with {displayLeads?.length || 0} leads including business name, address, phone, email, website, and rating.
+                {displayLeads?.length || 0} leads will be {saveMode === "existing" ? "added to the selected sheet" : "saved to a new data sheet"}.
               </p>
               <Button
                 className="w-full"
-                onClick={() => saveMutation.mutate({ sessionId: displaySession!.id, sheetName: saveSheetName })}
-                disabled={!saveSheetName || saveMutation.isPending}
+                onClick={() => {
+                  if (saveMode === "existing") {
+                    saveMutation.mutate({ sessionId: displaySession!.id, existingTableId: Number(selectedTableId) });
+                  } else {
+                    saveMutation.mutate({ sessionId: displaySession!.id, sheetName: saveSheetName });
+                  }
+                }}
+                disabled={(saveMode === "new" ? !saveSheetName : !selectedTableId) || saveMutation.isPending}
                 data-testid="button-confirm-save"
               >
                 {saveMutation.isPending ? (
