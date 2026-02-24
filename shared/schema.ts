@@ -143,6 +143,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "manage_partners", label: "Manage Partners" },
     { key: "nigerian_team", label: "Nigerian Team" },
     { key: "misconduct", label: "Misconduct Tracker" },
+    { key: "fired_members", label: "Fired Members" },
   ],
 };
 

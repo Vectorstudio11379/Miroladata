@@ -1426,12 +1426,12 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/admin/fired-users", requireVirtualAccess("ADMIN", "manage_team", "VIEW"), async (_req: Request, res: Response) => {
+  app.get("/api/admin/fired-users", requireVirtualAccess("ADMIN", "fired_members", "VIEW"), async (_req: Request, res: Response) => {
     const fired = await storage.getFiredUsers();
     res.json(fired.map(u => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt, firedAt: u.firedAt })));
   });
 
-  app.get("/api/nigerian-team/fired", requireVirtualAccess("ADMIN", "nigerian_team", "VIEW"), async (_req: Request, res: Response) => {
+  app.get("/api/nigerian-team/fired", requireVirtualAccess("ADMIN", "fired_members", "VIEW"), async (_req: Request, res: Response) => {
     const fired = await storage.getFiredNigerianTeamMembers();
     res.json(fired);
   });
@@ -1498,7 +1498,7 @@ export async function registerRoutes(
 
     const filtered = members.map(m => {
       const memberRank = HIERARCHY_RANK[m.hierarchyLevel || "agent"] ?? 0;
-      if (memberRank > requesterRank) {
+      if (memberRank >= requesterRank) {
         return { ...m, salary: null };
       }
       return m;
@@ -1509,6 +1509,18 @@ export async function registerRoutes(
   app.get("/api/nigerian-team/:id", requireVirtualAccess("ADMIN", "nigerian_team", "VIEW"), async (req: Request, res: Response) => {
     const member = await storage.getNigerianTeamMember(Number(req.params.id));
     if (!member) return res.status(404).json({ message: "Member not found" });
+    const requestingUser = await storage.getUser(req.session.userId!);
+    if (requestingUser?.role === "admin") {
+      return res.json(member);
+    }
+    const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+    const requesterLevel = requesterNigerian?.hierarchyLevel || "agent";
+    const HIERARCHY_RANK: Record<string, number> = { agent: 0, commander: 1, executive: 2 };
+    const requesterRank = HIERARCHY_RANK[requesterLevel] ?? 0;
+    const memberRank = HIERARCHY_RANK[member.hierarchyLevel || "agent"] ?? 0;
+    if (memberRank >= requesterRank) {
+      return res.json({ ...member, salary: null });
+    }
     res.json(member);
   });
 
@@ -3947,8 +3959,12 @@ ${signature}`;
     if (!docFieldMap[field]) return res.status(400).json({ message: "Invalid field" });
     const currentUser = await storage.getUser(req.session.userId!);
     const requestedUserId = req.query.userId ? Number(req.query.userId) : req.session.userId!;
-    if (requestedUserId !== req.session.userId! && currentUser?.role !== "admin") {
-      return res.status(403).json({ message: "Access denied" });
+    if (requestedUserId !== req.session.userId!) {
+      const isAdmin = currentUser?.role === "admin";
+      const hasPartnerAccess = await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "manage_partners", "VIEW");
+      if (!isAdmin && !hasPartnerAccess) {
+        return res.status(403).json({ message: "Access denied" });
+      }
     }
     const pq = await storage.getPartnerQuestionnaireByUserId(requestedUserId);
     if (!pq) return res.status(404).json({ message: "File not found" });

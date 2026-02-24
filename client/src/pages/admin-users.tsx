@@ -494,8 +494,11 @@ export default function AdminUsers() {
 
   type FiredUser = { id: number; username: string; name: string; role: string; createdAt: string; firedAt: string };
 
+  const hasFiredMembersAccess = currentUser?.role === "admin" || (myPerms?.access?.ADMIN?.fired_members && myPerms.access.ADMIN.fired_members !== "NONE");
+
   const { data: firedUsers, isLoading: loadingFired } = useQuery<FiredUser[]>({
     queryKey: ["/api/admin/fired-users"],
+    enabled: !!hasFiredMembersAccess,
   });
 
   const [fireConfirmId, setFireConfirmId] = useState<number | null>(null);
@@ -721,9 +724,11 @@ export default function AdminUsers() {
   const canManagePermissions = isAdmin || requesterHierarchy === "executive";
   const hasManageTeamEdit = myPerms?.access?.ADMIN?.manage_team === "EDIT";
   const canApproveRequests = isAdmin || requesterHierarchy === "executive" || requesterHierarchy === "commander" || hasManageTeamEdit;
+  const canSeeFiredMembers = !!hasFiredMembersAccess;
 
   const { data: firedNigerianTeam } = useQuery<NigerianTeamMember[]>({
     queryKey: ["/api/nigerian-team/fired"],
+    enabled: canSeeFiredMembers,
   });
 
   const { data: exchangeRate } = useQuery<{ rate: number }>({
@@ -909,15 +914,17 @@ export default function AdminUsers() {
               </Badge>
             )}
           </TabsTrigger>
-          <TabsTrigger value="fired" className="gap-2" data-testid="tab-fired">
-            <Flame className="w-4 h-4" />
-            Fired Members
-            {((firedUsers?.length ?? 0) + (firedNigerianTeam?.length ?? 0)) > 0 && (
-              <Badge variant="secondary" className="ml-1 h-5 min-w-5 p-0 flex items-center justify-center text-xs">
-                {(firedUsers?.length ?? 0) + (firedNigerianTeam?.length ?? 0)}
-              </Badge>
-            )}
-          </TabsTrigger>
+          {canSeeFiredMembers && (
+            <TabsTrigger value="fired" className="gap-2" data-testid="tab-fired">
+              <Flame className="w-4 h-4" />
+              Fired Members
+              {((firedUsers?.length ?? 0) + (firedNigerianTeam?.length ?? 0)) > 0 && (
+                <Badge variant="secondary" className="ml-1 h-5 min-w-5 p-0 flex items-center justify-center text-xs">
+                  {(firedUsers?.length ?? 0) + (firedNigerianTeam?.length ?? 0)}
+                </Badge>
+              )}
+            </TabsTrigger>
+          )}
           <TabsTrigger value="partners" className="gap-2" data-testid="tab-partners">
             <FileText className="w-4 h-4" />
             Partner Applications
