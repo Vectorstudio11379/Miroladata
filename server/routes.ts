@@ -4072,6 +4072,176 @@ ${signature}`;
     }
   });
 
+  // Quality Check Routes
+  const qualityChecksDir = path.join(process.cwd(), "uploads", "quality-checks");
+  if (!fs.existsSync(qualityChecksDir)) fs.mkdirSync(qualityChecksDir, { recursive: true });
+
+  app.get("/api/quality-checks", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "quality_checks", "VIEW"))) return res.status(403).json({ message: "No access" });
+    try {
+      const filters: { accountId?: number; partnerId?: number } = {};
+      if (req.query.accountId) filters.accountId = Number(req.query.accountId);
+      if (req.query.partnerId) filters.partnerId = Number(req.query.partnerId);
+      const checks = await storage.getQualityChecks(filters);
+      const allAccounts = await storage.getCleaningAccounts();
+      const allPartners = await storage.getPartners();
+      const allUsers = await storage.getAllUsers();
+      const enriched = await Promise.all(checks.map(async (check) => {
+        const account = allAccounts.find(a => a.id === check.accountId);
+        const partner = allPartners.find(p => p.id === check.partnerId);
+        const inspector = allUsers.find(u => u.id === check.inspectedById);
+        const media = await storage.getQualityCheckMedia(check.id);
+        return {
+          ...check,
+          accountName: account?.name || "Unknown",
+          partnerName: partner?.name || "N/A",
+          inspectorName: inspector?.username || "Unknown",
+          media,
+        };
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/quality-checks/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "quality_checks", "VIEW"))) return res.status(403).json({ message: "No access" });
+    try {
+      const check = await storage.getQualityCheck(Number(req.params.id));
+      if (!check) return res.status(404).json({ message: "Not found" });
+      const media = await storage.getQualityCheckMedia(check.id);
+      const allAccounts = await storage.getCleaningAccounts();
+      const allPartners = await storage.getPartners();
+      const account = allAccounts.find(a => a.id === check.accountId);
+      const partner = allPartners.find(p => p.id === check.partnerId);
+      res.json({ ...check, accountName: account?.name, partnerName: partner?.name, media });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/quality-checks", requireAuth, upload.array("files", 20), async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "quality_checks", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const { accountId, partnerId, inspectionDate, overallRating, floors, restrooms, trash, surfaces, windows, commonAreas, notes } = req.body;
+      if (!accountId || !inspectionDate || !overallRating) return res.status(400).json({ message: "Account, date, and rating are required" });
+
+      const currentUser = await storage.getUser(req.session.userId!);
+      const check = await storage.createQualityCheck({
+        accountId: Number(accountId),
+        partnerId: partnerId ? Number(partnerId) : null,
+        inspectedById: req.session.userId!,
+        inspectionDate,
+        overallRating: Number(overallRating),
+        floors: floors || "pass",
+        restrooms: restrooms || "pass",
+        trash: trash || "pass",
+        surfaces: surfaces || "pass",
+        windows: windows || "pass",
+        commonAreas: commonAreas || "pass",
+        notes: notes || null,
+      });
+
+      const files = req.files as Express.Multer.File[];
+      if (files && files.length > 0) {
+        for (const file of files) {
+          const ts = Date.now();
+          const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
+          const filename = `qc_${check.id}_${ts}_${safeName}`;
+          fs.writeFileSync(path.join(qualityChecksDir, filename), file.buffer);
+          const isVideo = file.mimetype.startsWith("video/");
+          await storage.createQualityCheckMedia({
+            qualityCheckId: check.id,
+            filename,
+            originalName: file.originalname,
+            mediaType: isVideo ? "video" : "image",
+          });
+        }
+      }
+
+      await storage.createActivityLog({
+        userId: req.session.userId!,
+        userName: currentUser?.username || "Unknown",
+        action: "Created quality check",
+        category: "quality_check",
+        details: `Quality check for account #${accountId}`,
+      });
+
+      res.status(201).json(check);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/quality-checks/media/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "quality_checks", "VIEW"))) return res.status(403).json({ message: "No access" });
+    try {
+      const media = await storage.getQualityCheckMediaItem(Number(req.params.id));
+      if (!media) return res.status(404).json({ message: "Not found" });
+      const filePath = path.join(qualityChecksDir, media.filename);
+      if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
+
+      const stat = fs.statSync(filePath);
+      const ext = path.extname(media.filename).toLowerCase();
+      const mimeTypes: Record<string, string> = {
+        ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp",
+        ".mp4": "video/mp4", ".mov": "video/quicktime", ".avi": "video/x-msvideo", ".webm": "video/webm",
+      };
+      const contentType = mimeTypes[ext] || "application/octet-stream";
+
+      if (media.mediaType === "video") {
+        const range = req.headers.range;
+        if (range) {
+          const parts = range.replace(/bytes=/, "").split("-");
+          const start = parseInt(parts[0], 10);
+          const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
+          res.writeHead(206, {
+            "Content-Range": `bytes ${start}-${end}/${stat.size}`,
+            "Accept-Ranges": "bytes",
+            "Content-Length": end - start + 1,
+            "Content-Type": contentType,
+          });
+          fs.createReadStream(filePath, { start, end }).pipe(res);
+        } else {
+          res.writeHead(200, { "Content-Length": stat.size, "Content-Type": contentType });
+          fs.createReadStream(filePath).pipe(res);
+        }
+      } else {
+        res.setHeader("Content-Type", contentType);
+        res.setHeader("Content-Length", stat.size);
+        fs.createReadStream(filePath).pipe(res);
+      }
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/quality-checks/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "quality_checks", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const check = await storage.getQualityCheck(Number(req.params.id));
+      if (!check) return res.status(404).json({ message: "Not found" });
+      const media = await storage.getQualityCheckMedia(check.id);
+      for (const m of media) {
+        const filePath = path.join(qualityChecksDir, m.filename);
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      }
+      await storage.deleteQualityCheck(check.id);
+      const currentUser = await storage.getUser(req.session.userId!);
+      await storage.createActivityLog({
+        userId: req.session.userId!,
+        userName: currentUser?.username || "Unknown",
+        action: "Deleted quality check",
+        category: "quality_check",
+        details: `Deleted quality check #${check.id}`,
+      });
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // Misconduct Tracker Routes
   app.get("/api/misconduct-logs", requireVirtualAccess("ADMIN", "misconduct", "VIEW"), async (req: Request, res: Response) => {
     try {

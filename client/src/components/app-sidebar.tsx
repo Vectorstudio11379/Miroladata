@@ -29,7 +29,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Video, Brain
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Video, Brain, ClipboardCheck
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -224,6 +224,16 @@ export function AppSidebar() {
                   <Link href="/ops/final-walkthroughs" data-testid="link-final-walkthroughs">
                     <Video className="w-4 h-4" />
                     <span>Final Walkthroughs</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+              {canSee("CLEANING_OPS", "quality_checks") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/ops/quality-checks"}>
+                  <Link href="/ops/quality-checks" data-testid="link-quality-checks">
+                    <ClipboardCheck className="w-4 h-4" />
+                    <span>Quality Checks</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

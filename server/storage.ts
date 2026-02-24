@@ -49,6 +49,9 @@ import {
   type MirobrainConversation,
   misconductLogs,
   type MisconductLog, type InsertMisconductLog,
+  qualityChecks, qualityCheckMedia,
+  type QualityCheck, type InsertQualityCheck,
+  type QualityCheckMedia, type InsertQualityCheckMedia,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -287,6 +290,15 @@ export interface IStorage {
   createMisconductLog(data: InsertMisconductLog): Promise<MisconductLog>;
   getMisconductLogs(filters?: { teamMemberId?: number }): Promise<MisconductLog[]>;
   deleteMisconductLog(id: number): Promise<void>;
+
+  createQualityCheck(data: InsertQualityCheck): Promise<QualityCheck>;
+  getQualityChecks(filters?: { accountId?: number; partnerId?: number }): Promise<QualityCheck[]>;
+  getQualityCheck(id: number): Promise<QualityCheck | undefined>;
+  deleteQualityCheck(id: number): Promise<void>;
+  createQualityCheckMedia(data: InsertQualityCheckMedia): Promise<QualityCheckMedia>;
+  getQualityCheckMedia(qualityCheckId: number): Promise<QualityCheckMedia[]>;
+  getQualityCheckMediaItem(id: number): Promise<QualityCheckMedia | undefined>;
+  deleteQualityCheckMedia(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1562,6 +1574,49 @@ export class DatabaseStorage implements IStorage {
 
   async deleteMisconductLog(id: number): Promise<void> {
     await db.delete(misconductLogs).where(eq(misconductLogs.id, id));
+  }
+
+  async createQualityCheck(data: InsertQualityCheck): Promise<QualityCheck> {
+    const [check] = await db.insert(qualityChecks).values(data).returning();
+    return check;
+  }
+
+  async getQualityChecks(filters?: { accountId?: number; partnerId?: number }): Promise<QualityCheck[]> {
+    const conditions = [];
+    if (filters?.accountId) conditions.push(eq(qualityChecks.accountId, filters.accountId));
+    if (filters?.partnerId) conditions.push(eq(qualityChecks.partnerId, filters.partnerId));
+    if (conditions.length > 0) {
+      return db.select().from(qualityChecks).where(and(...conditions)).orderBy(desc(qualityChecks.createdAt));
+    }
+    return db.select().from(qualityChecks).orderBy(desc(qualityChecks.createdAt));
+  }
+
+  async getQualityCheck(id: number): Promise<QualityCheck | undefined> {
+    const [check] = await db.select().from(qualityChecks).where(eq(qualityChecks.id, id));
+    return check;
+  }
+
+  async deleteQualityCheck(id: number): Promise<void> {
+    await db.delete(qualityCheckMedia).where(eq(qualityCheckMedia.qualityCheckId, id));
+    await db.delete(qualityChecks).where(eq(qualityChecks.id, id));
+  }
+
+  async createQualityCheckMedia(data: InsertQualityCheckMedia): Promise<QualityCheckMedia> {
+    const [media] = await db.insert(qualityCheckMedia).values(data).returning();
+    return media;
+  }
+
+  async getQualityCheckMedia(qualityCheckId: number): Promise<QualityCheckMedia[]> {
+    return db.select().from(qualityCheckMedia).where(eq(qualityCheckMedia.qualityCheckId, qualityCheckId));
+  }
+
+  async getQualityCheckMediaItem(id: number): Promise<QualityCheckMedia | undefined> {
+    const [item] = await db.select().from(qualityCheckMedia).where(eq(qualityCheckMedia.id, id));
+    return item;
+  }
+
+  async deleteQualityCheckMedia(id: number): Promise<void> {
+    await db.delete(qualityCheckMedia).where(eq(qualityCheckMedia.id, id));
   }
 }
 

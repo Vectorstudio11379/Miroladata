@@ -431,7 +431,14 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
   const totalRevenue = activeAccounts.reduce((sum, a) => sum + parseMoney(a.grossRevenue), 0);
   const totalLabor = activeAccounts.reduce((sum, a) => sum + parseMoney(a.laborCost), 0);
   const totalProfit = totalRevenue - totalLabor;
+  const grossProfitMargin = totalRevenue > 0 ? ((totalProfit / totalRevenue) * 100).toFixed(1) : "0.0";
   const activeCount = (accounts || []).filter(a => a.status === "active").length;
+
+  const sortedAccounts = [...(accounts || [])].sort((a, b) => {
+    const dateA = a.startDate ? new Date(a.startDate).getTime() : Infinity;
+    const dateB = b.startDate ? new Date(b.startDate).getTime() : Infinity;
+    return dateA - dateB;
+  });
 
   return (
     <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
@@ -449,7 +456,7 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
         <Card data-testid="stat-total-accounts">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-1">
@@ -486,6 +493,15 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
             <p className={`text-2xl font-bold ${totalProfit >= 0 ? "text-primary" : "text-red-500"}`}>{formatMoney(totalProfit)}</p>
           </CardContent>
         </Card>
+        <Card data-testid="stat-gross-margin">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-1">
+              <TrendingUp className="w-4 h-4 text-blue-500" />
+              <span className="text-xs text-muted-foreground font-medium">Gross Profit Margin</span>
+            </div>
+            <p className={`text-2xl font-bold ${parseFloat(grossProfitMargin) >= 0 ? "text-blue-500" : "text-red-500"}`}>{grossProfitMargin}%</p>
+          </CardContent>
+        </Card>
       </div>
 
       {isLoading ? (
@@ -506,7 +522,7 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
         </Card>
       ) : (
         <div className="space-y-2">
-          {accounts.map(account => {
+          {sortedAccounts.map(account => {
             const revenue = parseMoney(account.grossRevenue);
             const labor = parseMoney(account.laborCost);
             const profit = revenue - labor;

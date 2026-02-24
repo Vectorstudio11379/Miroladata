@@ -121,6 +121,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "cleaning_calendar", label: "Cleaning Calendar" },
     { key: "ops_call_log", label: "Ops Call Log" },
     { key: "final_walkthroughs", label: "Final Walkthroughs" },
+    { key: "quality_checks", label: "Quality Checks" },
   ],
   SALES: [
     { key: "appointment_setting", label: "Appointment Setting" },
@@ -790,6 +791,40 @@ export const partnerPackageCompletions = pgTable("partner_package_completions", 
 export const insertPartnerPackageCompletionSchema = createInsertSchema(partnerPackageCompletions).omit({ id: true, createdAt: true });
 export type InsertPartnerPackageCompletion = z.infer<typeof insertPartnerPackageCompletionSchema>;
 export type PartnerPackageCompletion = typeof partnerPackageCompletions.$inferSelect;
+
+export const qualityChecks = pgTable("quality_checks", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  accountId: integer("account_id").references(() => cleaningAccounts.id, { onDelete: "cascade" }).notNull(),
+  partnerId: integer("partner_id").references(() => partners.id),
+  inspectedById: integer("inspected_by_id").references(() => users.id).notNull(),
+  inspectionDate: text("inspection_date").notNull(),
+  overallRating: integer("overall_rating").notNull(),
+  floors: text("floors").notNull().default("pass"),
+  restrooms: text("restrooms").notNull().default("pass"),
+  trash: text("trash").notNull().default("pass"),
+  surfaces: text("surfaces").notNull().default("pass"),
+  windows: text("windows").notNull().default("pass"),
+  commonAreas: text("common_areas").notNull().default("pass"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertQualityCheckSchema = createInsertSchema(qualityChecks).omit({ id: true, createdAt: true });
+export type InsertQualityCheck = z.infer<typeof insertQualityCheckSchema>;
+export type QualityCheck = typeof qualityChecks.$inferSelect;
+
+export const qualityCheckMedia = pgTable("quality_check_media", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  qualityCheckId: integer("quality_check_id").references(() => qualityChecks.id, { onDelete: "cascade" }).notNull(),
+  filename: text("filename").notNull(),
+  originalName: text("original_name").notNull(),
+  mediaType: text("media_type").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertQualityCheckMediaSchema = createInsertSchema(qualityCheckMedia).omit({ id: true, createdAt: true });
+export type InsertQualityCheckMedia = z.infer<typeof insertQualityCheckMediaSchema>;
+export type QualityCheckMedia = typeof qualityCheckMedia.$inferSelect;
 
 export const mirobrainConversations = pgTable("mirobrain_conversations", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
