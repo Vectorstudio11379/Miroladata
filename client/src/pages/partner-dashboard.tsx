@@ -1,11 +1,18 @@
-import { useQuery } from "@tanstack/react-query";
+import { useState, useRef } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
+import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LogOut, Building2, MapPin, Phone, Mail, Calendar, FileText, Clock, User2 } from "lucide-react";
-import type { CleaningAccount, Partner } from "@shared/schema";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { LogOut, Building2, MapPin, Phone, Mail, Calendar, FileText, Clock, User2, Video, Upload, Trash2 } from "lucide-react";
+import type { CleaningAccount, Partner, FinalWalkthrough } from "@shared/schema";
 
 type CleaningScheduleEntry = { day: string; cadence: string };
 
@@ -20,8 +27,16 @@ function formatCadence(cadence: string): string {
   return map[cadence] || cadence;
 }
 
+type EnrichedWalkthrough = FinalWalkthrough & { accountName: string };
+
 export default function PartnerDashboard() {
   const { user, logout } = useAuth();
+  const { toast } = useToast();
+  const [showUploadDialog, setShowUploadDialog] = useState(false);
+  const [uploadAccountId, setUploadAccountId] = useState("");
+  const [uploadNotes, setUploadNotes] = useState("");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: partner, isLoading: partnerLoading } = useQuery<Partner | null>({
     queryKey: ["/api/partner/profile"],
@@ -31,7 +46,46 @@ export default function PartnerDashboard() {
     queryKey: ["/api/partner/my-accounts"],
   });
 
+  const { data: myWalkthroughs } = useQuery<EnrichedWalkthrough[]>({
+    queryKey: ["/api/partner/final-walkthroughs"],
+  });
+
+  const uploadMutation = useMutation({
+    mutationFn: async () => {
+      if (!uploadFile || !uploadAccountId) throw new Error("Missing required fields");
+      const formData = new FormData();
+      formData.append("file", uploadFile);
+      formData.append("accountId", uploadAccountId);
+      if (uploadNotes) formData.append("notes", uploadNotes);
+      const res = await fetch("/api/partner/final-walkthroughs", {
+        method: "POST",
+        body: formData,
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.message || "Upload failed");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/partner/final-walkthroughs"] });
+      toast({ title: "Walkthrough uploaded successfully" });
+      setShowUploadDialog(false);
+      setUploadAccountId("");
+      setUploadNotes("");
+      setUploadFile(null);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+    },
+  });
+
   const isLoading = partnerLoading || accountsLoading;
+
+  const formatDate = (d: string | Date) => {
+    const date = new Date(d);
+    return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  };
 
   return (
     <div className="min-h-screen bg-black text-white">
@@ -198,9 +252,128 @@ export default function PartnerDashboard() {
                 ))}
               </div>
             )}
+
+            {accounts && accounts.length > 0 && (
+              <div className="space-y-4 pt-4 border-t border-zinc-800">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-semibold text-zinc-300 flex items-center gap-2">
+                    <Video className="h-4 w-4 text-red-500" />
+                    Final Walkthroughs
+                  </h3>
+                  <Button
+                    size="sm"
+                    className="bg-red-600 hover:bg-red-700"
+                    onClick={() => setShowUploadDialog(true)}
+                    data-testid="button-upload-walkthrough"
+                  >
+                    <Upload className="h-4 w-4 mr-2" />
+                    Upload Final Walkthrough
+                  </Button>
+                </div>
+
+                {myWalkthroughs && myWalkthroughs.length > 0 ? (
+                  <div className="space-y-3">
+                    {myWalkthroughs.map(fw => (
+                      <Card key={fw.id} className="bg-zinc-900 border-zinc-800" data-testid={`card-my-walkthrough-${fw.id}`}>
+                        <CardContent className="p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <Badge variant="secondary" className="text-xs bg-zinc-800 flex items-center gap-1 w-fit">
+                                <Building2 className="w-3 h-3" /> {fw.accountName}
+                              </Badge>
+                              <p className="text-xs text-zinc-500 mt-1 flex items-center gap-1">
+                                <Calendar className="w-3 h-3" />
+                                {formatDate(fw.createdAt)}
+                              </p>
+                            </div>
+                          </div>
+                          <video
+                            controls
+                            className="w-full rounded-md bg-black"
+                            src={`/api/final-walkthroughs/${fw.id}/video`}
+                            preload="metadata"
+                            data-testid={`video-my-walkthrough-${fw.id}`}
+                          />
+                          {fw.notes && (
+                            <p className="text-sm text-zinc-400 bg-zinc-800 rounded p-2">{fw.notes}</p>
+                          )}
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                ) : (
+                  <Card className="bg-zinc-900 border-zinc-800">
+                    <CardContent className="p-8 text-center">
+                      <Video className="h-8 w-8 mx-auto text-zinc-600 mb-2" />
+                      <p className="text-sm text-zinc-500">No walkthroughs uploaded yet. Upload one after completing a clean.</p>
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
+            )}
           </>
         )}
       </main>
+
+      {showUploadDialog && (
+        <Dialog open onOpenChange={() => setShowUploadDialog(false)}>
+          <DialogContent className="bg-zinc-900 border-zinc-800 text-white">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Upload className="w-5 h-5 text-red-500" />
+                Upload Final Walkthrough
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label className="text-zinc-300">Account</Label>
+                <Select value={uploadAccountId} onValueChange={setUploadAccountId}>
+                  <SelectTrigger className="bg-zinc-800 border-zinc-700" data-testid="select-upload-account">
+                    <SelectValue placeholder="Select an account" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {accounts?.map(a => (
+                      <SelectItem key={a.id} value={String(a.id)}>{a.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-zinc-300">Video File</Label>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="video/*"
+                  className="block w-full text-sm text-zinc-400 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:bg-red-600 file:text-white hover:file:bg-red-700 cursor-pointer"
+                  onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                  data-testid="input-upload-video"
+                />
+                {uploadFile && (
+                  <p className="text-xs text-zinc-500">{uploadFile.name} ({(uploadFile.size / 1024 / 1024).toFixed(1)} MB)</p>
+                )}
+              </div>
+              <div className="space-y-2">
+                <Label className="text-zinc-300">Notes (optional)</Label>
+                <Textarea
+                  value={uploadNotes}
+                  onChange={(e) => setUploadNotes(e.target.value)}
+                  placeholder="Any notes about this walkthrough..."
+                  className="bg-zinc-800 border-zinc-700"
+                  data-testid="input-upload-notes"
+                />
+              </div>
+              <Button
+                className="w-full bg-red-600 hover:bg-red-700"
+                onClick={() => uploadMutation.mutate()}
+                disabled={!uploadAccountId || !uploadFile || uploadMutation.isPending}
+                data-testid="button-submit-walkthrough"
+              >
+                {uploadMutation.isPending ? "Uploading..." : "Upload Walkthrough"}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

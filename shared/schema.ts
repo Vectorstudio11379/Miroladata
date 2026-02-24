@@ -120,6 +120,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "partners", label: "Partners" },
     { key: "cleaning_calendar", label: "Cleaning Calendar" },
     { key: "ops_call_log", label: "Ops Call Log" },
+    { key: "final_walkthroughs", label: "Final Walkthroughs" },
   ],
   SALES: [
     { key: "appointment_setting", label: "Appointment Setting" },
@@ -715,3 +716,17 @@ export const opsCallRecordings = pgTable("ops_call_recordings", {
 });
 
 export type OpsCallRecording = typeof opsCallRecordings.$inferSelect;
+
+export const finalWalkthroughs = pgTable("final_walkthroughs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  partnerId: integer("partner_id").references(() => partners.id, { onDelete: "cascade" }).notNull(),
+  accountId: integer("account_id").references(() => cleaningAccounts.id, { onDelete: "cascade" }).notNull(),
+  filename: text("filename").notNull(),
+  originalName: text("original_name").notNull(),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertFinalWalkthroughSchema = createInsertSchema(finalWalkthroughs).omit({ id: true, createdAt: true });
+export type InsertFinalWalkthrough = z.infer<typeof insertFinalWalkthroughSchema>;
+export type FinalWalkthrough = typeof finalWalkthroughs.$inferSelect;

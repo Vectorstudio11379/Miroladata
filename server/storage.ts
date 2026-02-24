@@ -39,6 +39,8 @@ import {
   salesFollowUpCalls, salesFollowUpRecordings, opsCallLogs, opsCallRecordings,
   type SalesFollowUpCall, type InsertSalesFollowUpCall, type SalesFollowUpRecording,
   type OpsCallLog, type InsertOpsCallLog, type OpsCallRecording,
+  finalWalkthroughs,
+  type FinalWalkthrough, type InsertFinalWalkthrough,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -256,6 +258,11 @@ export interface IStorage {
     limit: number;
   }): Promise<{ logs: ActivityLog[]; total: number }>;
   getActivityLogStats(dateFrom?: string, dateTo?: string): Promise<any>;
+
+  createFinalWalkthrough(data: InsertFinalWalkthrough): Promise<FinalWalkthrough>;
+  getFinalWalkthroughs(filters?: { partnerId?: number; accountId?: number }): Promise<FinalWalkthrough[]>;
+  getFinalWalkthrough(id: number): Promise<FinalWalkthrough | undefined>;
+  deleteFinalWalkthrough(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1400,6 +1407,29 @@ export class DatabaseStorage implements IStorage {
 
   async deleteOpsCallRecording(id: number): Promise<void> {
     await db.delete(opsCallRecordings).where(eq(opsCallRecordings.id, id));
+  }
+
+  async createFinalWalkthrough(data: InsertFinalWalkthrough): Promise<FinalWalkthrough> {
+    const [fw] = await db.insert(finalWalkthroughs).values(data).returning();
+    return fw;
+  }
+
+  async getFinalWalkthroughs(filters?: { partnerId?: number; accountId?: number }): Promise<FinalWalkthrough[]> {
+    const conditions = [];
+    if (filters?.partnerId) conditions.push(eq(finalWalkthroughs.partnerId, filters.partnerId));
+    if (filters?.accountId) conditions.push(eq(finalWalkthroughs.accountId, filters.accountId));
+    return db.select().from(finalWalkthroughs)
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(desc(finalWalkthroughs.createdAt));
+  }
+
+  async getFinalWalkthrough(id: number): Promise<FinalWalkthrough | undefined> {
+    const [fw] = await db.select().from(finalWalkthroughs).where(eq(finalWalkthroughs.id, id));
+    return fw;
+  }
+
+  async deleteFinalWalkthrough(id: number): Promise<void> {
+    await db.delete(finalWalkthroughs).where(eq(finalWalkthroughs.id, id));
   }
 }
 

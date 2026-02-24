@@ -30,6 +30,7 @@ import PartnerDashboard from "@/pages/partner-dashboard";
 import MiroMapPage from "@/pages/miro-map";
 import SalesFollowUpPage from "@/pages/sales-follow-up";
 import OpsCallLogPage from "@/pages/ops-call-log";
+import FinalWalkthroughsPage from "@/pages/final-walkthroughs";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function AuthenticatedLayout() {
@@ -97,6 +98,7 @@ function AuthenticatedLayout() {
               <Route path="/admin/users" component={AdminUsers} />
               <Route path="/miro-map" component={MiroMapPage} />
               <Route path="/ops/call-log" component={OpsCallLogPage} />
+              <Route path="/ops/final-walkthroughs" component={FinalWalkthroughsPage} />
               <Route component={NotFound} />
             </Switch>
           </main>

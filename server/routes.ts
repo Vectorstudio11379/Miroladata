@@ -2495,6 +2495,8 @@ ${signature}`;
 
   const recordingsDir = path.join(process.cwd(), "uploads", "recordings");
   if (!fs.existsSync(recordingsDir)) fs.mkdirSync(recordingsDir, { recursive: true });
+  const walkthroughsDir = path.join(process.cwd(), "uploads", "walkthroughs");
+  if (!fs.existsSync(walkthroughsDir)) fs.mkdirSync(walkthroughsDir, { recursive: true });
 
   async function processOpsRecordingTranscription(logId: number, recordingId: number, filePath: string) {
     try {
@@ -2744,6 +2746,140 @@ ${signature}`;
     const allPartners = await storage.getPartners();
     const partner = allPartners.find(p => p.userId === req.session.userId!);
     res.json(partner || null);
+  });
+
+  function serveVideoFile(req: Request, res: Response, filePath: string, originalName: string) {
+    const stat = fs.statSync(filePath);
+    const fileSize = stat.size;
+    const range = req.headers.range;
+    const ext = path.extname(originalName).toLowerCase();
+    const contentType = ext === ".webm" ? "video/webm" : ext === ".mov" ? "video/quicktime" : "video/mp4";
+
+    if (range) {
+      const parts = range.replace(/bytes=/, "").split("-");
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+      const chunkSize = end - start + 1;
+      const stream = fs.createReadStream(filePath, { start, end });
+      res.writeHead(206, {
+        "Content-Range": `bytes ${start}-${end}/${fileSize}`,
+        "Accept-Ranges": "bytes",
+        "Content-Length": chunkSize,
+        "Content-Type": contentType,
+        "Content-Disposition": `inline; filename="${originalName}"`,
+      });
+      stream.pipe(res);
+    } else {
+      res.writeHead(200, {
+        "Content-Length": fileSize,
+        "Content-Type": contentType,
+        "Accept-Ranges": "bytes",
+        "Content-Disposition": `inline; filename="${originalName}"`,
+      });
+      fs.createReadStream(filePath).pipe(res);
+    }
+  }
+
+  app.get("/api/final-walkthroughs", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!user) return res.status(401).json({ message: "Not authenticated" });
+    if (user.role !== "admin" && !(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "final_walkthroughs", "VIEW"))) {
+      return res.status(403).json({ message: "No access" });
+    }
+    try {
+      const filters: any = {};
+      if (req.query.partnerId) filters.partnerId = Number(req.query.partnerId);
+      if (req.query.accountId) filters.accountId = Number(req.query.accountId);
+      const walkthroughs = await storage.getFinalWalkthroughs(filters);
+      const allPartners = await storage.getPartners();
+      const allAccounts = await storage.getCleaningAccounts();
+      const enriched = walkthroughs.map(fw => ({
+        ...fw,
+        partnerName: allPartners.find(p => p.id === fw.partnerId)?.name || "Unknown",
+        accountName: allAccounts.find(a => a.id === fw.accountId)?.name || "Unknown",
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/final-walkthroughs/:id/video", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const fw = await storage.getFinalWalkthrough(Number(req.params.id));
+      if (!fw) return res.status(404).json({ message: "Not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      if (user.role === "partner") {
+        const allPartners = await storage.getPartners();
+        const partner = allPartners.find(p => p.userId === user.id);
+        if (!partner || fw.partnerId !== partner.id) return res.status(403).json({ message: "No access" });
+      } else if (user.role !== "admin" && !(await checkSubsectionAccess(user.id, "CLEANING_OPS", "final_walkthroughs", "VIEW"))) {
+        return res.status(403).json({ message: "No access" });
+      }
+      const filePath = path.join(walkthroughsDir, fw.filename);
+      if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
+      serveVideoFile(req, res, filePath, fw.originalName);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/final-walkthroughs/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "final_walkthroughs", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const fw = await storage.getFinalWalkthrough(Number(req.params.id));
+      if (!fw) return res.status(404).json({ message: "Not found" });
+      const filePath = path.join(walkthroughsDir, fw.filename);
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      await storage.deleteFinalWalkthrough(fw.id);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/partner/final-walkthroughs", requireAuth, upload.single("file"), async (req: Request, res: Response) => {
+    try {
+      const allPartners = await storage.getPartners();
+      const partner = allPartners.find(p => p.userId === req.session.userId!);
+      if (!partner) return res.status(403).json({ message: "Not a partner" });
+      if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+      const accountId = Number(req.body.accountId);
+      if (!accountId) return res.status(400).json({ message: "Account required" });
+      const accounts = await storage.getCleaningAccounts();
+      const account = accounts.find(a => a.id === accountId && a.partnerId === partner.id);
+      if (!account) return res.status(403).json({ message: "Account not assigned to you" });
+      const filename = `walkthrough_${partner.id}_${accountId}_${Date.now()}_${req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+      fs.writeFileSync(path.join(walkthroughsDir, filename), req.file.buffer);
+      const fw = await storage.createFinalWalkthrough({
+        partnerId: partner.id,
+        accountId,
+        filename,
+        originalName: req.file.originalname,
+        notes: req.body.notes || null,
+      });
+      res.status(201).json(fw);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/partner/final-walkthroughs", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const allPartners = await storage.getPartners();
+      const partner = allPartners.find(p => p.userId === req.session.userId!);
+      if (!partner) return res.json([]);
+      const walkthroughs = await storage.getFinalWalkthroughs({ partnerId: partner.id });
+      const accounts = await storage.getCleaningAccounts();
+      const enriched = walkthroughs.map(fw => ({
+        ...fw,
+        accountName: accounts.find(a => a.id === fw.accountId)?.name || "Unknown",
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
   });
 
   // Partner Questionnaire Routes
