@@ -18,14 +18,18 @@ interface PlaceResult {
   address_components?: { long_name: string; short_name: string; types: string[] }[];
 }
 
-interface TextSearchResult {
-  name: string;
-  formatted_address?: string;
-  place_id?: string;
+interface NewPlaceResult {
+  id: string;
+  displayName?: { text: string };
+  formattedAddress?: string;
+  location?: { latitude: number; longitude: number };
+  nationalPhoneNumber?: string;
+  internationalPhoneNumber?: string;
+  websiteUri?: string;
   rating?: number;
-  user_ratings_total?: number;
-  business_status?: string;
-  geometry?: { location: { lat: number; lng: number } };
+  userRatingCount?: number;
+  businessStatus?: string;
+  addressComponents?: { longText: string; shortText: string; types: string[] }[];
 }
 
 export async function expandKeywords(businessType: string, existingFeedback?: { keyword: string; useful: boolean }[]): Promise<string[]> {
@@ -67,61 +71,236 @@ Return ONLY a JSON array of strings, no explanation. Include the original term f
   }
 }
 
-async function geocodeZipCode(zipCode: string, state: string): Promise<{ lat: number; lng: number } | null> {
-  try {
-    const query = encodeURIComponent(`${zipCode}, ${state}, USA`);
-    const res = await fetch(
-      `https://maps.googleapis.com/maps/api/geocode/json?address=${query}&key=${GOOGLE_MAPS_API_KEY}`
-    );
-    const data = await res.json();
-    if (data.results && data.results.length > 0) {
-      return data.results[0].geometry.location;
-    }
+async function geocodeZipCodeNew(zipCode: string, state: string): Promise<{ lat: number; lng: number } | null> {
+  const query = `${zipCode}, ${state}, USA`;
+  console.log(`[Miroscrape] Geocoding (new API): ${query}`);
+
+  const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(query)}&key=${GOOGLE_MAPS_API_KEY}`;
+  const res = await fetch(url);
+  const data = await res.json();
+
+  if (data.status === "OK" && data.results?.length > 0) {
+    const loc = data.results[0].geometry.location;
+    console.log(`[Miroscrape] Geocoded to: ${loc.lat}, ${loc.lng}`);
+    return loc;
+  }
+
+  if (data.status === "REQUEST_DENIED") {
+    console.log(`[Miroscrape] Geocoding API denied, using fallback coordinate lookup`);
     return null;
+  }
+
+  console.log(`[Miroscrape] Geocode status: ${data.status}, error: ${data.error_message || "none"}`);
+  return null;
+}
+
+const ZIP_COORDINATES: Record<string, { lat: number; lng: number }> = {};
+
+async function geocodeViaTextSearch(zipCode: string, state: string): Promise<{ lat: number; lng: number } | null> {
+  console.log(`[Miroscrape] Geocoding via text search for ${zipCode}, ${state}`);
+  try {
+    const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
+        "X-Goog-FieldMask": "places.location",
+      },
+      body: JSON.stringify({
+        textQuery: `${zipCode} ${state}`,
+        maxResultCount: 1,
+      }),
+    });
+    const data = await res.json();
+    if (data.places?.[0]?.location) {
+      const loc = data.places[0].location;
+      return { lat: loc.latitude, lng: loc.longitude };
+    }
+  } catch (err) {
+    console.error(`[Miroscrape] Text search geocode failed:`, err);
+  }
+  return null;
+}
+
+async function geocodeZipCode(zipCode: string, state: string): Promise<{ lat: number; lng: number } | null> {
+  const loc = await geocodeZipCodeNew(zipCode, state);
+  if (loc) return loc;
+
+  const fromTextSearch = await geocodeViaTextSearch(zipCode, state);
+  if (fromTextSearch) return fromTextSearch;
+
+  return null;
+}
+
+async function searchPlacesNewAPI(
+  keyword: string,
+  zipCode: string,
+  state: string,
+  location: { lat: number; lng: number },
+  radiusMeters: number
+): Promise<{ results: NewPlaceResult[]; apiWorked: boolean }> {
+  const textQuery = `${keyword} near ${zipCode}, ${state}`;
+  console.log(`[Miroscrape] New API text search: "${textQuery}"`);
+
+  const fieldMask = [
+    "places.id",
+    "places.displayName",
+    "places.formattedAddress",
+    "places.location",
+    "places.nationalPhoneNumber",
+    "places.internationalPhoneNumber",
+    "places.websiteUri",
+    "places.rating",
+    "places.userRatingCount",
+    "places.businessStatus",
+    "places.addressComponents",
+  ].join(",");
+
+  const allResults: NewPlaceResult[] = [];
+
+  try {
+    const body: any = {
+      textQuery,
+      maxResultCount: 20,
+      locationBias: {
+        circle: {
+          center: { latitude: location.lat, longitude: location.lng },
+          radius: radiusMeters,
+        },
+      },
+    };
+
+    const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
+        "X-Goog-FieldMask": fieldMask,
+      },
+      body: JSON.stringify(body),
+    });
+
+    const data = await res.json();
+
+    if (data.error) {
+      if (data.error.status === "PERMISSION_DENIED" || data.error.code === 403) {
+        console.error(`[Miroscrape] New Places API not enabled: ${data.error.message}`);
+        return { results: [], apiWorked: false };
+      }
+      console.error(`[Miroscrape] New API error: ${data.error.message}`);
+      return { results: allResults, apiWorked: true };
+    }
+
+    if (data.places) {
+      allResults.push(...data.places);
+      console.log(`[Miroscrape] New API: ${data.places.length} results for "${keyword}"`);
+    } else {
+      console.log(`[Miroscrape] New API: 0 results for "${keyword}"`);
+    }
+
+    return { results: allResults, apiWorked: true };
+  } catch (err) {
+    console.error(`[Miroscrape] New API fetch error:`, err);
+    return { results: [], apiWorked: false };
+  }
+}
+
+interface LegacySearchResult {
+  name: string;
+  formatted_address?: string;
+  place_id?: string;
+  rating?: number;
+  user_ratings_total?: number;
+  business_status?: string;
+  geometry?: { location: { lat: number; lng: number } };
+}
+
+async function searchPlacesLegacyAPI(
+  keyword: string,
+  zipCode: string,
+  state: string,
+  location: { lat: number; lng: number },
+  radiusMeters: number
+): Promise<{ results: LegacySearchResult[]; apiWorked: boolean }> {
+  const query = `${keyword} near ${zipCode}, ${state}`;
+  console.log(`[Miroscrape] Legacy text search: "${query}"`);
+
+  const allResults: LegacySearchResult[] = [];
+
+  try {
+    const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(query)}&location=${location.lat},${location.lng}&radius=${radiusMeters}&key=${GOOGLE_MAPS_API_KEY}`;
+    const res = await fetch(url);
+    const data = await res.json();
+
+    if (data.status === "REQUEST_DENIED") {
+      console.error(`[Miroscrape] Legacy API denied: ${data.error_message || "not enabled"}`);
+      return { results: [], apiWorked: false };
+    }
+
+    if (data.results) {
+      allResults.push(...data.results);
+      console.log(`[Miroscrape] Legacy page 1: ${data.results.length} results (status: ${data.status})`);
+    }
+
+    let nextPageToken = data.next_page_token;
+    let page = 2;
+    while (nextPageToken && page <= 3) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      const pageRes = await fetch(`https://maps.googleapis.com/maps/api/place/textsearch/json?pagetoken=${nextPageToken}&key=${GOOGLE_MAPS_API_KEY}`);
+      const pageData = await pageRes.json();
+      if (pageData.results) {
+        allResults.push(...pageData.results);
+        console.log(`[Miroscrape] Legacy page ${page}: ${pageData.results.length} results`);
+      }
+      nextPageToken = pageData.next_page_token;
+      page++;
+    }
+
+    return { results: allResults, apiWorked: true };
+  } catch (err) {
+    console.error(`[Miroscrape] Legacy fetch error:`, err);
+    return { results: [], apiWorked: false };
+  }
+}
+
+async function getPlaceDetailsNew(placeId: string): Promise<NewPlaceResult | null> {
+  try {
+    const fieldMask = "displayName,formattedAddress,nationalPhoneNumber,internationalPhoneNumber,websiteUri,rating,userRatingCount,businessStatus,addressComponents";
+    const res = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
+      headers: {
+        "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
+        "X-Goog-FieldMask": fieldMask,
+      },
+    });
+    const data = await res.json();
+    if (data.error) return null;
+    return data;
   } catch {
     return null;
   }
 }
 
-async function textSearchPlaces(keyword: string, zipCode: string, state: string, location: { lat: number; lng: number }): Promise<TextSearchResult[]> {
-  const results: TextSearchResult[] = [];
-  const query = encodeURIComponent(`${keyword} in ${zipCode} ${state}`);
-  let url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${query}&location=${location.lat},${location.lng}&radius=16093&key=${GOOGLE_MAPS_API_KEY}`;
-
-  try {
-    const res = await fetch(url);
-    const data = await res.json();
-    if (data.results) {
-      results.push(...data.results);
-    }
-    if (data.next_page_token) {
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      const res2 = await fetch(`https://maps.googleapis.com/maps/api/place/textsearch/json?pagetoken=${data.next_page_token}&key=${GOOGLE_MAPS_API_KEY}`);
-      const data2 = await res2.json();
-      if (data2.results) results.push(...data2.results);
-    }
-  } catch (err) {
-    console.error(`Text search failed for "${keyword}":`, err);
-  }
-
-  return results;
-}
-
-async function getPlaceDetails(placeId: string): Promise<PlaceResult | null> {
+async function getPlaceDetailsLegacy(placeId: string): Promise<PlaceResult | null> {
   try {
     const fields = "name,formatted_address,formatted_phone_number,international_phone_number,website,place_id,rating,user_ratings_total,business_status,address_components";
     const res = await fetch(
       `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=${fields}&key=${GOOGLE_MAPS_API_KEY}`
     );
     const data = await res.json();
+    if (data.status !== "OK") {
+      return null;
+    }
     return data.result || null;
   } catch {
     return null;
   }
 }
 
-function parseAddress(formatted_address: string, addressComponents?: PlaceResult["address_components"]): { address: string; city: string; state: string; zipCode: string } {
+function parseAddress(formatted_address: string, addressComponents?: { long_name?: string; longText?: string; short_name?: string; shortText?: string; types: string[] }[]): { address: string; city: string; state: string; zipCode: string } {
   if (addressComponents) {
+    const getLong = (c: any) => c.longText || c.long_name || "";
+    const getShort = (c: any) => c.shortText || c.short_name || "";
+
     const street = addressComponents.find(c => c.types.includes("street_number"));
     const route = addressComponents.find(c => c.types.includes("route"));
     const city = addressComponents.find(c => c.types.includes("locality")) || addressComponents.find(c => c.types.includes("sublocality"));
@@ -129,10 +308,10 @@ function parseAddress(formatted_address: string, addressComponents?: PlaceResult
     const zip = addressComponents.find(c => c.types.includes("postal_code"));
 
     return {
-      address: [street?.long_name, route?.long_name].filter(Boolean).join(" ") || formatted_address.split(",")[0] || "",
-      city: city?.long_name || "",
-      state: state?.short_name || "",
-      zipCode: zip?.long_name || "",
+      address: [getLong(street), getLong(route)].filter(Boolean).join(" ") || formatted_address.split(",")[0] || "",
+      city: getLong(city),
+      state: getShort(state),
+      zipCode: getLong(zip),
     };
   }
 
@@ -192,6 +371,10 @@ export async function runScrape(
   onProgress?: (progress: ScrapeProgress) => void
 ): Promise<void> {
   try {
+    if (!GOOGLE_MAPS_API_KEY) {
+      throw new Error("Google Maps API key is not configured. Please set the GOOGLE_MAPS_API_KEY secret.");
+    }
+
     const feedback = await storage.getKeywordFeedback(businessType);
     onProgress?.({ phase: "keywords", current: 0, total: 1, message: "AI is expanding search keywords..." });
     const keywords = await expandKeywords(businessType, feedback);
@@ -201,6 +384,7 @@ export async function runScrape(
     onProgress?.({ phase: "geocode", current: 0, total: 1, message: `Geocoding zip code ${zipCode}...` });
     const location = await geocodeZipCode(zipCode, state);
     if (!location) {
+      onProgress?.({ phase: "error", current: 0, total: 0, message: `Could not geocode zip code ${zipCode} in ${state}. Please ensure the Geocoding API and Places API are enabled in your Google Cloud Console.` });
       await storage.updateScrapeSession(sessionId, { status: "failed", totalResults: 0 });
       return;
     }
@@ -213,57 +397,104 @@ export async function runScrape(
       rating: number | null; totalRatings: number | null; businessStatus: string | null;
     }> = [];
 
+    const SEARCH_RADIUS = 24140;
+    let useNewAPI: boolean | null = null;
+
     for (let i = 0; i < keywords.length; i++) {
       const keyword = keywords[i];
-      onProgress?.({ phase: "searching", current: i + 1, total: keywords.length, message: `Searching for "${keyword}"...` });
+      onProgress?.({ phase: "searching", current: i + 1, total: keywords.length, message: `Searching for "${keyword}"... (${seenPlaceIds.size} unique businesses found so far)` });
 
-      const places = await textSearchPlaces(keyword, zipCode, state, location);
+      if (useNewAPI === null || useNewAPI === true) {
+        const newResult = await searchPlacesNewAPI(keyword, zipCode, state, location, SEARCH_RADIUS);
+        if (newResult.apiWorked) {
+          useNewAPI = true;
+          for (const place of newResult.results) {
+            const pid = place.id;
+            if (!pid || seenPlaceIds.has(pid)) continue;
+            seenPlaceIds.add(pid);
 
-      for (const place of places) {
-        if (!place.place_id || seenPlaceIds.has(place.place_id)) continue;
-        seenPlaceIds.add(place.place_id);
+            const addressInfo = parseAddress(
+              place.formattedAddress || "",
+              place.addressComponents
+            );
 
-        const details = await getPlaceDetails(place.place_id);
-        const addressInfo = parseAddress(
-          details?.formatted_address || place.formatted_address || "",
-          details?.address_components
-        );
+            allLeads.push({
+              sessionId,
+              businessName: place.displayName?.text || "Unknown",
+              address: addressInfo.address,
+              city: addressInfo.city,
+              state: addressInfo.state,
+              zipCode: addressInfo.zipCode,
+              phone: place.nationalPhoneNumber || place.internationalPhoneNumber || null,
+              email: null,
+              website: place.websiteUri || null,
+              source: "google_places",
+              placeId: pid,
+              rating: place.rating || null,
+              totalRatings: place.userRatingCount || null,
+              businessStatus: place.businessStatus || null,
+            });
+          }
+          console.log(`[Miroscrape] Keyword "${keyword}": ${newResult.results.length} from new API, ${allLeads.length} total unique`);
+          continue;
+        } else {
+          useNewAPI = false;
+          console.log(`[Miroscrape] New Places API not available, trying legacy...`);
+        }
+      }
 
-        allLeads.push({
-          sessionId,
-          businessName: details?.name || place.name,
-          address: addressInfo.address,
-          city: addressInfo.city,
-          state: addressInfo.state,
-          zipCode: addressInfo.zipCode,
-          phone: details?.formatted_phone_number || details?.international_phone_number || null,
-          email: null,
-          website: details?.website || null,
-          source: "google_places",
-          placeId: place.place_id,
-          rating: details?.rating || place.rating || null,
-          totalRatings: details?.user_ratings_total || place.user_ratings_total || null,
-          businessStatus: details?.business_status || place.business_status || null,
-        });
+      if (useNewAPI === false) {
+        const legacyResult = await searchPlacesLegacyAPI(keyword, zipCode, state, location, SEARCH_RADIUS);
+        if (!legacyResult.apiWorked && i === 0) {
+          throw new Error(
+            "Google Places API is not enabled for your API key. Please go to Google Cloud Console and enable the 'Places API (New)' and 'Geocoding API' for your project."
+          );
+        }
+
+        for (const place of legacyResult.results) {
+          if (!place.place_id || seenPlaceIds.has(place.place_id)) continue;
+          seenPlaceIds.add(place.place_id);
+
+          const details = await getPlaceDetailsLegacy(place.place_id);
+          const addressInfo = parseAddress(
+            details?.formatted_address || place.formatted_address || "",
+            details?.address_components
+          );
+
+          allLeads.push({
+            sessionId,
+            businessName: details?.name || place.name,
+            address: addressInfo.address,
+            city: addressInfo.city,
+            state: addressInfo.state,
+            zipCode: addressInfo.zipCode,
+            phone: details?.formatted_phone_number || details?.international_phone_number || null,
+            email: null,
+            website: details?.website || null,
+            source: "google_places",
+            placeId: place.place_id,
+            rating: details?.rating || place.rating || null,
+            totalRatings: details?.user_ratings_total || place.user_ratings_total || null,
+            businessStatus: details?.business_status || place.business_status || null,
+          });
+        }
+        console.log(`[Miroscrape] Keyword "${keyword}": ${legacyResult.results.length} from legacy API, ${allLeads.length} total unique`);
       }
     }
 
     if (allLeads.length > 0) {
       onProgress?.({ phase: "emails", current: 0, total: allLeads.length, message: "Extracting emails from websites..." });
 
-      const emailPromises = allLeads.map(async (lead, idx) => {
-        if (lead.website) {
-          const email = await tryExtractEmail(lead.website);
-          if (email) lead.email = email;
-        }
-        if (idx % 5 === 0) {
-          onProgress?.({ phase: "emails", current: idx + 1, total: allLeads.length, message: `Extracting emails... (${idx + 1}/${allLeads.length})` });
-        }
-      });
-
-      const batchSize = 10;
-      for (let i = 0; i < emailPromises.length; i += batchSize) {
-        await Promise.allSettled(emailPromises.slice(i, i + batchSize));
+      const emailBatchSize = 10;
+      for (let i = 0; i < allLeads.length; i += emailBatchSize) {
+        const batch = allLeads.slice(i, i + emailBatchSize);
+        await Promise.allSettled(batch.map(async (lead) => {
+          if (lead.website) {
+            const email = await tryExtractEmail(lead.website);
+            if (email) lead.email = email;
+          }
+        }));
+        onProgress?.({ phase: "emails", current: Math.min(i + emailBatchSize, allLeads.length), total: allLeads.length, message: `Extracting emails... (${Math.min(i + emailBatchSize, allLeads.length)}/${allLeads.length})` });
       }
 
       onProgress?.({ phase: "saving", current: 0, total: 1, message: "Saving results..." });
@@ -272,8 +503,9 @@ export async function runScrape(
 
     await storage.updateScrapeSession(sessionId, { status: "completed", totalResults: allLeads.length });
     onProgress?.({ phase: "done", current: allLeads.length, total: allLeads.length, message: `Found ${allLeads.length} businesses` });
+    console.log(`[Miroscrape] Session ${sessionId} complete: ${allLeads.length} total businesses found`);
   } catch (err: any) {
-    console.error("Scrape error:", err);
+    console.error("[Miroscrape] Scrape error:", err);
     await storage.updateScrapeSession(sessionId, { status: "failed" });
     throw err;
   }

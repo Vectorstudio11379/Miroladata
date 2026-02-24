@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import {
-  Search, Globe, MapPin, Phone, Mail, ExternalLink, Star,
+  Search, Globe, MapPin, Phone, Mail, ExternalLink, Star, AlertCircle,
   Download, Save, Loader2, History, Trash2, ThumbsUp, ThumbsDown,
   Building2, Zap, TrendingUp, Clock,
 } from "lucide-react";
@@ -44,6 +44,7 @@ export default function MiroscrapePage() {
   const [searchBusiness, setSearchBusiness] = useState("");
   const [isSearching, setIsSearching] = useState(false);
   const [progress, setProgress] = useState<ScrapeProgress | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [currentResults, setCurrentResults] = useState<ScrapedLead[] | null>(null);
   const [currentSession, setCurrentSession] = useState<ScrapeSession | null>(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -103,6 +104,7 @@ export default function MiroscrapePage() {
 
     setIsSearching(true);
     setProgress({ phase: "starting", current: 0, total: 0, message: "Initializing search..." });
+    setSearchError(null);
     setCurrentResults(null);
     setCurrentSession(null);
 
@@ -138,6 +140,7 @@ export default function MiroscrapePage() {
                 setCurrentSession(data.session);
                 setProgress(null);
               } else if (data.phase === "error") {
+                setSearchError(data.message);
                 toast({ title: "Search failed", description: data.message, variant: "destructive" });
                 setProgress(null);
               } else {
@@ -149,6 +152,7 @@ export default function MiroscrapePage() {
       }
     } catch (err: any) {
       if (err.name !== "AbortError") {
+        setSearchError(err.message);
         toast({ title: "Search failed", description: err.message, variant: "destructive" });
       }
     } finally {
@@ -415,7 +419,21 @@ export default function MiroscrapePage() {
         </div>
       )}
 
-      {!displayLeads && !isSearching && !progress && (
+      {searchError && !isSearching && (
+        <Card className="border-destructive">
+          <CardContent className="p-6">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
+              <div>
+                <h3 className="font-medium text-destructive">Search Failed</h3>
+                <p className="text-sm text-muted-foreground mt-1">{searchError}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {!displayLeads && !isSearching && !progress && !searchError && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Card>
             <CardContent className="p-6 text-center space-y-2">
