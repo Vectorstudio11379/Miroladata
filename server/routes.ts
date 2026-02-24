@@ -16,6 +16,16 @@ import { transcribeAudioFile, summarizeTranscription } from "./transcribe";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
 
+function getDistanceMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLng = (lng2 - lng1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 declare module "express-session" {
   interface SessionData {
     userId: number;
@@ -1970,10 +1980,75 @@ export async function registerRoutes(
       const partner = await storage.getPartner(Number(updates.partnerId));
       if (!partner) return res.status(400).json({ message: "Partner not found" });
     }
+    if (("address" in updates || "city" in updates || "state" in updates || "zip" in updates)) {
+      const currentAccount = await storage.getCleaningAccount(Number(req.params.id));
+      const addr = updates.address || currentAccount?.address || "";
+      const city = updates.city || currentAccount?.city || "";
+      const st = updates.state || currentAccount?.state || "";
+      const zip = updates.zip || currentAccount?.zip || "";
+      const fullAddr = [addr, city, st, zip].filter(Boolean).join(", ");
+      if (fullAddr) {
+        try {
+          const geoRes = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(fullAddr)}&key=${process.env.GOOGLE_MAPS_API_KEY || ""}`);
+          const geoData = await geoRes.json();
+          if (geoData.status === "OK" && geoData.results?.[0]) {
+            updates.latitude = geoData.results[0].geometry.location.lat;
+            updates.longitude = geoData.results[0].geometry.location.lng;
+          }
+        } catch {}
+      }
+    }
     const account = await storage.updateCleaningAccount(Number(req.params.id), updates);
     if (!account) return res.status(404).json({ message: "Account not found" });
     const hasSensitive = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW");
     res.json(hasSensitive ? account : stripSensitiveFields(account));
+  });
+
+  app.post("/api/cleaning-accounts/:id/geocode", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const account = await storage.getCleaningAccount(Number(req.params.id));
+      if (!account) return res.status(404).json({ message: "Account not found" });
+      const fullAddr = [account.address, account.city, account.state, account.zip].filter(Boolean).join(", ");
+      if (!fullAddr) return res.status(400).json({ message: "No address to geocode" });
+      const geoRes = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(fullAddr)}&key=${process.env.GOOGLE_MAPS_API_KEY || ""}`);
+      const geoData = await geoRes.json();
+      if (geoData.status !== "OK" || !geoData.results?.[0]) return res.status(400).json({ message: "Could not geocode address" });
+      const lat = geoData.results[0].geometry.location.lat;
+      const lng = geoData.results[0].geometry.location.lng;
+      const updated = await storage.updateCleaningAccount(account.id, { latitude: lat, longitude: lng });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/cleaning-accounts/geocode-all", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!user || user.role !== "admin") return res.status(403).json({ message: "Admin only" });
+    try {
+      const accounts = await storage.getCleaningAccounts();
+      const toGeocode = accounts.filter(a => !a.latitude && (a.address || a.city));
+      let success = 0;
+      for (const account of toGeocode) {
+        const fullAddr = [account.address, account.city, account.state, account.zip].filter(Boolean).join(", ");
+        if (!fullAddr) continue;
+        try {
+          const geoRes = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(fullAddr)}&key=${process.env.GOOGLE_MAPS_API_KEY || ""}`);
+          const geoData = await geoRes.json();
+          if (geoData.status === "OK" && geoData.results?.[0]) {
+            await storage.updateCleaningAccount(account.id, {
+              latitude: geoData.results[0].geometry.location.lat,
+              longitude: geoData.results[0].geometry.location.lng,
+            });
+            success++;
+          }
+        } catch {}
+      }
+      res.json({ geocoded: success, total: toGeocode.length });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
   });
 
   app.delete("/api/cleaning-accounts/:id", requireAuth, async (req: Request, res: Response) => {
@@ -3137,6 +3212,94 @@ ${signature}`;
         accountName: accounts.find(a => a.id === fw.accountId)?.name || "Unknown",
       }));
       res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // Partner Active Cleans Routes
+  app.post("/api/partner/start-clean", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const allPartners = await storage.getPartners();
+      const partner = allPartners.find(p => p.userId === req.session.userId!);
+      if (!partner) return res.status(403).json({ message: "Not a partner" });
+
+      const accountId = Number(req.body.accountId);
+      const userLat = Number(req.body.latitude);
+      const userLng = Number(req.body.longitude);
+      if (!accountId || isNaN(userLat) || isNaN(userLng)) return res.status(400).json({ message: "Account and location required" });
+
+      const accounts = await storage.getCleaningAccounts();
+      const account = accounts.find(a => a.id === accountId && a.partnerId === partner.id);
+      if (!account) return res.status(403).json({ message: "Account not assigned to you" });
+
+      if (!account.latitude || !account.longitude) return res.status(400).json({ message: "Account location not set up yet. Contact admin." });
+
+      const distance = getDistanceMeters(userLat, userLng, account.latitude, account.longitude);
+      if (distance > 150) {
+        return res.status(403).json({ message: "geo_denied", distance: Math.round(distance) });
+      }
+
+      const existing = await storage.getActiveClean(partner.id, accountId);
+      if (existing) return res.status(400).json({ message: "Clean already in progress for this account" });
+
+      const clean = await storage.createActiveClean({ partnerId: partner.id, accountId });
+      res.status(201).json(clean);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/partner/end-clean", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const allPartners = await storage.getPartners();
+      const partner = allPartners.find(p => p.userId === req.session.userId!);
+      if (!partner) return res.status(403).json({ message: "Not a partner" });
+
+      const accountId = Number(req.body.accountId);
+      if (!accountId) return res.status(400).json({ message: "Account required" });
+
+      const clean = await storage.getActiveClean(partner.id, accountId);
+      if (!clean) return res.status(404).json({ message: "No active clean found" });
+
+      const ended = await storage.endActiveClean(clean.id);
+      res.json(ended);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/partner/active-cleans", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const allPartners = await storage.getPartners();
+      const partner = allPartners.find(p => p.userId === req.session.userId!);
+      if (!partner) return res.json([]);
+      const cleans = await storage.getActiveCleansByPartner(partner.id);
+      res.json(cleans);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/partner/check-geo", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const allPartners = await storage.getPartners();
+      const partner = allPartners.find(p => p.userId === req.session.userId!);
+      if (!partner) return res.status(403).json({ message: "Not a partner" });
+
+      const accountId = Number(req.body.accountId);
+      const userLat = Number(req.body.latitude);
+      const userLng = Number(req.body.longitude);
+      if (!accountId || isNaN(userLat) || isNaN(userLng)) return res.status(400).json({ message: "Account and location required" });
+
+      const accounts = await storage.getCleaningAccounts();
+      const account = accounts.find(a => a.id === accountId && a.partnerId === partner.id);
+      if (!account) return res.status(403).json({ message: "Account not assigned to you" });
+
+      if (!account.latitude || !account.longitude) return res.status(400).json({ message: "Account location not set up yet. Contact admin." });
+
+      const distance = getDistanceMeters(userLat, userLng, account.latitude, account.longitude);
+      res.json({ allowed: distance <= 150, distance: Math.round(distance) });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -11,9 +11,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { LogOut, Building2, MapPin, Phone, Mail, Calendar, FileText, Clock, User2, Users, Video, Upload, Trash2 } from "lucide-react";
+import { LogOut, Building2, MapPin, Phone, Mail, Calendar, FileText, Clock, User2, Users, Video, Upload, Trash2, Play, Square, Loader2 } from "lucide-react";
 import { PartnerPackageGate } from "@/components/partner-package-gate";
-import type { CleaningAccount, Partner, FinalWalkthrough } from "@shared/schema";
+import { GeoDenialDialog } from "@/components/geo-denial";
+import type { CleaningAccount, Partner, FinalWalkthrough, ActiveClean } from "@shared/schema";
 
 type CleaningScheduleEntry = { day: string; cadence: string };
 
@@ -38,6 +39,9 @@ export default function PartnerDashboard() {
   const [uploadNotes, setUploadNotes] = useState("");
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [showGeoDenial, setShowGeoDenial] = useState(false);
+  const [geoDenialDistance, setGeoDenialDistance] = useState<number | undefined>();
+  const [geoCheckingAccountId, setGeoCheckingAccountId] = useState<number | null>(null);
 
   const { data: partner, isLoading: partnerLoading } = useQuery<Partner | null>({
     queryKey: ["/api/partner/profile"],
@@ -51,15 +55,108 @@ export default function PartnerDashboard() {
     queryKey: ["/api/partner/final-walkthroughs"],
   });
 
+  const { data: activeCleans } = useQuery<ActiveClean[]>({
+    queryKey: ["/api/partner/active-cleans"],
+    refetchInterval: 30000,
+  });
+
   useEffect(() => {
     if (showUploadDialog && accounts && accounts.length === 1 && !uploadAccountId) {
       setUploadAccountId(String(accounts[0].id));
     }
   }, [showUploadDialog, accounts, uploadAccountId]);
 
+  const getUserLocation = useCallback((): Promise<{ latitude: number; longitude: number }> => {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error("Geolocation is not supported by your browser"));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+        (err) => reject(new Error(err.code === 1 ? "Location access denied. Please enable location services." : "Could not get your location. Please try again.")),
+        { enableHighAccuracy: true, timeout: 15000 }
+      );
+    });
+  }, []);
+
+  const startCleanMutation = useMutation({
+    mutationFn: async (accountId: number) => {
+      setGeoCheckingAccountId(accountId);
+      const location = await getUserLocation();
+      const res = await fetch("/api/partner/start-clean", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountId, ...location }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.message === "geo_denied") {
+          setGeoDenialDistance(data.distance);
+          setShowGeoDenial(true);
+          throw new Error("geo_denied");
+        }
+        throw new Error(data.message || "Failed to start clean");
+      }
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/partner/active-cleans"] });
+      toast({ title: "Clean started!", description: "Timer is running. End the clean when you're done." });
+      setGeoCheckingAccountId(null);
+    },
+    onError: (err: Error) => {
+      setGeoCheckingAccountId(null);
+      if (err.message !== "geo_denied") {
+        toast({ title: "Cannot start clean", description: err.message, variant: "destructive" });
+      }
+    },
+  });
+
+  const endCleanMutation = useMutation({
+    mutationFn: async (accountId: number) => {
+      const res = await fetch("/api/partner/end-clean", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountId }),
+      });
+      if (!res.ok) throw new Error("Failed to end clean");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/partner/active-cleans"] });
+      toast({ title: "Clean completed!" });
+    },
+  });
+
+  const getActiveCleanForAccount = (accountId: number) => {
+    return activeCleans?.find(c => c.accountId === accountId);
+  };
+
+  const getCleanDuration = (startedAt: string | Date) => {
+    const start = new Date(startedAt).getTime();
+    const diff = Date.now() - start;
+    const hours = Math.floor(diff / 3600000);
+    const mins = Math.floor((diff % 3600000) / 60000);
+    return hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+  };
+
   const uploadMutation = useMutation({
     mutationFn: async () => {
       if (uploadFiles.length === 0 || !uploadAccountId) throw new Error("Missing required fields");
+      const location = await getUserLocation();
+      const geoRes = await fetch("/api/partner/check-geo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountId: Number(uploadAccountId), ...location }),
+      });
+      const geoData = await geoRes.json();
+      if (!geoRes.ok || !geoData.allowed) {
+        setShowUploadDialog(false);
+        setGeoDenialDistance(geoData.distance);
+        setShowGeoDenial(true);
+        throw new Error("geo_denied");
+      }
       const formData = new FormData();
       uploadFiles.forEach(f => formData.append("files", f));
       formData.append("accountId", uploadAccountId);
@@ -83,7 +180,9 @@ export default function PartnerDashboard() {
       setUploadFiles([]);
     },
     onError: (err: Error) => {
-      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+      if (err.message !== "geo_denied") {
+        toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+      }
     },
   });
 
@@ -267,6 +366,48 @@ export default function PartnerDashboard() {
                           View Scope of Work
                         </a>
                       )}
+
+                      {(() => {
+                        const activeClean = getActiveCleanForAccount(account.id);
+                        const isChecking = geoCheckingAccountId === account.id;
+                        if (activeClean) {
+                          return (
+                            <div className="flex items-center gap-3 pt-2 border-t border-zinc-800">
+                              <div className="flex items-center gap-2 text-green-400 text-sm">
+                                <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
+                                Cleaning in progress — {getCleanDuration(activeClean.startedAt)}
+                              </div>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="border-red-600 text-red-400 hover:bg-red-600/20 ml-auto"
+                                onClick={() => endCleanMutation.mutate(account.id)}
+                                disabled={endCleanMutation.isPending}
+                                data-testid={`button-end-clean-${account.id}`}
+                              >
+                                <Square className="h-3 w-3 mr-1" />
+                                {endCleanMutation.isPending ? "Ending..." : "End Clean"}
+                              </Button>
+                            </div>
+                          );
+                        }
+                        return (
+                          <div className="pt-2 border-t border-zinc-800">
+                            <Button
+                              className="w-full bg-green-600 hover:bg-green-700 text-white font-semibold"
+                              onClick={() => startCleanMutation.mutate(account.id)}
+                              disabled={isChecking || startCleanMutation.isPending}
+                              data-testid={`button-start-clean-${account.id}`}
+                            >
+                              {isChecking ? (
+                                <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Checking location...</>
+                              ) : (
+                                <><Play className="h-4 w-4 mr-2" /> START CLEAN</>
+                              )}
+                            </Button>
+                          </div>
+                        );
+                      })()}
                     </CardContent>
                   </Card>
                 ))}
@@ -283,7 +424,27 @@ export default function PartnerDashboard() {
                   <Button
                     size="sm"
                     className="bg-red-600 hover:bg-red-700"
-                    onClick={() => {
+                    onClick={async () => {
+                      const targetAccountId = uploadAccountId || (accounts && accounts.length === 1 ? String(accounts[0].id) : "");
+                      if (targetAccountId) {
+                        try {
+                          const location = await getUserLocation();
+                          const res = await fetch("/api/partner/check-geo", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ accountId: Number(targetAccountId), ...location }),
+                          });
+                          const data = await res.json();
+                          if (!res.ok || !data.allowed) {
+                            setGeoDenialDistance(data.distance);
+                            setShowGeoDenial(true);
+                            return;
+                          }
+                        } catch (err: any) {
+                          toast({ title: "Location check failed", description: err.message, variant: "destructive" });
+                          return;
+                        }
+                      }
                       if (accounts && accounts.length === 1) {
                         setUploadAccountId(String(accounts[0].id));
                       }
@@ -432,6 +593,12 @@ export default function PartnerDashboard() {
           </DialogContent>
         </Dialog>
       )}
+
+      <GeoDenialDialog
+        open={showGeoDenial}
+        onClose={() => setShowGeoDenial(false)}
+        distance={geoDenialDistance}
+      />
     </div>
     </>
     </PartnerPackageGate>

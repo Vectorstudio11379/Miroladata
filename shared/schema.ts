@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, timestamp, boolean, jsonb, pgEnum, unique, real } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, timestamp, boolean, jsonb, pgEnum, unique, real, doublePrecision } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -236,6 +236,8 @@ export const cleaningAccounts = pgTable("cleaning_accounts", {
   billingNotes: text("billing_notes"),
   partnerId: integer("partner_id").references(() => partners.id),
   createdById: integer("created_by_id").references(() => users.id),
+  latitude: doublePrecision("latitude"),
+  longitude: doublePrecision("longitude"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -898,3 +900,16 @@ export const keywordFeedback = pgTable("keyword_feedback", {
   userId: integer("user_id").references(() => users.id).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+export const activeCleans = pgTable("active_cleans", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  partnerId: integer("partner_id").references(() => partners.id, { onDelete: "cascade" }).notNull(),
+  accountId: integer("account_id").references(() => cleaningAccounts.id, { onDelete: "cascade" }).notNull(),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  endedAt: timestamp("ended_at"),
+  status: text("status").notNull().default("in_progress"),
+});
+
+export const insertActiveCleanSchema = createInsertSchema(activeCleans).omit({ id: true, startedAt: true });
+export type InsertActiveClean = z.infer<typeof insertActiveCleanSchema>;
+export type ActiveClean = typeof activeCleans.$inferSelect;
