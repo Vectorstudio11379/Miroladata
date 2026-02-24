@@ -47,6 +47,8 @@ import {
   type PartnerPackageCompletion, type InsertPartnerPackageCompletion,
   mirobrainConversations,
   type MirobrainConversation,
+  misconductLogs,
+  type MisconductLog, type InsertMisconductLog,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -281,6 +283,10 @@ export interface IStorage {
   getMirobrainHistory(userId: number, limit?: number): Promise<MirobrainConversation[]>;
   getMirobrainSessionMessages(userId: number, sessionId: string): Promise<MirobrainConversation[]>;
   deleteMirobrainHistory(userId: number): Promise<void>;
+
+  createMisconductLog(data: InsertMisconductLog): Promise<MisconductLog>;
+  getMisconductLogs(filters?: { teamMemberId?: number }): Promise<MisconductLog[]>;
+  deleteMisconductLog(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1538,6 +1544,24 @@ export class DatabaseStorage implements IStorage {
       .values(insertData)
       .returning();
     return created;
+  }
+
+  async createMisconductLog(data: InsertMisconductLog): Promise<MisconductLog> {
+    const [log] = await db.insert(misconductLogs).values(data).returning();
+    return log;
+  }
+
+  async getMisconductLogs(filters?: { teamMemberId?: number }): Promise<MisconductLog[]> {
+    const conditions = [];
+    if (filters?.teamMemberId) conditions.push(eq(misconductLogs.teamMemberId, filters.teamMemberId));
+    if (conditions.length > 0) {
+      return db.select().from(misconductLogs).where(and(...conditions)).orderBy(desc(misconductLogs.createdAt));
+    }
+    return db.select().from(misconductLogs).orderBy(desc(misconductLogs.createdAt));
+  }
+
+  async deleteMisconductLog(id: number): Promise<void> {
+    await db.delete(misconductLogs).where(eq(misconductLogs.id, id));
   }
 }
 

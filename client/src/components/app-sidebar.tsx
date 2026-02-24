@@ -487,6 +487,16 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 )}
+                {canSee("ADMIN", "misconduct") && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild data-active={location === "/admin/misconduct"}>
+                    <Link href="/admin/misconduct" data-testid="link-misconduct-tracker">
+                      <AlertTriangle className="w-4 h-4" />
+                      <span>Misconduct Tracker</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                )}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

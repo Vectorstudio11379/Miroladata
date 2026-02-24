@@ -4072,6 +4072,66 @@ ${signature}`;
     }
   });
 
+  // Misconduct Tracker Routes
+  app.get("/api/misconduct-logs", requireVirtualAccess("ADMIN", "misconduct", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const filters: { teamMemberId?: number } = {};
+      if (req.query.teamMemberId) filters.teamMemberId = Number(req.query.teamMemberId);
+      const logs = await storage.getMisconductLogs(filters);
+      const members = await storage.getNigerianTeamMembers();
+      const allUsers = await storage.getAllUsers();
+      const enriched = logs.map(log => {
+        const member = members.find(m => m.id === log.teamMemberId);
+        const loggedBy = allUsers.find(u => u.id === log.loggedById);
+        return { ...log, memberName: member?.name || "Unknown", loggedByName: loggedBy?.name || "Unknown" };
+      });
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/misconduct-logs", requireVirtualAccess("ADMIN", "misconduct", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const { teamMemberId, type, description, actionTaken, date } = req.body;
+      if (!teamMemberId || !type || !actionTaken || !date) {
+        return res.status(400).json({ message: "Team member, type, action taken, and date are required" });
+      }
+      const log = await storage.createMisconductLog({
+        teamMemberId: Number(teamMemberId),
+        type,
+        description: description || null,
+        actionTaken,
+        date,
+        loggedById: req.session.userId!,
+      });
+      await storage.createActivityLog({
+        userId: req.session.userId!,
+        action: "Created misconduct log",
+        category: "misconduct",
+        details: `Logged ${type} for team member #${teamMemberId}`,
+      });
+      res.status(201).json(log);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/misconduct-logs/:id", requireVirtualAccess("ADMIN", "misconduct", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      await storage.deleteMisconductLog(Number(req.params.id));
+      await storage.createActivityLog({
+        userId: req.session.userId!,
+        action: "Deleted misconduct log",
+        category: "misconduct",
+        details: `Deleted misconduct log #${req.params.id}`,
+      });
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   return httpServer;
 }
 

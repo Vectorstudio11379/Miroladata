@@ -137,6 +137,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
   ADMIN: [
     { key: "manage_team", label: "Manage Team" },
     { key: "nigerian_team", label: "Nigerian Team" },
+    { key: "misconduct", label: "Misconduct Tracker" },
   ],
 };
 
@@ -570,6 +571,21 @@ export const nigerianTeamMembers = pgTable("nigerian_team_members", {
 export const insertNigerianTeamMemberSchema = createInsertSchema(nigerianTeamMembers).omit({ id: true, createdAt: true });
 export type NigerianTeamMember = typeof nigerianTeamMembers.$inferSelect;
 export type InsertNigerianTeamMember = z.infer<typeof insertNigerianTeamMemberSchema>;
+
+export const misconductLogs = pgTable("misconduct_logs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  teamMemberId: integer("team_member_id").references(() => nigerianTeamMembers.id).notNull(),
+  type: text("type").notNull(),
+  description: text("description"),
+  actionTaken: text("action_taken").notNull(),
+  date: text("date").notNull(),
+  loggedById: integer("logged_by_id").references(() => users.id).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertMisconductLogSchema = createInsertSchema(misconductLogs).omit({ id: true, createdAt: true });
+export type MisconductLog = typeof misconductLogs.$inferSelect;
+export type InsertMisconductLog = z.infer<typeof insertMisconductLogSchema>;
 
 export const partnerQuestionnaireStatusEnum = pgEnum("partner_questionnaire_status", ["draft", "submitted", "approved", "declined"]);
 
