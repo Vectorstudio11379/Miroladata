@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -7,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import {
   Brain, Send, Sparkles, Loader2, BarChart3, Users, Building2,
-  TrendingUp, AlertTriangle, Lightbulb, RotateCcw,
+  TrendingUp, AlertTriangle, Lightbulb, RotateCcw, History, Trash2,
 } from "lucide-react";
 
 interface ChatMessage {
@@ -50,14 +52,46 @@ const SUGGESTION_PROMPTS = [
 ];
 
 export default function MiroBrainPage() {
+  const { toast } = useToast();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
+  const [sessionId, setSessionId] = useState(() => `session_${Date.now()}`);
+  const [hasLoadedHistory, setHasLoadedHistory] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const { data: stats, isLoading: statsLoading } = useQuery<AppStats>({
     queryKey: ["/api/mirobrain/stats"],
+  });
+
+  const { data: savedHistory } = useQuery<Array<{ role: string; content: string; sessionId: string; createdAt: string }>>({
+    queryKey: ["/api/mirobrain/history"],
+  });
+
+  useEffect(() => {
+    if (savedHistory && savedHistory.length > 0 && !hasLoadedHistory && messages.length === 0) {
+      const lastSessionId = savedHistory[savedHistory.length - 1]?.sessionId;
+      if (lastSessionId) {
+        const lastSessionMessages = savedHistory.filter(m => m.sessionId === lastSessionId);
+        setMessages(lastSessionMessages.map(m => ({
+          role: m.role as "user" | "assistant",
+          content: m.content,
+        })));
+      }
+      setHasLoadedHistory(true);
+    }
+  }, [savedHistory, hasLoadedHistory, messages.length]);
+
+  const clearMemoryMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("DELETE", "/api/mirobrain/history");
+    },
+    onSuccess: () => {
+      setMessages([]);
+      queryClient.invalidateQueries({ queryKey: ["/api/mirobrain/history"] });
+      toast({ title: "Memory cleared", description: "MiroBrain's conversation history has been reset." });
+    },
   });
 
   useEffect(() => {
@@ -82,6 +116,7 @@ export default function MiroBrainPage() {
         body: JSON.stringify({
           message: text.trim(),
           history: messages.filter(m => m.content),
+          sessionId,
         }),
       });
 
@@ -140,6 +175,7 @@ export default function MiroBrainPage() {
       });
     } finally {
       setIsStreaming(false);
+      queryClient.invalidateQueries({ queryKey: ["/api/mirobrain/history"] });
     }
   };
 
@@ -212,18 +248,33 @@ export default function MiroBrainPage() {
             <p className="text-xs text-muted-foreground">Your intelligent business advisor</p>
           </div>
         </div>
-        {messages.length > 0 && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setMessages([])}
-            disabled={isStreaming}
-            data-testid="button-new-chat"
-          >
-            <RotateCcw className="w-4 h-4 mr-2" />
-            New Chat
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {messages.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => { setMessages([]); setHasLoadedHistory(true); setSessionId(`session_${Date.now()}`); }}
+              disabled={isStreaming}
+              data-testid="button-new-chat"
+            >
+              <RotateCcw className="w-4 h-4 mr-2" />
+              New Chat
+            </Button>
+          )}
+          {savedHistory && savedHistory.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => clearMemoryMutation.mutate()}
+              disabled={isStreaming || clearMemoryMutation.isPending}
+              className="text-muted-foreground hover:text-destructive"
+              data-testid="button-clear-memory"
+            >
+              <Trash2 className="w-4 h-4 mr-2" />
+              Clear Memory
+            </Button>
+          )}
+        </div>
       </div>
 
       {stats && !statsLoading && messages.length === 0 && (

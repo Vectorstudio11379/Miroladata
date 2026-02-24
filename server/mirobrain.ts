@@ -58,7 +58,7 @@ export async function gatherAppStats(): Promise<AppStats> {
     db.execute(sql`SELECT COUNT(*) as count FROM users WHERE role != 'admin'`),
     db.execute(sql`SELECT COUNT(*) as count FROM nigerian_team_members`),
     db.execute(sql`SELECT COUNT(*) as count FROM final_walkthroughs`),
-    db.execute(sql`SELECT COUNT(*) as count FROM activity_logs WHERE "timestamp" > NOW() - INTERVAL '7 days'`),
+    db.execute(sql`SELECT COUNT(*) as count FROM activity_logs WHERE created_at > NOW() - INTERVAL '7 days'`),
     db.execute(sql`SELECT COALESCE(SUM(gross_revenue::numeric), 0) as total, COALESCE(AVG(gross_revenue::numeric), 0) as avg FROM cleaning_accounts WHERE gross_revenue IS NOT NULL AND gross_revenue != '0'`),
     db.execute(sql`SELECT complaint_type, COUNT(*) as count FROM complaints GROUP BY complaint_type`),
     db.execute(sql`SELECT status, COUNT(*) as count FROM physical_sales_walkthroughs GROUP BY status`),
@@ -146,13 +146,28 @@ GUIDELINES:
 - When suggesting app features, think about what would make the team's daily workflow easier
 - Be conversational and approachable — you're a trusted advisor, not a report generator
 - Use bullet points and clear formatting for readability
-- If asked about something you don't have data for, say so and suggest what data could be tracked`;
+- If asked about something you don't have data for, say so and suggest what data could be tracked
+- You have memory of past conversations. Use this to build on previous advice, track what was discussed before, and show continuity. If the user references something from a previous conversation, use your memory to provide context-aware responses.
+- When you notice patterns across multiple conversations (e.g., recurring complaints, growing metrics), proactively mention these trends.`;
 
 export async function streamMiroBrainResponse(
   userMessage: string,
   conversationHistory: Array<{ role: "user" | "assistant"; content: string }>,
+  pastContext?: Array<{ role: string; content: string; createdAt?: Date | string }>,
 ): Promise<AsyncIterable<string>> {
   const stats = await gatherAppStats();
+
+  let memorySection = "";
+  if (pastContext && pastContext.length > 0) {
+    const recentPast = pastContext.filter(m => {
+      const isDuplicate = conversationHistory.some(h => h.content === m.content && h.role === m.role);
+      return !isDuplicate;
+    }).slice(-20);
+
+    if (recentPast.length > 0) {
+      memorySection = `\n\nPAST CONVERSATION MEMORY (use this to provide continuity and learn from previous interactions):\n${recentPast.map(m => `[${m.role}]: ${m.content.substring(0, 500)}${m.content.length > 500 ? "..." : ""}`).join("\n")}\n`;
+    }
+  }
 
   const statsContext = `
 CURRENT APP DATA SNAPSHOT:
@@ -178,7 +193,7 @@ CURRENT APP DATA SNAPSHOT:
 
   messages.push({
     role: "user",
-    content: `${statsContext}\n\nUser Question: ${userMessage}`,
+    content: `${statsContext}${memorySection}\n\nUser Question: ${userMessage}`,
   });
 
   const stream = await openai.chat.completions.create({

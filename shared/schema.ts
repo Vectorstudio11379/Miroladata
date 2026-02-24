@@ -731,3 +731,16 @@ export const finalWalkthroughs = pgTable("final_walkthroughs", {
 export const insertFinalWalkthroughSchema = createInsertSchema(finalWalkthroughs).omit({ id: true, createdAt: true });
 export type InsertFinalWalkthrough = z.infer<typeof insertFinalWalkthroughSchema>;
 export type FinalWalkthrough = typeof finalWalkthroughs.$inferSelect;
+
+export const mirobrainConversations = pgTable("mirobrain_conversations", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  role: text("role").notNull(),
+  content: text("content").notNull(),
+  sessionId: text("session_id").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertMirobrainConversationSchema = createInsertSchema(mirobrainConversations).omit({ id: true, createdAt: true });
+export type InsertMirobrainConversation = z.infer<typeof insertMirobrainConversationSchema>;
+export type MirobrainConversation = typeof mirobrainConversations.$inferSelect;

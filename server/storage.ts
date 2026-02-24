@@ -41,6 +41,8 @@ import {
   type OpsCallLog, type InsertOpsCallLog, type OpsCallRecording,
   finalWalkthroughs,
   type FinalWalkthrough, type InsertFinalWalkthrough,
+  mirobrainConversations,
+  type MirobrainConversation,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -263,6 +265,11 @@ export interface IStorage {
   getFinalWalkthroughs(filters?: { partnerId?: number; accountId?: number }): Promise<FinalWalkthrough[]>;
   getFinalWalkthrough(id: number): Promise<FinalWalkthrough | undefined>;
   deleteFinalWalkthrough(id: number): Promise<void>;
+
+  saveMirobrainMessage(userId: number, role: string, content: string, sessionId: string): Promise<MirobrainConversation>;
+  getMirobrainHistory(userId: number, limit?: number): Promise<MirobrainConversation[]>;
+  getMirobrainSessionMessages(userId: number, sessionId: string): Promise<MirobrainConversation[]>;
+  deleteMirobrainHistory(userId: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1430,6 +1437,28 @@ export class DatabaseStorage implements IStorage {
 
   async deleteFinalWalkthrough(id: number): Promise<void> {
     await db.delete(finalWalkthroughs).where(eq(finalWalkthroughs.id, id));
+  }
+
+  async saveMirobrainMessage(userId: number, role: string, content: string, sessionId: string): Promise<MirobrainConversation> {
+    const [msg] = await db.insert(mirobrainConversations).values({ userId, role, content, sessionId }).returning();
+    return msg;
+  }
+
+  async getMirobrainHistory(userId: number, limit: number = 50): Promise<MirobrainConversation[]> {
+    return db.select().from(mirobrainConversations)
+      .where(eq(mirobrainConversations.userId, userId))
+      .orderBy(desc(mirobrainConversations.createdAt))
+      .limit(limit);
+  }
+
+  async getMirobrainSessionMessages(userId: number, sessionId: string): Promise<MirobrainConversation[]> {
+    return db.select().from(mirobrainConversations)
+      .where(and(eq(mirobrainConversations.userId, userId), eq(mirobrainConversations.sessionId, sessionId)))
+      .orderBy(mirobrainConversations.createdAt);
+  }
+
+  async deleteMirobrainHistory(userId: number): Promise<void> {
+    await db.delete(mirobrainConversations).where(eq(mirobrainConversations.userId, userId));
   }
 }
 

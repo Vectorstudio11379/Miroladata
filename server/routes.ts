@@ -3724,23 +3724,57 @@ ${signature}`;
     }
   });
 
+  app.get("/api/mirobrain/history", requireVirtualAccess("TOOLS", "mirobrain", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const history = await storage.getMirobrainHistory(userId, 100);
+      const reversed = [...history].reverse();
+      res.json(reversed);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/mirobrain/history", requireVirtualAccess("TOOLS", "mirobrain", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      await storage.deleteMirobrainHistory(userId);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.post("/api/mirobrain/chat", requireVirtualAccess("TOOLS", "mirobrain", "VIEW"), async (req: Request, res: Response) => {
     try {
-      const { message, history } = req.body;
+      const { message, history, sessionId } = req.body;
       if (!message || typeof message !== "string") return res.status(400).json({ message: "Message is required" });
+      const userId = req.session.userId!;
+      const sid = sessionId || `session_${Date.now()}`;
 
       const conversationHistory = Array.isArray(history) ? history : [];
+
+      const pastMessages = await storage.getMirobrainHistory(userId, 40);
+      const pastContext = [...pastMessages].reverse();
+
+      await storage.saveMirobrainMessage(userId, "user", message, sid);
 
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "no-cache");
       res.setHeader("Connection", "keep-alive");
 
-      const { streamMiroBrainResponse } = await import("./mirobrain");
-      const stream = await streamMiroBrainResponse(message, conversationHistory);
+      res.write(`data: ${JSON.stringify({ sessionId: sid })}\n\n`);
 
+      const { streamMiroBrainResponse } = await import("./mirobrain");
+      const stream = await streamMiroBrainResponse(message, conversationHistory, pastContext);
+
+      let fullResponse = "";
       for await (const chunk of stream) {
+        fullResponse += chunk;
         res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
       }
+
+      await storage.saveMirobrainMessage(userId, "assistant", fullResponse, sid);
 
       res.write(`data: [DONE]\n\n`);
       res.end();
