@@ -4097,6 +4097,7 @@ ${signature}`;
       if (!teamMemberId || !type || !actionTaken || !date) {
         return res.status(400).json({ message: "Team member, type, action taken, and date are required" });
       }
+      const currentUser = await storage.getUser(req.session.userId!);
       const log = await storage.createMisconductLog({
         teamMemberId: Number(teamMemberId),
         type,
@@ -4107,6 +4108,7 @@ ${signature}`;
       });
       await storage.createActivityLog({
         userId: req.session.userId!,
+        userName: currentUser?.username || "Unknown",
         action: "Created misconduct log",
         category: "misconduct",
         details: `Logged ${type} for team member #${teamMemberId}`,
@@ -4119,9 +4121,11 @@ ${signature}`;
 
   app.delete("/api/misconduct-logs/:id", requireVirtualAccess("ADMIN", "misconduct", "EDIT"), async (req: Request, res: Response) => {
     try {
+      const currentUser = await storage.getUser(req.session.userId!);
       await storage.deleteMisconductLog(Number(req.params.id));
       await storage.createActivityLog({
         userId: req.session.userId!,
+        userName: currentUser?.username || "Unknown",
         action: "Deleted misconduct log",
         category: "misconduct",
         details: `Deleted misconduct log #${req.params.id}`,
