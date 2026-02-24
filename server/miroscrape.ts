@@ -301,11 +301,11 @@ function parseAddress(formatted_address: string, addressComponents?: { long_name
     const getLong = (c: any) => c?.longText || c?.long_name || "";
     const getShort = (c: any) => c?.shortText || c?.short_name || "";
 
-    const street = addressComponents.find(c => c.types.includes("street_number"));
-    const route = addressComponents.find(c => c.types.includes("route"));
-    const city = addressComponents.find(c => c.types.includes("locality")) || addressComponents.find(c => c.types.includes("sublocality"));
-    const state = addressComponents.find(c => c.types.includes("administrative_area_level_1"));
-    const zip = addressComponents.find(c => c.types.includes("postal_code"));
+    const street = addressComponents.find(c => c.types?.includes("street_number"));
+    const route = addressComponents.find(c => c.types?.includes("route"));
+    const city = addressComponents.find(c => c.types?.includes("locality")) || addressComponents.find(c => c.types?.includes("sublocality"));
+    const state = addressComponents.find(c => c.types?.includes("administrative_area_level_1"));
+    const zip = addressComponents.find(c => c.types?.includes("postal_code"));
 
     return {
       address: [getLong(street), getLong(route)].filter(Boolean).join(" ") || formatted_address.split(",")[0] || "",
@@ -324,8 +324,16 @@ function parseAddress(formatted_address: string, addressComponents?: { long_name
   };
 }
 
-async function tryExtractEmail(website: string): Promise<string | null> {
-  if (!website) return null;
+interface WebsiteExtract {
+  email: string | null;
+  instagram: string | null;
+  facebook: string | null;
+  linkedin: string | null;
+}
+
+async function tryExtractFromWebsite(website: string): Promise<WebsiteExtract> {
+  const result: WebsiteExtract = { email: null, instagram: null, facebook: null, linkedin: null };
+  if (!website) return result;
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
@@ -334,24 +342,39 @@ async function tryExtractEmail(website: string): Promise<string | null> {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; business-directory-bot)" },
     });
     clearTimeout(timeout);
-    if (!res.ok) return null;
+    if (!res.ok) return result;
     const html = await res.text();
+
     const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
     const emails = html.match(emailRegex);
-    if (!emails) return null;
-    const filtered = emails.filter(e =>
-      !e.includes("example.com") &&
-      !e.includes("sentry") &&
-      !e.includes("wixpress") &&
-      !e.includes("googleapis") &&
-      !e.endsWith(".png") &&
-      !e.endsWith(".jpg") &&
-      !e.endsWith(".js") &&
-      !e.endsWith(".css")
-    );
-    return filtered[0] || null;
+    if (emails) {
+      const filtered = emails.filter(e =>
+        !e.includes("example.com") &&
+        !e.includes("sentry") &&
+        !e.includes("wixpress") &&
+        !e.includes("googleapis") &&
+        !e.endsWith(".png") &&
+        !e.endsWith(".jpg") &&
+        !e.endsWith(".js") &&
+        !e.endsWith(".css")
+      );
+      result.email = filtered[0] || null;
+    }
+
+    const igMatch = html.match(/https?:\/\/(?:www\.)?instagram\.com\/([a-zA-Z0-9_.]+)\/?/);
+    if (igMatch) result.instagram = `@${igMatch[1]}`;
+
+    const fbMatch = html.match(/https?:\/\/(?:www\.)?facebook\.com\/([a-zA-Z0-9._-]+)\/?/);
+    if (fbMatch && fbMatch[1] !== "sharer" && fbMatch[1] !== "share" && fbMatch[1] !== "dialog") {
+      result.facebook = `facebook.com/${fbMatch[1]}`;
+    }
+
+    const liMatch = html.match(/https?:\/\/(?:www\.)?linkedin\.com\/(?:company|in)\/([a-zA-Z0-9._-]+)\/?/);
+    if (liMatch) result.linkedin = `linkedin.com/${liMatch[0].includes("/company/") ? "company/" : "in/"}${liMatch[1]}`;
+
+    return result;
   } catch {
-    return null;
+    return result;
   }
 }
 
@@ -393,7 +416,8 @@ export async function runScrape(
     const allLeads: Array<{
       sessionId: number; businessName: string; address: string | null; city: string | null;
       state: string | null; zipCode: string | null; phone: string | null; email: string | null;
-      website: string | null; source: string | null; placeId: string | null;
+      website: string | null; dmName: string | null; instagram: string | null;
+      facebook: string | null; linkedin: string | null; source: string | null; placeId: string | null;
       rating: number | null; totalRatings: number | null; businessStatus: string | null;
     }> = [];
 
@@ -428,6 +452,10 @@ export async function runScrape(
               phone: place.nationalPhoneNumber || place.internationalPhoneNumber || null,
               email: null,
               website: place.websiteUri || null,
+              dmName: null,
+              instagram: null,
+              facebook: null,
+              linkedin: null,
               source: "google_places",
               placeId: pid,
               rating: place.rating || null,
@@ -471,6 +499,10 @@ export async function runScrape(
             phone: details?.formatted_phone_number || details?.international_phone_number || null,
             email: null,
             website: details?.website || null,
+            dmName: null,
+            instagram: null,
+            facebook: null,
+            linkedin: null,
             source: "google_places",
             placeId: place.place_id,
             rating: details?.rating || place.rating || null,
@@ -483,18 +515,21 @@ export async function runScrape(
     }
 
     if (allLeads.length > 0) {
-      onProgress?.({ phase: "emails", current: 0, total: allLeads.length, message: "Extracting emails from websites..." });
+      onProgress?.({ phase: "emails", current: 0, total: allLeads.length, message: "Extracting contact info from websites..." });
 
       const emailBatchSize = 10;
       for (let i = 0; i < allLeads.length; i += emailBatchSize) {
         const batch = allLeads.slice(i, i + emailBatchSize);
         await Promise.allSettled(batch.map(async (lead) => {
           if (lead.website) {
-            const email = await tryExtractEmail(lead.website);
-            if (email) lead.email = email;
+            const extracted = await tryExtractFromWebsite(lead.website);
+            if (extracted.email) lead.email = extracted.email;
+            if (extracted.instagram) lead.instagram = extracted.instagram;
+            if (extracted.facebook) lead.facebook = extracted.facebook;
+            if (extracted.linkedin) lead.linkedin = extracted.linkedin;
           }
         }));
-        onProgress?.({ phase: "emails", current: Math.min(i + emailBatchSize, allLeads.length), total: allLeads.length, message: `Extracting emails... (${Math.min(i + emailBatchSize, allLeads.length)}/${allLeads.length})` });
+        onProgress?.({ phase: "emails", current: Math.min(i + emailBatchSize, allLeads.length), total: allLeads.length, message: `Extracting contact info... (${Math.min(i + emailBatchSize, allLeads.length)}/${allLeads.length})` });
       }
 
       onProgress?.({ phase: "saving", current: 0, total: 1, message: "Saving results..." });
