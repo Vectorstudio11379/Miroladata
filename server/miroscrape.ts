@@ -378,10 +378,33 @@ function extractEmails(html: string): string | null {
   return prioritized[0] || null;
 }
 
+const HTML_CSS_BLOCKLIST = new Set([
+  "modal", "fade", "container", "wrapper", "content", "header", "footer", "sidebar",
+  "button", "dropdown", "collapse", "toggle", "navbar", "carousel", "popover",
+  "tooltip", "alert", "badge", "card", "dialog", "panel", "widget", "layout",
+  "section", "article", "main", "form", "input", "select", "label", "submit",
+  "hidden", "active", "disabled", "loading", "error", "success", "warning",
+  "primary", "secondary", "default", "static", "fixed", "absolute", "relative",
+  "display", "flex", "grid", "block", "inline", "none", "auto", "scroll",
+  "when", "where", "what", "which", "why", "how", "because", "registered",
+  "the", "and", "for", "with", "from", "that", "this", "have", "will",
+]);
+
+function isValidPersonName(name: string): boolean {
+  if (!name || name.length < 2 || name.length > 20) return false;
+  if (/[A-Z]/.test(name.slice(1)) && /[a-z]/.test(name)) {
+    if (/[a-z][A-Z]/.test(name)) return false;
+  }
+  if (!/^[A-Z][a-z]+$/.test(name)) return false;
+  if (HTML_CSS_BLOCKLIST.has(name.toLowerCase())) return false;
+  return true;
+}
+
 function firstNameOnly(name: string | null): string | null {
   if (!name) return null;
-  const parts = name.trim().split(/\s+/);
-  return parts[0] || null;
+  const firstName = name.trim().split(/\s+/)[0] || null;
+  if (!firstName || !isValidPersonName(firstName)) return null;
+  return firstName;
 }
 
 function extractDmName(html: string): string | null {
