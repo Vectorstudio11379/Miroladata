@@ -5062,13 +5062,17 @@ ${signature}`;
       if (req.query.teamMemberId) filters.teamMemberId = Number(req.query.teamMemberId);
       if (req.query.recipientType) filters.recipientType = String(req.query.recipientType);
       if (req.query.category) filters.category = String(req.query.category);
+      if (req.query.paymentRegion) filters.paymentRegion = String(req.query.paymentRegion);
       const payments = await storage.getNigerianPayments(filters);
       const members = await storage.getNigerianTeamMembers();
-      const users = await storage.getAllUsers();
+      const allUsers = await storage.getAllUsers();
+      const allPartners = await storage.getPartners();
       const enriched = payments.map(p => ({
         ...p,
         teamMemberName: p.teamMemberId ? members.find(m => m.id === p.teamMemberId)?.name : null,
-        loggedByName: users.find(u => u.id === p.loggedById)?.username || "Unknown",
+        userName: p.userId ? allUsers.find(u => u.id === p.userId)?.name : null,
+        partnerName: p.partnerId ? allPartners.find(pr => pr.id === p.partnerId)?.name : null,
+        loggedByName: allUsers.find(u => u.id === p.loggedById)?.username || "Unknown",
       }));
       res.json(enriched);
     } catch (err: any) {
@@ -5078,21 +5082,35 @@ ${signature}`;
 
   app.get("/api/nigerian-payments/stats", requireVirtualAccess("ADMIN", "nigerian_payments", "VIEW"), async (req: Request, res: Response) => {
     try {
-      const payments = await storage.getNigerianPayments();
+      const filters: any = {};
+      if (req.query.paymentRegion) filters.paymentRegion = String(req.query.paymentRegion);
+      const payments = await storage.getNigerianPayments(filters);
       const members = await storage.getNigerianTeamMembers();
+      const allUsers = await storage.getAllUsers();
+      const allPartners = await storage.getPartners();
+
+      const getRecipientName = (p: any): string => {
+        if (p.recipientType === "team_member" && p.teamMemberId) return members.find(m => m.id === p.teamMemberId)?.name || "Unknown";
+        if (p.recipientType === "employee" && p.userId) return allUsers.find(u => u.id === p.userId)?.name || "Unknown";
+        if (p.recipientType === "partner" && p.partnerId) return allPartners.find(pr => pr.id === p.partnerId)?.name || "Unknown";
+        return p.outsiderName || "Unknown Outsider";
+      };
+
+      const getRecipientKey = (p: any): string => {
+        if (p.recipientType === "team_member" && p.teamMemberId) return `member_${p.teamMemberId}`;
+        if (p.recipientType === "employee" && p.userId) return `employee_${p.userId}`;
+        if (p.recipientType === "partner" && p.partnerId) return `partner_${p.partnerId}`;
+        return `outsider_${p.outsiderName || "Unknown"}`;
+      };
 
       const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
       const totalPayments = payments.length;
 
-      const byRecipient: Record<string, { name: string; total: number; count: number }> = {};
+      const byRecipient: Record<string, { name: string; total: number; count: number; type: string }> = {};
       for (const p of payments) {
-        const key = p.recipientType === "team_member" && p.teamMemberId
-          ? `member_${p.teamMemberId}`
-          : `outsider_${p.outsiderName || "Unknown"}`;
-        const name = p.recipientType === "team_member" && p.teamMemberId
-          ? members.find(m => m.id === p.teamMemberId)?.name || "Unknown"
-          : p.outsiderName || "Unknown Outsider";
-        if (!byRecipient[key]) byRecipient[key] = { name, total: 0, count: 0 };
+        const key = getRecipientKey(p);
+        const name = getRecipientName(p);
+        if (!byRecipient[key]) byRecipient[key] = { name, total: 0, count: 0, type: p.recipientType };
         byRecipient[key].total += p.amount;
         byRecipient[key].count++;
       }
@@ -5116,10 +5134,20 @@ ${signature}`;
         byMonth[month].count++;
       }
 
-      const teamMemberTotal = payments.filter(p => p.recipientType === "team_member").reduce((s, p) => s + p.amount, 0);
-      const outsiderTotal = payments.filter(p => p.recipientType === "outsider").reduce((s, p) => s + p.amount, 0);
-      const teamMemberCount = payments.filter(p => p.recipientType === "team_member").length;
-      const outsiderCount = payments.filter(p => p.recipientType === "outsider").length;
+      const byCurrency: Record<string, { total: number; count: number }> = {};
+      for (const p of payments) {
+        const cur = p.currency || "NGN";
+        if (!byCurrency[cur]) byCurrency[cur] = { total: 0, count: 0 };
+        byCurrency[cur].total += p.amount;
+        byCurrency[cur].count++;
+      }
+
+      const byRecipientType: Record<string, { total: number; count: number }> = {};
+      for (const p of payments) {
+        if (!byRecipientType[p.recipientType]) byRecipientType[p.recipientType] = { total: 0, count: 0 };
+        byRecipientType[p.recipientType].total += p.amount;
+        byRecipientType[p.recipientType].count++;
+      }
 
       const avgPayment = totalPayments > 0 ? totalPaid / totalPayments : 0;
       const amounts = payments.map(p => p.amount);
@@ -5131,6 +5159,12 @@ ${signature}`;
       const thisMonthTotal = byMonth[thisMonth]?.total || 0;
       const thisMonthCount = byMonth[thisMonth]?.count || 0;
 
+      const allPayments = await storage.getNigerianPayments();
+      const usTotal = allPayments.filter(p => p.paymentRegion === "us").reduce((s, p) => s + p.amount, 0);
+      const ngTotal = allPayments.filter(p => p.paymentRegion === "nigerian").reduce((s, p) => s + p.amount, 0);
+      const usCount = allPayments.filter(p => p.paymentRegion === "us").length;
+      const ngCount = allPayments.filter(p => p.paymentRegion === "nigerian").length;
+
       res.json({
         totalPaid,
         totalPayments,
@@ -5141,13 +5175,12 @@ ${signature}`;
         leastPaid,
         byCategory,
         byMonth,
+        byCurrency,
+        byRecipientType,
         recipientStats,
-        teamMemberTotal,
-        outsiderTotal,
-        teamMemberCount,
-        outsiderCount,
         thisMonthTotal,
         thisMonthCount,
+        regionSummary: { usTotal, ngTotal, usCount, ngCount },
       });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -5156,12 +5189,12 @@ ${signature}`;
 
   app.post("/api/nigerian-payments", requireVirtualAccess("ADMIN", "nigerian_payments", "EDIT"), async (req: Request, res: Response) => {
     try {
-      const allowedFields = ["recipientType", "teamMemberId", "outsiderName", "amount", "currency", "reason", "category", "date", "receiptImage", "notes"];
+      const allowedFields = ["paymentRegion", "recipientType", "teamMemberId", "userId", "partnerId", "outsiderName", "amount", "currency", "reason", "category", "date", "receiptImage", "notes"];
       const unknownFields = Object.keys(req.body).filter(k => !allowedFields.includes(k));
       if (unknownFields.length > 0) {
         return res.status(400).json({ message: `Unknown fields: ${unknownFields.join(", ")}` });
       }
-      const { recipientType, teamMemberId, outsiderName, amount, currency, reason, category, date, receiptImage, notes } = req.body;
+      const { paymentRegion, recipientType, teamMemberId, userId, partnerId, outsiderName, amount, currency, reason, category, date, receiptImage, notes } = req.body;
       if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) {
         return res.status(400).json({ message: "Valid positive amount is required" });
       }
@@ -5174,7 +5207,9 @@ ${signature}`;
       if (!category || typeof category !== "string") {
         return res.status(400).json({ message: "Category is required" });
       }
-      const validRecipientTypes = ["team_member", "outsider"];
+      const validRegions = ["us", "nigerian"];
+      const region = paymentRegion && validRegions.includes(paymentRegion) ? paymentRegion : "nigerian";
+      const validRecipientTypes = ["team_member", "employee", "partner", "outsider"];
       if (recipientType && !validRecipientTypes.includes(recipientType)) {
         return res.status(400).json({ message: "Invalid recipient type" });
       }
@@ -5182,15 +5217,24 @@ ${signature}`;
       if (rt === "team_member" && !teamMemberId) {
         return res.status(400).json({ message: "Team member must be selected" });
       }
+      if (rt === "employee" && !userId) {
+        return res.status(400).json({ message: "Employee must be selected" });
+      }
+      if (rt === "partner" && !partnerId) {
+        return res.status(400).json({ message: "Partner must be selected" });
+      }
       if (rt === "outsider" && !outsiderName) {
         return res.status(400).json({ message: "Outsider name is required" });
       }
       const payment = await storage.createNigerianPayment({
+        paymentRegion: region,
         recipientType: rt,
         teamMemberId: rt === "team_member" ? Number(teamMemberId) : null,
+        userId: rt === "employee" ? Number(userId) : null,
+        partnerId: rt === "partner" ? Number(partnerId) : null,
         outsiderName: rt === "outsider" ? String(outsiderName) : null,
         amount: Number(amount),
-        currency: currency && ["NGN", "USD"].includes(currency) ? currency : "NGN",
+        currency: currency && ["NGN", "USD"].includes(currency) ? currency : (region === "us" ? "USD" : "NGN"),
         reason: String(reason),
         category: String(category),
         date: String(date),
@@ -5205,7 +5249,7 @@ ${signature}`;
         userName: currentUser?.username || "Unknown",
         action: "Logged payment",
         category: "nigerian_payments",
-        details: `Logged payment of ${amount} - ${reason}`,
+        details: `Logged ${region.toUpperCase()} payment of ${amount} - ${reason}`,
       });
 
       res.json(payment);
