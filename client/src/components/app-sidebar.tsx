@@ -467,7 +467,7 @@ export function AppSidebar() {
                 <SidebarMenuButton asChild data-active={location.startsWith("/mirobrain")}>
                   <Link href="/mirobrain" data-testid="link-mirobrain">
                     <Brain className="w-4 h-4" />
-                    <span>MiroBrain</span>
+                    <span>Mirobrain</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
