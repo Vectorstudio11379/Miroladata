@@ -1809,10 +1809,14 @@ export async function registerRoutes(
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "EDIT"))) return res.status(403).json({ message: "No access" });
     const allowedFields = ["name", "address", "city", "state", "zip", "startDate", "grossRevenue",
       "laborCost", "frequency", "cleaningSchedule", "scopeNotes", "scopeOfWorkFile", "contactName", "contactEmail", "contactPhone",
-      "pointOfContact", "buildingType", "status", "notes"];
+      "pointOfContact", "buildingType", "status", "notes", "partnerId"];
     const updates: Record<string, any> = {};
     for (const key of allowedFields) {
       if (key in req.body) updates[key] = req.body[key];
+    }
+    if ("partnerId" in updates && updates.partnerId !== null) {
+      const partner = await storage.getPartner(Number(updates.partnerId));
+      if (!partner) return res.status(400).json({ message: "Partner not found" });
     }
     const account = await storage.updateCleaningAccount(Number(req.params.id), updates);
     if (!account) return res.status(404).json({ message: "Account not found" });

@@ -15,7 +15,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Building2, Plus, DollarSign, TrendingUp, Users, ArrowLeft,
   Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText,
-  Upload, Download, X, Clock
+  Upload, Download, X, Clock, UserPlus, UserMinus
 } from "lucide-react";
 import type { CleaningAccount, CleaningScheduleEntry, Partner } from "@shared/schema";
 
@@ -658,6 +658,8 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   });
   const [editing, setEditing] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
+  const [showAssignPartner, setShowAssignPartner] = useState(false);
+  const [assignPartnerId, setAssignPartnerId] = useState("");
   const [editForm, setEditForm] = useState<Record<string, any>>({});
   const [editSchedule, setEditSchedule] = useState<CleaningScheduleEntry[]>([]);
 
@@ -688,6 +690,38 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
       queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts"] });
       toast({ title: "Account updated" });
       setEditing(false);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const assignPartnerMutation = useMutation({
+    mutationFn: async (partnerId: number) => {
+      const res = await apiRequest("PATCH", `/api/cleaning-accounts/${id}`, { partnerId });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts"] });
+      toast({ title: "Partner assigned" });
+      setShowAssignPartner(false);
+      setAssignPartnerId("");
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const unassignPartnerMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("PATCH", `/api/cleaning-accounts/${id}`, { partnerId: null });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts"] });
+      toast({ title: "Partner unassigned" });
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -764,6 +798,26 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
           </div>
         </div>
         <div className="flex gap-2">
+          {account.partnerId ? (
+            <Button
+              variant="outline"
+              onClick={() => unassignPartnerMutation.mutate()}
+              disabled={unassignPartnerMutation.isPending}
+              data-testid="button-unassign-partner"
+            >
+              <UserMinus className="w-4 h-4 mr-2" />
+              {unassignPartnerMutation.isPending ? "Unassigning..." : "Unassign Partner"}
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              onClick={() => setShowAssignPartner(true)}
+              data-testid="button-assign-partner"
+            >
+              <UserPlus className="w-4 h-4 mr-2" />
+              Assign to Partner
+            </Button>
+          )}
           <Button variant="outline" onClick={startEdit} data-testid="button-edit-account">
             <Pencil className="w-4 h-4 mr-2" />
             Edit
@@ -895,6 +949,50 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
               <Button variant="destructive" onClick={() => deleteMutation.mutate()} disabled={deleteMutation.isPending} data-testid="button-confirm-delete">
                 {deleteMutation.isPending ? "Deleting..." : "Delete"}
               </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {showAssignPartner && (
+        <Dialog open onOpenChange={() => { setShowAssignPartner(false); setAssignPartnerId(""); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <UserPlus className="w-5 h-5 text-primary" />
+                Assign Partner to {account.name}
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              {(partners || []).filter(p => p.status === "active").length === 0 ? (
+                <p className="text-sm text-muted-foreground py-4 text-center">No active partners available. Add a partner first.</p>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <Label>Select Partner</Label>
+                    <Select value={assignPartnerId} onValueChange={setAssignPartnerId}>
+                      <SelectTrigger data-testid="select-assign-partner">
+                        <SelectValue placeholder="Choose a partner..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(partners || []).filter(p => p.status === "active").map(p => (
+                          <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex gap-2 justify-end">
+                    <Button variant="outline" onClick={() => { setShowAssignPartner(false); setAssignPartnerId(""); }}>Cancel</Button>
+                    <Button
+                      onClick={() => assignPartnerMutation.mutate(Number(assignPartnerId))}
+                      disabled={!assignPartnerId || assignPartnerMutation.isPending}
+                      data-testid="button-confirm-assign"
+                    >
+                      {assignPartnerMutation.isPending ? "Assigning..." : "Assign Partner"}
+                    </Button>
+                  </div>
+                </>
+              )}
             </div>
           </DialogContent>
         </Dialog>
