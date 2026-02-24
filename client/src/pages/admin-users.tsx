@@ -14,7 +14,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
 import { AddressAutocomplete } from "@/components/address-autocomplete";
-import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw, Globe, DollarSign, MapPin, Phone, Mail, Calendar as CalendarIcon, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle, Handshake, Loader2 } from "lucide-react";
+import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw, Globe, DollarSign, MapPin, Phone, Mail, Calendar as CalendarIcon, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle, Handshake, Loader2, Copy } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import type { User, Section, Permission, NigerianTeamMember, PartnerQuestionnaire } from "@shared/schema";
 import { SUBSECTIONS } from "@shared/schema";
@@ -1428,7 +1428,7 @@ export default function AdminUsers() {
               />
             </div>
             <p className="text-sm text-muted-foreground">
-              View all user accounts and reset passwords. Passwords are securely encrypted and cannot be viewed — only reset.
+              View all user accounts and manage passwords. Passwords are securely encrypted and cannot be viewed — only reset to a new one.
             </p>
             <div className="space-y-2">
               {credentials
@@ -1440,30 +1440,49 @@ export default function AdminUsers() {
                 .map(cred => (
                   <Card key={cred.id} data-testid={`card-credential-${cred.id}`}>
                     <CardContent className="p-4">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                            <User2 className="w-5 h-5 text-primary" />
-                          </div>
-                          <div>
-                            <p className="font-medium text-sm" data-testid={`text-cred-name-${cred.id}`}>{cred.name}</p>
-                            <div className="flex items-center gap-2 mt-0.5">
-                              <p className="text-xs text-muted-foreground font-mono" data-testid={`text-cred-username-${cred.id}`}>@{cred.username}</p>
-                              <Badge variant="secondary" className="text-xs h-4 px-1.5">
+                      <div className="flex flex-col gap-3">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
+                              <User2 className="w-5 h-5 text-primary" />
+                            </div>
+                            <div>
+                              <p className="font-medium text-sm" data-testid={`text-cred-name-${cred.id}`}>{cred.name}</p>
+                              <Badge variant="secondary" className="text-xs h-4 px-1.5 mt-0.5">
                                 {cred.role === "admin" ? "Admin" : cred.role === "partner" ? "Partner" : "Team Member"}
                               </Badge>
                             </div>
                           </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => { setResetPasswordUserId(cred.id); setNewPassword(""); }}
+                            data-testid={`button-reset-password-${cred.id}`}
+                          >
+                            <Key className="w-4 h-4 mr-1" />
+                            Reset Password
+                          </Button>
                         </div>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => { setResetPasswordUserId(cred.id); setNewPassword(""); }}
-                          data-testid={`button-reset-password-${cred.id}`}
-                        >
-                          <Key className="w-4 h-4 mr-1" />
-                          Reset Password
-                        </Button>
+                        <div className="flex items-center gap-2 bg-muted/50 rounded-lg px-3 py-2">
+                          <span className="text-xs text-muted-foreground">Username:</span>
+                          <span className="text-sm font-mono font-semibold flex-1" data-testid={`text-cred-username-${cred.id}`}>{cred.username}</span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              try {
+                                navigator.clipboard.writeText(cred.username);
+                                toast({ title: "Username copied", description: `Copied "${cred.username}" to clipboard` });
+                              } catch {
+                                toast({ title: "Could not copy", description: "Please select and copy the username manually", variant: "destructive" });
+                              }
+                            }}
+                            data-testid={`button-copy-username-${cred.id}`}
+                          >
+                            <Copy className="w-3.5 h-3.5 mr-1" />
+                            Copy
+                          </Button>
+                        </div>
                       </div>
                     </CardContent>
                   </Card>
