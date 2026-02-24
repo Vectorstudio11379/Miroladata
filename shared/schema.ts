@@ -144,6 +144,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "nigerian_team", label: "Nigerian Team" },
     { key: "misconduct", label: "Misconduct Tracker" },
     { key: "fired_members", label: "Fired Members" },
+    { key: "nigerian_payments", label: "Payment Tracker" },
   ],
 };
 
@@ -601,6 +602,26 @@ export const misconductLogs = pgTable("misconduct_logs", {
 export const insertMisconductLogSchema = createInsertSchema(misconductLogs).omit({ id: true, createdAt: true });
 export type MisconductLog = typeof misconductLogs.$inferSelect;
 export type InsertMisconductLog = z.infer<typeof insertMisconductLogSchema>;
+
+export const nigerianPayments = pgTable("nigerian_payments", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  recipientType: text("recipient_type").notNull().default("team_member"),
+  teamMemberId: integer("team_member_id").references(() => nigerianTeamMembers.id),
+  outsiderName: text("outsider_name"),
+  amount: real("amount").notNull(),
+  currency: text("currency").notNull().default("NGN"),
+  reason: text("reason").notNull(),
+  category: text("category").notNull().default("salary"),
+  date: text("date").notNull(),
+  receiptImage: text("receipt_image"),
+  notes: text("notes"),
+  loggedById: integer("logged_by_id").references(() => users.id).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertNigerianPaymentSchema = createInsertSchema(nigerianPayments).omit({ id: true, createdAt: true });
+export type NigerianPayment = typeof nigerianPayments.$inferSelect;
+export type InsertNigerianPayment = z.infer<typeof insertNigerianPaymentSchema>;
 
 export const partnerQuestionnaireStatusEnum = pgEnum("partner_questionnaire_status", ["draft", "submitted", "approved", "declined"]);
 
