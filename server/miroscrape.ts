@@ -326,51 +326,157 @@ function parseAddress(formatted_address: string, addressComponents?: { long_name
 
 interface WebsiteExtract {
   email: string | null;
+  dmName: string | null;
   instagram: string | null;
   facebook: string | null;
   linkedin: string | null;
 }
 
-async function tryExtractFromWebsite(website: string): Promise<WebsiteExtract> {
-  const result: WebsiteExtract = { email: null, instagram: null, facebook: null, linkedin: null };
-  if (!website) return result;
+const JUNK_EMAIL_PATTERNS = [
+  "example.com", "sentry", "wixpress", "googleapis", "w3.org",
+  "schema.org", "wordpress", "gravatar", "cloudflare", "jquery",
+  "bootstrap", "fontawesome", "google.com", "facebook.com", "twitter.com",
+  "instagram.com", "linkedin.com", "youtube.com", "gstatic.com",
+  "squarespace.com", "godaddy.com", "wix.com", "weebly.com",
+];
+
+const JUNK_EMAIL_EXTENSIONS = [".png", ".jpg", ".jpeg", ".gif", ".svg", ".js", ".css", ".webp", ".ico"];
+
+function extractEmails(html: string): string | null {
+  const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+  const emails = html.match(emailRegex);
+  if (!emails) return null;
+  const filtered = emails.filter(e => {
+    const lower = e.toLowerCase();
+    if (JUNK_EMAIL_PATTERNS.some(p => lower.includes(p))) return false;
+    if (JUNK_EMAIL_EXTENSIONS.some(ext => lower.endsWith(ext))) return false;
+    if (lower.length > 60) return false;
+    return true;
+  });
+  const prioritized = filtered.sort((a, b) => {
+    const aScore = /info@|contact@|hello@|admin@|office@/i.test(a) ? 0 : 1;
+    const bScore = /info@|contact@|hello@|admin@|office@/i.test(b) ? 0 : 1;
+    return aScore - bScore;
+  });
+  return prioritized[0] || null;
+}
+
+function extractDmName(html: string): string | null {
+  const ownerPatterns = [
+    /(?:owner|founder|ceo|president|manager|director|proprietor|principal)[:\s]*(?:<[^>]*>)*\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})/gi,
+    /([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})\s*[,\-–]\s*(?:owner|founder|ceo|president|manager|director|proprietor|principal)/gi,
+    /<(?:h[1-6]|p|span|div|strong|b)[^>]*>\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})\s*<\/(?:h[1-6]|p|span|div|strong|b)>\s*<(?:p|span|div|small)[^>]*>\s*(?:owner|founder|ceo|president|manager|director)/gi,
+  ];
+  for (const pattern of ownerPatterns) {
+    const match = pattern.exec(html);
+    if (match && match[1]) {
+      const name = match[1].trim();
+      if (name.length >= 3 && name.length <= 40 && !name.includes("http") && !name.includes("@")) {
+        return name;
+      }
+    }
+  }
+  return null;
+}
+
+function extractSocials(html: string): { instagram: string | null; facebook: string | null; linkedin: string | null } {
+  const result = { instagram: null as string | null, facebook: null as string | null, linkedin: null as string | null };
+
+  const igMatches = Array.from(html.matchAll(/https?:\/\/(?:www\.)?instagram\.com\/([a-zA-Z0-9_.]{1,30})\/?/g));
+  for (const m of igMatches) {
+    const handle = m[1];
+    if (!["p", "explore", "accounts", "stories", "reels", "reel", "tv", "about", "developer", "legal", "privacy"].includes(handle)) {
+      result.instagram = `@${handle}`;
+      break;
+    }
+  }
+
+  const fbMatches = Array.from(html.matchAll(/https?:\/\/(?:www\.)?(?:facebook|fb)\.com\/([a-zA-Z0-9._-]{1,50})\/?/g));
+  for (const m of fbMatches) {
+    const page = m[1];
+    if (!["sharer", "share", "dialog", "plugins", "pages", "groups", "events", "photo", "login", "privacy", "policy", "help", "settings"].includes(page)) {
+      result.facebook = `facebook.com/${page}`;
+      break;
+    }
+  }
+
+  const liMatches = Array.from(html.matchAll(/https?:\/\/(?:www\.)?linkedin\.com\/(company|in)\/([a-zA-Z0-9._-]{1,50})\/?/g));
+  for (const m of liMatches) {
+    result.linkedin = `linkedin.com/${m[1]}/${m[2]}`;
+    break;
+  }
+
+  return result;
+}
+
+async function fetchPage(url: string): Promise<string | null> {
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(website, {
+    const res = await fetch(url, {
       signal: controller.signal,
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; business-directory-bot)" },
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" },
+      redirect: "follow",
     });
     clearTimeout(timeout);
-    if (!res.ok) return result;
-    const html = await res.text();
+    if (!res.ok) return null;
+    const contentType = res.headers.get("content-type") || "";
+    if (!contentType.includes("text/html") && !contentType.includes("text/plain") && !contentType.includes("application/xhtml")) return null;
+    return await res.text();
+  } catch {
+    return null;
+  }
+}
 
-    const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
-    const emails = html.match(emailRegex);
-    if (emails) {
-      const filtered = emails.filter(e =>
-        !e.includes("example.com") &&
-        !e.includes("sentry") &&
-        !e.includes("wixpress") &&
-        !e.includes("googleapis") &&
-        !e.endsWith(".png") &&
-        !e.endsWith(".jpg") &&
-        !e.endsWith(".js") &&
-        !e.endsWith(".css")
-      );
-      result.email = filtered[0] || null;
+async function tryExtractFromWebsite(website: string): Promise<WebsiteExtract> {
+  const result: WebsiteExtract = { email: null, dmName: null, instagram: null, facebook: null, linkedin: null };
+  if (!website) return result;
+
+  try {
+    const baseUrl = website.replace(/\/$/, "");
+    const html = await fetchPage(baseUrl);
+    if (!html) return result;
+
+    result.email = extractEmails(html);
+    result.dmName = extractDmName(html);
+    const socials = extractSocials(html);
+    result.instagram = socials.instagram;
+    result.facebook = socials.facebook;
+    result.linkedin = socials.linkedin;
+
+    const needsMore = !result.email || !result.dmName || !result.instagram || !result.facebook || !result.linkedin;
+    if (needsMore) {
+      const contactPaths = ["/contact", "/contact-us", "/about", "/about-us", "/our-team", "/team"];
+      const linkMatches = Array.from(html.matchAll(/href=["']([^"']*(?:contact|about|team|staff|our-team|meet)[^"']*)["']/gi));
+      const foundPaths = new Set<string>();
+      for (const m of linkMatches) {
+        try {
+          const href = m[1];
+          if (href.startsWith("http") && !href.includes(new URL(baseUrl).hostname)) continue;
+          const fullUrl = href.startsWith("http") ? href : new URL(href, baseUrl).toString();
+          foundPaths.add(fullUrl);
+        } catch {}
+      }
+      for (const p of contactPaths) {
+        foundPaths.add(`${baseUrl}${p}`);
+      }
+
+      const pagesToCheck = Array.from(foundPaths).slice(0, 3);
+      for (const pageUrl of pagesToCheck) {
+        if (pageUrl === baseUrl) continue;
+        const pageHtml = await fetchPage(pageUrl);
+        if (!pageHtml) continue;
+
+        if (!result.email) result.email = extractEmails(pageHtml);
+        if (!result.dmName) result.dmName = extractDmName(pageHtml);
+        const pageSocials = extractSocials(pageHtml);
+        if (!result.instagram) result.instagram = pageSocials.instagram;
+        if (!result.facebook) result.facebook = pageSocials.facebook;
+        if (!result.linkedin) result.linkedin = pageSocials.linkedin;
+
+        if (result.email && result.dmName && result.instagram && result.facebook && result.linkedin) break;
+      }
     }
-
-    const igMatch = html.match(/https?:\/\/(?:www\.)?instagram\.com\/([a-zA-Z0-9_.]+)\/?/);
-    if (igMatch) result.instagram = `@${igMatch[1]}`;
-
-    const fbMatch = html.match(/https?:\/\/(?:www\.)?facebook\.com\/([a-zA-Z0-9._-]+)\/?/);
-    if (fbMatch && fbMatch[1] !== "sharer" && fbMatch[1] !== "share" && fbMatch[1] !== "dialog") {
-      result.facebook = `facebook.com/${fbMatch[1]}`;
-    }
-
-    const liMatch = html.match(/https?:\/\/(?:www\.)?linkedin\.com\/(?:company|in)\/([a-zA-Z0-9._-]+)\/?/);
-    if (liMatch) result.linkedin = `linkedin.com/${liMatch[0].includes("/company/") ? "company/" : "in/"}${liMatch[1]}`;
 
     return result;
   } catch {
@@ -534,6 +640,7 @@ export async function runScrape(
           if (lead.website) {
             const extracted = await tryExtractFromWebsite(lead.website);
             if (extracted.email) lead.email = extracted.email;
+            if (extracted.dmName) lead.dmName = extracted.dmName;
             if (extracted.instagram) lead.instagram = extracted.instagram;
             if (extracted.facebook) lead.facebook = extracted.facebook;
             if (extracted.linkedin) lead.linkedin = extracted.linkedin;

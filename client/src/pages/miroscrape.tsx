@@ -175,13 +175,14 @@ export default function MiroscrapePage() {
   }, [searchState, searchZip, searchBusiness, toast]);
 
   const exportCSV = (leads: ScrapedLead[]) => {
-    const headers = ["BUSINESS NAME", "PHONE NUMBER", "TOWN", "EMAIL", "DM NAME", "WEBSITE", "INSTAGRAM", "FACEBOOK", "LINKEDIN"];
+    const headers = ["BUSINESS NAME", "PHONE NUMBER", "TOWN", "ZIPCODE", "EMAIL", "DM NAME", "WEBSITE", "INSTAGRAM", "FACEBOOK", "LINKEDIN"];
     const csvRows = [headers.join(",")];
     for (const lead of leads) {
       csvRows.push([
         `"${(lead.businessName || "").replace(/"/g, '""')}"`,
         `"${(lead.phone || "").replace(/"/g, '""')}"`,
         `"${(lead.city || "").replace(/"/g, '""')}"`,
+        `"${(lead.zipCode || "").replace(/"/g, '""')}"`,
         `"${(lead.email || "").replace(/"/g, '""')}"`,
         `"${(lead.dmName || "").replace(/"/g, '""')}"`,
         `"${(lead.website || "").replace(/"/g, '""')}"`,
@@ -364,6 +365,7 @@ export default function MiroscrapePage() {
                     <th className="text-left p-3 font-medium whitespace-nowrap">Business Name</th>
                     <th className="text-left p-3 font-medium whitespace-nowrap">Phone Number</th>
                     <th className="text-left p-3 font-medium">Town</th>
+                    <th className="text-left p-3 font-medium">Zipcode</th>
                     <th className="text-left p-3 font-medium">Email</th>
                     <th className="text-left p-3 font-medium whitespace-nowrap">DM Name</th>
                     <th className="text-left p-3 font-medium">Website</th>
@@ -387,6 +389,7 @@ export default function MiroscrapePage() {
                         )}
                       </td>
                       <td className="p-3 whitespace-nowrap">{lead.city || <span className="text-muted-foreground">—</span>}</td>
+                      <td className="p-3 whitespace-nowrap">{lead.zipCode || <span className="text-muted-foreground">—</span>}</td>
                       <td className="p-3">
                         {lead.email ? (
                           <a href={`mailto:${lead.email}`} className="text-primary hover:underline flex items-center gap-1">

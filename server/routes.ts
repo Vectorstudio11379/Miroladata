@@ -4616,7 +4616,7 @@ ${signature}`;
       const leads = await storage.getScrapedLeads(Number(sessionId));
       if (leads.length === 0) return res.status(400).json({ message: "No leads to save" });
 
-      const columns = ["Business Name", "Phone", "Town", "Email", "DM Name", "Website", "Instagram", "Facebook", "LinkedIn"];
+      const columns = ["Business Name", "Phone", "Town", "Zipcode", "Email", "DM Name", "Website", "Instagram", "Facebook", "LinkedIn"];
 
       const buildRowData = (lead: any, tableId: number) => ({
         tableId,
@@ -4624,6 +4624,7 @@ ${signature}`;
           "Business Name": lead.businessName || "",
           "Phone": lead.phone || "",
           "Town": lead.city || "",
+          "Zipcode": lead.zipCode || "",
           "Email": lead.email || "",
           "DM Name": lead.dmName || "",
           "Website": lead.website || "",
