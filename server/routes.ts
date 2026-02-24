@@ -234,6 +234,14 @@ export async function registerRoutes(
     res.json(perms);
   });
 
+  app.get("/api/me/check-subsection-access", requireAuth, async (req: Request, res: Response) => {
+    const { section, subsection, level } = req.query;
+    if (!section || !subsection) return res.status(400).json({ message: "section and subsection required" });
+    const requiredLevel = (level === "EDIT" ? "EDIT" : "VIEW") as "VIEW" | "EDIT";
+    const hasAccess = await checkSubsectionAccess(req.session.userId!, String(section), String(subsection), requiredLevel);
+    res.json({ hasAccess });
+  });
+
   app.post("/api/auth/logout", async (req: Request, res: Response) => {
     const userId = req.session.userId;
     if (userId) {
@@ -1907,17 +1915,28 @@ export async function registerRoutes(
     res.json(cols);
   });
 
+  const SENSITIVE_BILLING_FIELDS = ["billingCardholderName", "billingCardLast4", "billingCardType", "billingCardExpiration", "billingAddress", "billingNotes"];
+  function stripSensitiveFields(account: any): any {
+    const stripped = { ...account };
+    for (const field of SENSITIVE_BILLING_FIELDS) {
+      delete stripped[field];
+    }
+    return stripped;
+  }
+
   app.get("/api/cleaning-accounts", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "VIEW"))) return res.status(403).json({ message: "No access" });
     const accounts = await storage.getCleaningAccounts();
-    res.json(accounts);
+    const hasSensitive = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW");
+    res.json(hasSensitive ? accounts : accounts.map(stripSensitiveFields));
   });
 
   app.get("/api/cleaning-accounts/:id", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "VIEW"))) return res.status(403).json({ message: "No access" });
     const account = await storage.getCleaningAccount(Number(req.params.id));
     if (!account) return res.status(404).json({ message: "Account not found" });
-    res.json(account);
+    const hasSensitive = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW");
+    res.json(hasSensitive ? account : stripSensitiveFields(account));
   });
 
   app.post("/api/cleaning-accounts", requireAuth, async (req: Request, res: Response) => {
@@ -1925,7 +1944,8 @@ export async function registerRoutes(
     const parsed = insertCleaningAccountSchema.safeParse({ ...req.body, createdById: req.session.userId });
     if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
     const account = await storage.createCleaningAccount(parsed.data);
-    res.status(201).json(account);
+    const hasSensitive = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW");
+    res.status(201).json(hasSensitive ? account : stripSensitiveFields(account));
   });
 
   app.patch("/api/cleaning-accounts/:id", requireAuth, async (req: Request, res: Response) => {
@@ -1933,9 +1953,18 @@ export async function registerRoutes(
     const allowedFields = ["name", "address", "city", "state", "zip", "startDate", "grossRevenue",
       "laborCost", "frequency", "cleaningSchedule", "scopeNotes", "scopeOfWorkFile", "contactName", "contactEmail", "contactPhone",
       "pointOfContact", "buildingType", "status", "notes", "partnerId"];
+    const billingFields = ["billingCardholderName", "billingCardLast4", "billingCardType", "billingCardExpiration", "billingAddress", "billingNotes"];
     const updates: Record<string, any> = {};
     for (const key of allowedFields) {
       if (key in req.body) updates[key] = req.body[key];
+    }
+    const hasBillingInBody = billingFields.some(f => f in req.body);
+    if (hasBillingInBody) {
+      const canEditSensitive = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT");
+      if (!canEditSensitive) return res.status(403).json({ message: "No access to edit sensitive billing details" });
+      for (const key of billingFields) {
+        if (key in req.body) updates[key] = req.body[key];
+      }
     }
     if ("partnerId" in updates && updates.partnerId !== null) {
       const partner = await storage.getPartner(Number(updates.partnerId));
@@ -1943,7 +1972,8 @@ export async function registerRoutes(
     }
     const account = await storage.updateCleaningAccount(Number(req.params.id), updates);
     if (!account) return res.status(404).json({ message: "Account not found" });
-    res.json(account);
+    const hasSensitive = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW");
+    res.json(hasSensitive ? account : stripSensitiveFields(account));
   });
 
   app.delete("/api/cleaning-accounts/:id", requireAuth, async (req: Request, res: Response) => {

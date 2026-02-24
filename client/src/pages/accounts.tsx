@@ -15,9 +15,10 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Building2, Plus, DollarSign, TrendingUp, Users, ArrowLeft,
   Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText,
-  Upload, Download, X, Clock, UserPlus, UserMinus
+  Upload, Download, X, Clock, UserPlus, UserMinus, CreditCard, Lock, Eye, EyeOff, Shield
 } from "lucide-react";
 import { Package, Video, Image } from "lucide-react";
+import { useAuth } from "@/lib/auth";
 import type { CleaningAccount, CleaningScheduleEntry, Partner, PartnerPackage } from "@shared/schema";
 
 const BUILDING_TYPES = [
@@ -818,10 +819,33 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
   );
 }
 
+const CARD_TYPES = ["Visa", "Mastercard", "Amex", "Discover", "Other"];
+
 function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   const { toast } = useToast();
+  const { user } = useAuth();
   const { data: partners } = useQuery<Partner[]>({ queryKey: ["/api/partners"] });
   const partnerMap = new Map((partners || []).map(p => [p.id, p.name]));
+
+  const { data: sensitiveViewAccess } = useQuery<{ hasAccess: boolean }>({
+    queryKey: ["/api/me/check-subsection-access", "CLEANING_OPS", "sensitive_details", "VIEW"],
+    queryFn: async () => {
+      const res = await fetch("/api/me/check-subsection-access?section=CLEANING_OPS&subsection=sensitive_details&level=VIEW");
+      if (!res.ok) return { hasAccess: false };
+      return res.json();
+    },
+  });
+  const { data: sensitiveEditAccess } = useQuery<{ hasAccess: boolean }>({
+    queryKey: ["/api/me/check-subsection-access", "CLEANING_OPS", "sensitive_details", "EDIT"],
+    queryFn: async () => {
+      const res = await fetch("/api/me/check-subsection-access?section=CLEANING_OPS&subsection=sensitive_details&level=EDIT");
+      if (!res.ok) return { hasAccess: false };
+      return res.json();
+    },
+  });
+  const canViewSensitive = sensitiveViewAccess?.hasAccess ?? false;
+  const canEditSensitive = sensitiveEditAccess?.hasAccess ?? false;
+
   const { data: account, isLoading } = useQuery<CleaningAccount>({
     queryKey: ["/api/cleaning-accounts", id],
     queryFn: async () => {
@@ -836,6 +860,9 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   const [assignPartnerId, setAssignPartnerId] = useState("");
   const [editForm, setEditForm] = useState<Record<string, any>>({});
   const [editSchedule, setEditSchedule] = useState<CleaningScheduleEntry[]>([]);
+  const [editingBilling, setEditingBilling] = useState(false);
+  const [billingForm, setBillingForm] = useState<Record<string, string>>({});
+  const [showBillingDetails, setShowBillingDetails] = useState(false);
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
@@ -902,6 +929,35 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
     },
   });
 
+  const billingMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("PATCH", `/api/cleaning-accounts/${id}`, billingForm);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts", id] });
+      toast({ title: "Billing details updated" });
+      setEditingBilling(false);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const startBillingEdit = () => {
+    setBillingForm({
+      billingCardholderName: (account as any).billingCardholderName || "",
+      billingCardLast4: (account as any).billingCardLast4 || "",
+      billingCardType: (account as any).billingCardType || "",
+      billingCardExpiration: (account as any).billingCardExpiration || "",
+      billingAddress: (account as any).billingAddress || "",
+      billingNotes: (account as any).billingNotes || "",
+    });
+    setEditingBilling(true);
+  };
+
+  const billingUpdate = (field: string, value: string) => setBillingForm(f => ({ ...f, [field]: value }));
+
   if (isLoading) return <div className="p-4 sm:p-6 max-w-4xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
   if (!account) return null;
 
@@ -910,6 +966,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   const profit = revenue - labor;
   const margin = revenue > 0 ? ((profit / revenue) * 100).toFixed(1) : "0.0";
   const schedule = (account.cleaningSchedule || []) as CleaningScheduleEntry[];
+  const acct = account as any;
 
   const startEdit = () => {
     setEditForm({
@@ -1121,6 +1178,188 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
             <p className="text-sm whitespace-pre-wrap">{account.notes}</p>
           </CardContent>
         </Card>
+      )}
+
+      {canViewSensitive ? (
+        <Card className="border-amber-500/30">
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-base flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-amber-500" />
+                <Shield className="w-3.5 h-3.5 text-amber-500" />
+                Billing & Payment
+              </CardTitle>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowBillingDetails(!showBillingDetails)}
+                  data-testid="button-toggle-billing"
+                >
+                  {showBillingDetails ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  <span className="ml-1 text-xs">{showBillingDetails ? "Hide" : "Show"}</span>
+                </Button>
+                {canEditSensitive && (
+                  <Button variant="ghost" size="sm" onClick={startBillingEdit} data-testid="button-edit-billing">
+                    <Pencil className="w-4 h-4" />
+                  </Button>
+                )}
+              </div>
+            </div>
+            <p className="text-xs text-amber-500/80 flex items-center gap-1">
+              <Lock className="w-3 h-3" />
+              Sensitive data — restricted access
+            </p>
+          </CardHeader>
+          <CardContent>
+            {showBillingDetails ? (
+              <div className="space-y-3 text-sm">
+                {(acct.billingCardholderName || acct.billingCardLast4 || acct.billingCardType || acct.billingCardExpiration) ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {acct.billingCardholderName && (
+                      <div>
+                        <p className="text-xs text-muted-foreground mb-0.5">Cardholder Name</p>
+                        <p className="font-medium" data-testid="text-billing-cardholder">{acct.billingCardholderName}</p>
+                      </div>
+                    )}
+                    {acct.billingCardType && (
+                      <div>
+                        <p className="text-xs text-muted-foreground mb-0.5">Card Type</p>
+                        <p className="font-medium" data-testid="text-billing-card-type">{acct.billingCardType}</p>
+                      </div>
+                    )}
+                    {acct.billingCardLast4 && (
+                      <div>
+                        <p className="text-xs text-muted-foreground mb-0.5">Card Number</p>
+                        <p className="font-medium font-mono" data-testid="text-billing-last4">**** **** **** {acct.billingCardLast4}</p>
+                      </div>
+                    )}
+                    {acct.billingCardExpiration && (
+                      <div>
+                        <p className="text-xs text-muted-foreground mb-0.5">Expiration</p>
+                        <p className="font-medium" data-testid="text-billing-expiration">{acct.billingCardExpiration}</p>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground">No card information on file</p>
+                )}
+                {acct.billingAddress && (
+                  <div>
+                    <p className="text-xs text-muted-foreground mb-0.5">Billing Address</p>
+                    <p data-testid="text-billing-address">{acct.billingAddress}</p>
+                  </div>
+                )}
+                {acct.billingNotes && (
+                  <div>
+                    <p className="text-xs text-muted-foreground mb-0.5">Billing Notes</p>
+                    <p className="whitespace-pre-wrap" data-testid="text-billing-notes">{acct.billingNotes}</p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground flex items-center gap-2">
+                <Lock className="w-3.5 h-3.5" />
+                Click "Show" to reveal billing details
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="border-zinc-700/50 opacity-60">
+          <CardContent className="p-6 text-center">
+            <Lock className="w-8 h-8 mx-auto text-muted-foreground mb-2" />
+            <p className="text-sm text-muted-foreground">Billing & Payment information requires "Sensitive Details" access</p>
+          </CardContent>
+        </Card>
+      )}
+
+      {editingBilling && (
+        <Dialog open={editingBilling} onOpenChange={setEditingBilling}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <CreditCard className="w-5 h-5 text-amber-500" />
+                Edit Billing & Payment
+              </DialogTitle>
+            </DialogHeader>
+            <form onSubmit={(e) => { e.preventDefault(); billingMutation.mutate(); }} className="space-y-4">
+              <div className="space-y-2">
+                <Label>Cardholder Name</Label>
+                <Input
+                  value={billingForm.billingCardholderName}
+                  onChange={e => billingUpdate("billingCardholderName", e.target.value)}
+                  placeholder="Name on card"
+                  data-testid="edit-billing-cardholder"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Card Type</Label>
+                  <Select value={billingForm.billingCardType || "none"} onValueChange={v => billingUpdate("billingCardType", v === "none" ? "" : v)}>
+                    <SelectTrigger data-testid="edit-billing-card-type">
+                      <SelectValue placeholder="Select type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">None</SelectItem>
+                      {CARD_TYPES.map(t => (
+                        <SelectItem key={t} value={t}>{t}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Last 4 Digits</Label>
+                  <Input
+                    value={billingForm.billingCardLast4}
+                    onChange={e => {
+                      const v = e.target.value.replace(/\D/g, "").slice(0, 4);
+                      billingUpdate("billingCardLast4", v);
+                    }}
+                    placeholder="1234"
+                    maxLength={4}
+                    data-testid="edit-billing-last4"
+                  />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label>Expiration (MM/YY)</Label>
+                <Input
+                  value={billingForm.billingCardExpiration}
+                  onChange={e => billingUpdate("billingCardExpiration", e.target.value)}
+                  placeholder="MM/YY"
+                  maxLength={5}
+                  data-testid="edit-billing-expiration"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Billing Address</Label>
+                <Input
+                  value={billingForm.billingAddress}
+                  onChange={e => billingUpdate("billingAddress", e.target.value)}
+                  placeholder="Billing address"
+                  data-testid="edit-billing-address"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Billing Notes</Label>
+                <Textarea
+                  value={billingForm.billingNotes}
+                  onChange={e => billingUpdate("billingNotes", e.target.value)}
+                  placeholder="Any billing-related notes..."
+                  rows={3}
+                  data-testid="edit-billing-notes"
+                />
+              </div>
+              <div className="flex gap-2 justify-end">
+                <Button type="button" variant="outline" onClick={() => setEditingBilling(false)}>Cancel</Button>
+                <Button type="submit" disabled={billingMutation.isPending} data-testid="button-save-billing">
+                  {billingMutation.isPending ? "Saving..." : "Save Billing Details"}
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
       )}
 
       {showDelete && (
