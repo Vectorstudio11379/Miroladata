@@ -107,14 +107,16 @@ type NigerianFieldsType = {
   hierarchyLevel?: string;
 };
 
-function NigerianFieldsForm({ fields, setFields, showPosition }: {
+function NigerianFieldsForm({ fields, setFields, showPosition, requesterHierarchy }: {
   fields: NigerianFieldsType;
   setFields: (f: NigerianFieldsType) => void;
   showPosition?: boolean;
+  requesterHierarchy?: string;
 }) {
   const update = (key: keyof NigerianFieldsType, value: any) => {
     setFields({ ...fields, [key]: value });
   };
+  const canAssignExecutive = !requesterHierarchy || requesterHierarchy === "admin" || requesterHierarchy === "executive";
   return (
     <div className="space-y-3">
       <h4 className="text-sm font-semibold">Nigerian Team Details</h4>
@@ -139,7 +141,7 @@ function NigerianFieldsForm({ fields, setFields, showPosition }: {
           >
             <option value="agent">Agent</option>
             <option value="commander">Commander</option>
-            <option value="executive">Executive</option>
+            {canAssignExecutive && <option value="executive">Executive</option>}
           </select>
         </div>
       </div>
@@ -669,6 +671,7 @@ export default function AdminUsers() {
   const canSeeSalaryTotals = requesterHierarchy === "admin" || requesterHierarchy === "executive";
   const isAdmin = currentUser?.role === "admin";
   const canManagePermissions = isAdmin || requesterHierarchy === "executive";
+  const canApproveRequests = isAdmin || requesterHierarchy === "executive";
 
   const { data: firedNigerianTeam } = useQuery<NigerianTeamMember[]>({
     queryKey: ["/api/nigerian-team/fired"],
@@ -908,6 +911,7 @@ export default function AdminUsers() {
                         </p>
                       </div>
                     </div>
+                    {canApproveRequests && (
                     <div className="flex items-center gap-2 flex-wrap">
                       <Button
                         size="sm"
@@ -928,6 +932,7 @@ export default function AdminUsers() {
                         Decline
                       </Button>
                     </div>
+                    )}
                   </CardContent>
                 </Card>
               ))
@@ -1514,7 +1519,7 @@ export default function AdminUsers() {
                   <SelectContent>
                     <SelectItem value="agent">Agent</SelectItem>
                     <SelectItem value="commander">Commander</SelectItem>
-                    <SelectItem value="executive">Executive</SelectItem>
+                    {(isAdmin || requesterHierarchy === "executive") && <SelectItem value="executive">Executive</SelectItem>}
                   </SelectContent>
                 </Select>
               </div>
@@ -1783,7 +1788,7 @@ export default function AdminUsers() {
                       <SelectContent>
                         <SelectItem value="agent">Agent</SelectItem>
                         <SelectItem value="commander">Commander</SelectItem>
-                        <SelectItem value="executive">Executive</SelectItem>
+                        {(isAdmin || requesterHierarchy === "executive") && <SelectItem value="executive">Executive</SelectItem>}
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-muted-foreground">Agent = basic, Commander = can manage team (no exec salary visibility), Executive = full access</p>
@@ -1880,6 +1885,7 @@ export default function AdminUsers() {
                 fields={switchFields}
                 setFields={setSwitchFields}
                 showPosition
+                requesterHierarchy={isAdmin ? "admin" : requesterHierarchy}
               />
 
               <Button

@@ -322,6 +322,14 @@ export async function registerRoutes(
 
   app.post("/api/admin/account-requests/:id/approve", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
     try {
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin") {
+        const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+        if (!requesterNigerian || requesterNigerian.hierarchyLevel !== "executive") {
+          return res.status(403).json({ message: "Only admins and executives can approve account requests" });
+        }
+      }
+
       const request = await storage.getAccountRequest(Number(req.params.id));
       if (!request) return res.status(404).json({ message: "Request not found" });
       if (request.status !== "pending") return res.status(400).json({ message: "Request already reviewed" });
@@ -350,12 +358,19 @@ export async function registerRoutes(
       let nigerianMember = null;
       if (request.teamType === "nigerian") {
         const { nigerianFields } = req.body;
+        const requestedLevel = nigerianFields?.hierarchyLevel || "agent";
+        if (user?.role !== "admin") {
+          const approverNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+          if (approverNigerian?.hierarchyLevel === "commander" && requestedLevel === "executive") {
+            return res.status(403).json({ message: "Commanders cannot assign executive level" });
+          }
+        }
         nigerianMember = await storage.createNigerianTeamMember({
           userId: newUser.id,
           name: request.name,
           position: request.position || nigerianFields?.position || "",
           salary: nigerianFields?.salary ?? 0,
-          hierarchyLevel: nigerianFields?.hierarchyLevel || "agent",
+          hierarchyLevel: requestedLevel,
           address: nigerianFields?.address || null,
           city: nigerianFields?.city || null,
           state: nigerianFields?.state || null,
@@ -384,6 +399,14 @@ export async function registerRoutes(
 
   app.post("/api/admin/account-requests/:id/decline", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
     try {
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin") {
+        const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+        if (!requesterNigerian || requesterNigerian.hierarchyLevel !== "executive") {
+          return res.status(403).json({ message: "Only admins and executives can decline account requests" });
+        }
+      }
+
       const request = await storage.getAccountRequest(Number(req.params.id));
       if (!request) return res.status(404).json({ message: "Request not found" });
       if (request.status !== "pending") return res.status(400).json({ message: "Request already reviewed" });
