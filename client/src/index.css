@@ -286,3 +286,22 @@
     inset: -1px;
   }
 }
+
+[data-testid="top-scrollbar"] {
+  scrollbar-width: auto;
+  scrollbar-color: hsl(var(--primary)) hsl(var(--muted));
+}
+[data-testid="top-scrollbar"]::-webkit-scrollbar {
+  height: 10px;
+}
+[data-testid="top-scrollbar"]::-webkit-scrollbar-track {
+  background: hsl(var(--muted));
+  border-radius: 5px;
+}
+[data-testid="top-scrollbar"]::-webkit-scrollbar-thumb {
+  background: hsl(var(--primary));
+  border-radius: 5px;
+}
+[data-testid="top-scrollbar"]::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--primary) / 0.8);
+}

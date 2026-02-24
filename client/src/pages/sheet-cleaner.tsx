@@ -90,7 +90,7 @@ function JobListView({ onSelectJob, onNewJob }: { onSelectJob: (id: number, stat
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-cleaner-title">
             <Sparkles className="w-6 h-6 text-primary" />
-            Sheet Cleaner
+            Miro Clean
           </h1>
           <p className="text-muted-foreground mt-1">Clean CSV files by checking for wrong states, duplicates, and wrong business types</p>
         </div>
@@ -674,8 +674,8 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
 
       <Card className="overflow-hidden">
         <div
-          className="overflow-x-auto"
-          style={{ maxWidth: "100%" }}
+          className="overflow-x-auto border-b border-border"
+          style={{ maxWidth: "100%", overflowY: "hidden" }}
           onScroll={(e) => {
             const target = e.currentTarget;
             const sibling = target.nextElementSibling as HTMLElement | null;
@@ -683,7 +683,7 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
           }}
           data-testid="top-scrollbar"
         >
-          <div style={{ height: "1px", minWidth: `${columns.length * 200 + 300}px` }} />
+          <div style={{ height: "12px", minWidth: `${columns.length * 200 + 300}px` }} />
         </div>
         <div
           className="overflow-x-auto"
