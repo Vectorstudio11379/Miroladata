@@ -57,6 +57,17 @@ async function requireAdmin(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
+async function requireAdminOrPartnerManager(req: Request, res: Response, next: NextFunction) {
+  if (!req.session.userId) {
+    return res.status(401).json({ message: "Unauthorized" });
+  }
+  const user = await storage.getUser(req.session.userId);
+  if (user?.role === "admin") return next();
+  const hasAccess = await checkVirtualSectionAccess(req.session.userId, "ADMIN", "manage_partners", "EDIT");
+  if (hasAccess) return next();
+  return res.status(403).json({ message: "Access denied" });
+}
+
 async function checkTableAccess(userId: number, tableId: number, requiredLevel: "VIEW" | "EDIT"): Promise<boolean> {
   const user = await storage.getUser(userId);
   if (!user) return false;
@@ -352,17 +363,25 @@ export async function registerRoutes(
 
   app.get("/api/admin/account-requests", requireAuth, async (req: Request, res: Response) => {
     const user = await storage.getUser(req.session.userId!);
+    let partnerOnly = false;
     if (user?.role !== "admin") {
-      const hasVirtualAccess = await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "manage_team", "VIEW");
-      if (!hasVirtualAccess) {
+      const hasManageTeam = await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "manage_team", "VIEW");
+      const hasManagePartners = await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "manage_partners", "VIEW");
+      if (!hasManageTeam && !hasManagePartners) {
         const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
         if (!requesterNigerian || (requesterNigerian.hierarchyLevel !== "executive" && requesterNigerian.hierarchyLevel !== "commander")) {
           return res.status(403).json({ message: "Access denied" });
         }
       }
+      if (!hasManageTeam && hasManagePartners) {
+        partnerOnly = true;
+      }
     }
     const status = req.query.status as string | undefined;
-    const requests = await storage.getAccountRequests(status);
+    let requests = await storage.getAccountRequests(status);
+    if (partnerOnly) {
+      requests = requests.filter(r => r.teamType === "us" && r.position === "Partner");
+    }
     res.json(requests.map(r => ({
       id: r.id,
       username: r.username,
@@ -379,13 +398,18 @@ export async function registerRoutes(
   app.post("/api/admin/account-requests/:id/approve", requireAuth, async (req: Request, res: Response) => {
     try {
       const user = await storage.getUser(req.session.userId!);
+      let approverPartnerOnly = false;
       if (user?.role !== "admin") {
         const hasManageTeam = await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "manage_team", "EDIT");
-        if (!hasManageTeam) {
+        const hasManagePartners = await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "manage_partners", "EDIT");
+        if (!hasManageTeam && !hasManagePartners) {
           const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
           if (!requesterNigerian || (requesterNigerian.hierarchyLevel !== "executive" && requesterNigerian.hierarchyLevel !== "commander")) {
             return res.status(403).json({ message: "Only admins, executives, and commanders can approve account requests" });
           }
+        }
+        if (!hasManageTeam && hasManagePartners) {
+          approverPartnerOnly = true;
         }
       }
 
@@ -393,12 +417,16 @@ export async function registerRoutes(
       if (!request) return res.status(404).json({ message: "Request not found" });
       if (request.status !== "pending") return res.status(400).json({ message: "Request already reviewed" });
 
+      const isPartnerRequest = request.position === "Partner" && request.teamType === "us";
+      if (approverPartnerOnly && !isPartnerRequest) {
+        return res.status(403).json({ message: "You can only approve partner account requests" });
+      }
+
       const existingUser = await storage.getUserByUsername(request.username);
       if (existingUser) {
         return res.status(400).json({ message: "Username is already taken by another user" });
       }
 
-      const isPartnerRequest = request.position === "Partner" && request.teamType === "us";
       const newUser = await db_createUserWithHashedPassword(request.username, request.password, request.name, isPartnerRequest ? "partner" : "team_member");
 
       const { permissions: permList } = req.body;
@@ -459,19 +487,28 @@ export async function registerRoutes(
   app.post("/api/admin/account-requests/:id/decline", requireAuth, async (req: Request, res: Response) => {
     try {
       const user = await storage.getUser(req.session.userId!);
+      let declinePartnerOnly = false;
       if (user?.role !== "admin") {
         const hasManageTeam = await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "manage_team", "EDIT");
-        if (!hasManageTeam) {
+        const hasManagePartners = await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "manage_partners", "EDIT");
+        if (!hasManageTeam && !hasManagePartners) {
           const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
           if (!requesterNigerian || (requesterNigerian.hierarchyLevel !== "executive" && requesterNigerian.hierarchyLevel !== "commander")) {
             return res.status(403).json({ message: "Only admins, executives, and commanders can decline account requests" });
           }
+        }
+        if (!hasManageTeam && hasManagePartners) {
+          declinePartnerOnly = true;
         }
       }
 
       const request = await storage.getAccountRequest(Number(req.params.id));
       if (!request) return res.status(404).json({ message: "Request not found" });
       if (request.status !== "pending") return res.status(400).json({ message: "Request already reviewed" });
+
+      if (declinePartnerOnly && !(request.position === "Partner" && request.teamType === "us")) {
+        return res.status(403).json({ message: "You can only decline partner account requests" });
+      }
 
       await storage.updateAccountRequest(request.id, {
         status: "declined" as any,
@@ -3942,7 +3979,7 @@ ${signature}`;
   });
 
   // Admin partner questionnaire routes
-  app.get("/api/admin/partner-questionnaires", requireAdmin, async (_req: Request, res: Response) => {
+  app.get("/api/admin/partner-questionnaires", requireAdminOrPartnerManager, async (_req: Request, res: Response) => {
     const all = await storage.getPartnerQuestionnaires();
     const withUsers = await Promise.all(all.map(async (pq) => {
       const user = await storage.getUser(pq.userId);
@@ -3951,14 +3988,14 @@ ${signature}`;
     res.json(withUsers);
   });
 
-  app.get("/api/admin/partner-questionnaires/:id", requireAdmin, async (req: Request, res: Response) => {
+  app.get("/api/admin/partner-questionnaires/:id", requireAdminOrPartnerManager, async (req: Request, res: Response) => {
     const pq = await storage.getPartnerQuestionnaire(Number(req.params.id));
     if (!pq) return res.status(404).json({ message: "Not found" });
     const user = await storage.getUser(pq.userId);
     res.json({ ...pq, userName: user?.name || "Unknown", username: user?.username || "" });
   });
 
-  app.post("/api/admin/partner-questionnaires/:id/approve", requireAdmin, async (req: Request, res: Response) => {
+  app.post("/api/admin/partner-questionnaires/:id/approve", requireAdminOrPartnerManager, async (req: Request, res: Response) => {
     try {
       const pq = await storage.getPartnerQuestionnaire(Number(req.params.id));
       if (!pq) return res.status(404).json({ message: "Not found" });
@@ -3986,7 +4023,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/admin/partner-questionnaires/:id/decline", requireAdmin, async (req: Request, res: Response) => {
+  app.post("/api/admin/partner-questionnaires/:id/decline", requireAdminOrPartnerManager, async (req: Request, res: Response) => {
     try {
       const { notes } = req.body;
       const updated = await storage.updatePartnerQuestionnaire(Number(req.params.id), {
@@ -4002,7 +4039,7 @@ ${signature}`;
     }
   });
 
-  app.delete("/api/admin/partner-questionnaires/:id", requireAdmin, async (req: Request, res: Response) => {
+  app.delete("/api/admin/partner-questionnaires/:id", requireAdminOrPartnerManager, async (req: Request, res: Response) => {
     try {
       const pq = await storage.getPartnerQuestionnaire(Number(req.params.id));
       if (!pq) return res.status(404).json({ message: "Not found" });
