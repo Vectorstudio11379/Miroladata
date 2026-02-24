@@ -229,7 +229,7 @@ export default function MiroMapPage() {
       <div className="p-6 space-y-4">
         <div className="flex items-center gap-3 mb-6">
           <MapPin className="w-6 h-6 text-primary" />
-          <h1 className="text-2xl font-bold" data-testid="text-miro-map-title">Miro Map</h1>
+          <h1 className="text-2xl font-bold" data-testid="text-miro-map-title">Miromap</h1>
         </div>
         <Skeleton className="h-[600px] w-full rounded-lg" />
       </div>
@@ -241,7 +241,7 @@ export default function MiroMapPage() {
       <div className="p-6">
         <div className="flex items-center gap-3 mb-6">
           <MapPin className="w-6 h-6 text-primary" />
-          <h1 className="text-2xl font-bold">Miro Map</h1>
+          <h1 className="text-2xl font-bold">Miromap</h1>
         </div>
         <Card>
           <CardContent className="p-8 text-center">
@@ -262,7 +262,7 @@ export default function MiroMapPage() {
           </Button>
         </Link>
         <MapPin className="w-6 h-6 text-primary" />
-        <h1 className="text-2xl font-bold" data-testid="text-miro-map-title">Miro Map</h1>
+        <h1 className="text-2xl font-bold" data-testid="text-miro-map-title">Miromap</h1>
         <Badge variant="outline" className="ml-2" data-testid="badge-marker-count">
           {markers?.length || 0} locations
         </Badge>

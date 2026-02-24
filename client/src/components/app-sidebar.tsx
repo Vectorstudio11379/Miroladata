@@ -457,7 +457,7 @@ export function AppSidebar() {
                 <SidebarMenuButton asChild data-active={location === "/miro-map"}>
                   <Link href="/miro-map" data-testid="link-miro-map">
                     <Map className="w-4 h-4" />
-                    <span>Miro Map</span>
+                    <span>Miromap</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
