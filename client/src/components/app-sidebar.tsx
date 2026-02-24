@@ -29,7 +29,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Video, Brain, ClipboardCheck
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Video, Brain, ClipboardCheck, Globe
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -458,6 +458,16 @@ export function AppSidebar() {
                   <Link href="/mirobrain" data-testid="link-mirobrain">
                     <Brain className="w-4 h-4" />
                     <span>MiroBrain</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+              {canSee("TOOLS", "miroscrape") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location.startsWith("/miroscrape")}>
+                  <Link href="/miroscrape" data-testid="link-miroscrape">
+                    <Globe className="w-4 h-4" />
+                    <span>Miroscrape</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

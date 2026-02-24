@@ -32,6 +32,7 @@ import SalesFollowUpPage from "@/pages/sales-follow-up";
 import OpsCallLogPage from "@/pages/ops-call-log";
 import FinalWalkthroughsPage from "@/pages/final-walkthroughs";
 import MiroBrainPage from "@/pages/mirobrain";
+import MiroscrapePage from "@/pages/miroscrape";
 import MisconductTrackerPage from "@/pages/misconduct-tracker";
 import QualityChecksPage from "@/pages/quality-checks";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -104,6 +105,7 @@ function AuthenticatedLayout() {
               <Route path="/ops/final-walkthroughs" component={FinalWalkthroughsPage} />
               <Route path="/ops/quality-checks" component={QualityChecksPage} />
               <Route path="/mirobrain" component={MiroBrainPage} />
+              <Route path="/miroscrape" component={MiroscrapePage} />
               <Route path="/admin/misconduct" component={MisconductTrackerPage} />
               <Route component={NotFound} />
             </Switch>

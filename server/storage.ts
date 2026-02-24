@@ -52,6 +52,9 @@ import {
   qualityChecks, qualityCheckMedia,
   type QualityCheck, type InsertQualityCheck,
   type QualityCheckMedia, type InsertQualityCheckMedia,
+  scrapeSessions, scrapedLeads, keywordFeedback,
+  type ScrapeSession, type InsertScrapeSession,
+  type ScrapedLead, type InsertScrapedLead,
   DEFAULT_LEAD_COLUMNS,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
@@ -299,6 +302,17 @@ export interface IStorage {
   getQualityCheckMedia(qualityCheckId: number): Promise<QualityCheckMedia[]>;
   getQualityCheckMediaItem(id: number): Promise<QualityCheckMedia | undefined>;
   deleteQualityCheckMedia(id: number): Promise<void>;
+
+  createScrapeSession(data: InsertScrapeSession): Promise<ScrapeSession>;
+  getScrapeSession(id: number): Promise<ScrapeSession | undefined>;
+  getScrapeSessions(userId?: number): Promise<ScrapeSession[]>;
+  updateScrapeSession(id: number, data: Partial<ScrapeSession>): Promise<ScrapeSession | undefined>;
+  deleteScrapeSession(id: number): Promise<void>;
+  createScrapedLead(data: InsertScrapedLead): Promise<ScrapedLead>;
+  createScrapedLeads(data: InsertScrapedLead[]): Promise<ScrapedLead[]>;
+  getScrapedLeads(sessionId: number): Promise<ScrapedLead[]>;
+  getKeywordFeedback(businessType: string): Promise<{ keyword: string; useful: boolean }[]>;
+  createKeywordFeedback(data: { businessType: string; keyword: string; useful: boolean; userId: number }): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1617,6 +1631,59 @@ export class DatabaseStorage implements IStorage {
 
   async deleteQualityCheckMedia(id: number): Promise<void> {
     await db.delete(qualityCheckMedia).where(eq(qualityCheckMedia.id, id));
+  }
+
+  async createScrapeSession(data: InsertScrapeSession): Promise<ScrapeSession> {
+    const [session] = await db.insert(scrapeSessions).values(data).returning();
+    return session;
+  }
+
+  async getScrapeSession(id: number): Promise<ScrapeSession | undefined> {
+    const [session] = await db.select().from(scrapeSessions).where(eq(scrapeSessions.id, id));
+    return session;
+  }
+
+  async getScrapeSessions(userId?: number): Promise<ScrapeSession[]> {
+    if (userId) {
+      return db.select().from(scrapeSessions).where(eq(scrapeSessions.userId, userId)).orderBy(desc(scrapeSessions.createdAt));
+    }
+    return db.select().from(scrapeSessions).orderBy(desc(scrapeSessions.createdAt));
+  }
+
+  async updateScrapeSession(id: number, data: Partial<ScrapeSession>): Promise<ScrapeSession | undefined> {
+    const [session] = await db.update(scrapeSessions).set(data).where(eq(scrapeSessions.id, id)).returning();
+    return session;
+  }
+
+  async deleteScrapeSession(id: number): Promise<void> {
+    await db.delete(scrapedLeads).where(eq(scrapedLeads.sessionId, id));
+    await db.delete(scrapeSessions).where(eq(scrapeSessions.id, id));
+  }
+
+  async createScrapedLead(data: InsertScrapedLead): Promise<ScrapedLead> {
+    const [lead] = await db.insert(scrapedLeads).values(data).returning();
+    return lead;
+  }
+
+  async createScrapedLeads(data: InsertScrapedLead[]): Promise<ScrapedLead[]> {
+    if (data.length === 0) return [];
+    const leads = await db.insert(scrapedLeads).values(data).returning();
+    return leads;
+  }
+
+  async getScrapedLeads(sessionId: number): Promise<ScrapedLead[]> {
+    return db.select().from(scrapedLeads).where(eq(scrapedLeads.sessionId, sessionId));
+  }
+
+  async getKeywordFeedback(businessType: string): Promise<{ keyword: string; useful: boolean }[]> {
+    const rows = await db.select({ keyword: keywordFeedback.keyword, useful: keywordFeedback.useful })
+      .from(keywordFeedback)
+      .where(eq(keywordFeedback.businessType, businessType.toLowerCase()));
+    return rows;
+  }
+
+  async createKeywordFeedback(data: { businessType: string; keyword: string; useful: boolean; userId: number }): Promise<void> {
+    await db.insert(keywordFeedback).values({ ...data, businessType: data.businessType.toLowerCase() });
   }
 }
 

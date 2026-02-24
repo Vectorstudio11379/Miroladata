@@ -4306,6 +4306,158 @@ ${signature}`;
     }
   });
 
+  // ==================== MIROSCRAPE ROUTES ====================
+
+  app.post("/api/miroscrape/search", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    const { state, zipCode, businessType } = req.body;
+    if (!state || !zipCode || !businessType) return res.status(400).json({ message: "State, zip code, and business type are required" });
+
+    let sessionId: number | null = null;
+    try {
+      const session = await storage.createScrapeSession({
+        userId: req.session.userId!,
+        state,
+        zipCode,
+        businessType,
+        expandedKeywords: [],
+        totalResults: 0,
+        status: "running",
+      });
+      sessionId = session.id;
+
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      res.flushHeaders();
+
+      const { runScrape } = await import("./miroscrape");
+      await runScrape(session.id, state, zipCode, businessType, req.session.userId!, (progress) => {
+        res.write(`data: ${JSON.stringify(progress)}\n\n`);
+      });
+
+      const updatedSession = await storage.getScrapeSession(session.id);
+      const leads = await storage.getScrapedLeads(session.id);
+      res.write(`data: ${JSON.stringify({ phase: "complete", session: updatedSession, leads })}\n\n`);
+      res.end();
+    } catch (err: any) {
+      if (sessionId) {
+        try { await storage.updateScrapeSession(sessionId, { status: "failed" }); } catch {}
+      }
+      try {
+        res.write(`data: ${JSON.stringify({ phase: "error", message: err.message })}\n\n`);
+        res.end();
+      } catch {
+        res.status(500).json({ message: err.message });
+      }
+    }
+  });
+
+  app.get("/api/miroscrape/sessions", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      const sessions = user?.role === "admin"
+        ? await storage.getScrapeSessions()
+        : await storage.getScrapeSessions(req.session.userId!);
+      res.json(sessions);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/miroscrape/sessions/:id", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const session = await storage.getScrapeSession(Number(req.params.id));
+      if (!session) return res.status(404).json({ message: "Session not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && session.userId !== req.session.userId!) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+      const leads = await storage.getScrapedLeads(session.id);
+      res.json({ session, leads });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/miroscrape/sessions/:id", requireVirtualAccess("TOOLS", "miroscrape", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      await storage.deleteScrapeSession(Number(req.params.id));
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/miroscrape/feedback", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const { businessType, keyword, useful } = req.body;
+      if (!businessType || !keyword || typeof useful !== "boolean") return res.status(400).json({ message: "Invalid feedback data" });
+      await storage.createKeywordFeedback({ businessType, keyword, useful, userId: req.session.userId! });
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/miroscrape/save-to-sheet", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const { sessionId, sheetName, sectionId } = req.body;
+      if (!sessionId || !sheetName) return res.status(400).json({ message: "Session ID and sheet name are required" });
+
+      const leads = await storage.getScrapedLeads(Number(sessionId));
+      if (leads.length === 0) return res.status(400).json({ message: "No leads to save" });
+
+      let targetSectionId = sectionId ? Number(sectionId) : null;
+      if (!targetSectionId) {
+        const sections = await storage.getSections();
+        const dataSheetSection = sections.find(s => s.name === "DATA_SHEETS");
+        if (dataSheetSection) {
+          targetSectionId = dataSheetSection.id;
+        } else {
+          return res.status(400).json({ message: "No DATA_SHEETS section found" });
+        }
+      }
+
+      const columns = ["Business Name", "Address", "City", "State", "Zip Code", "Phone", "Email", "Website", "Rating", "Source"];
+      const table = await storage.createTable({
+        name: sheetName,
+        sectionId: targetSectionId,
+        columns,
+        createdById: req.session.userId!,
+      });
+
+      const rowsData = leads.map(lead => ({
+        tableId: table.id,
+        data: {
+          "Business Name": lead.businessName || "",
+          "Address": lead.address || "",
+          "City": lead.city || "",
+          "State": lead.state || "",
+          "Zip Code": lead.zipCode || "",
+          "Phone": lead.phone || "",
+          "Email": lead.email || "",
+          "Website": lead.website || "",
+          "Rating": lead.rating ? String(lead.rating) : "",
+          "Source": lead.source || "google_places",
+        },
+      }));
+
+      await storage.createRowsBatch(rowsData);
+
+      await storage.createActivityLog({
+        userId: req.session.userId!,
+        userName: (await storage.getUser(req.session.userId!))?.name || "Unknown",
+        action: "saved_scrape_to_sheet",
+        category: "miroscrape",
+        details: `Saved ${leads.length} scraped leads to sheet "${sheetName}"`,
+      });
+
+      res.json({ success: true, tableId: table.id, rowCount: leads.length });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   return httpServer;
 }
 

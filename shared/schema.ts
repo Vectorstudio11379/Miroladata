@@ -134,6 +134,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "sheet_cleaner", label: "Sheet Cleaner" },
     { key: "mirowatch", label: "Mirowatch" },
     { key: "mirobrain", label: "MiroBrain" },
+    { key: "miroscrape", label: "Miroscrape" },
   ],
   ADMIN: [
     { key: "manage_team", label: "Manage Team" },
@@ -838,3 +839,51 @@ export const mirobrainConversations = pgTable("mirobrain_conversations", {
 export const insertMirobrainConversationSchema = createInsertSchema(mirobrainConversations).omit({ id: true, createdAt: true });
 export type InsertMirobrainConversation = z.infer<typeof insertMirobrainConversationSchema>;
 export type MirobrainConversation = typeof mirobrainConversations.$inferSelect;
+
+export const scrapeSessions = pgTable("scrape_sessions", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  state: text("state").notNull(),
+  zipCode: text("zip_code").notNull(),
+  businessType: text("business_type").notNull(),
+  expandedKeywords: text("expanded_keywords").array().notNull(),
+  totalResults: integer("total_results").default(0).notNull(),
+  status: text("status").notNull().default("running"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertScrapeSessionSchema = createInsertSchema(scrapeSessions).omit({ id: true, createdAt: true });
+export type InsertScrapeSession = z.infer<typeof insertScrapeSessionSchema>;
+export type ScrapeSession = typeof scrapeSessions.$inferSelect;
+
+export const scrapedLeads = pgTable("scraped_leads", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  sessionId: integer("session_id").references(() => scrapeSessions.id, { onDelete: "cascade" }).notNull(),
+  businessName: text("business_name").notNull(),
+  address: text("address"),
+  city: text("city"),
+  state: text("state"),
+  zipCode: text("zip_code"),
+  phone: text("phone"),
+  email: text("email"),
+  website: text("website"),
+  source: text("source").default("google_places"),
+  placeId: text("place_id"),
+  rating: real("rating"),
+  totalRatings: integer("total_ratings"),
+  businessStatus: text("business_status"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertScrapedLeadSchema = createInsertSchema(scrapedLeads).omit({ id: true, createdAt: true });
+export type InsertScrapedLead = z.infer<typeof insertScrapedLeadSchema>;
+export type ScrapedLead = typeof scrapedLeads.$inferSelect;
+
+export const keywordFeedback = pgTable("keyword_feedback", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  businessType: text("business_type").notNull(),
+  keyword: text("keyword").notNull(),
+  useful: boolean("useful").notNull(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});

@@ -1,0 +1,551 @@
+import { useState, useRef, useCallback } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { queryClient, apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Progress } from "@/components/ui/progress";
+import {
+  Search, Globe, MapPin, Phone, Mail, ExternalLink, Star,
+  Download, Save, Loader2, History, Trash2, ThumbsUp, ThumbsDown,
+  Building2, Zap, TrendingUp, Clock,
+} from "lucide-react";
+import type { ScrapeSession, ScrapedLead } from "@shared/schema";
+
+const US_STATES = [
+  "AL","AK","AZ","AR","CA","CO","CT","DE","FL","GA","HI","ID","IL","IN","IA","KS","KY",
+  "LA","ME","MD","MA","MI","MN","MS","MO","MT","NE","NV","NH","NJ","NM","NY","NC","ND",
+  "OH","OK","OR","PA","RI","SC","SD","TN","TX","UT","VT","VA","WA","WV","WI","WY","DC",
+];
+
+interface ScrapeProgress {
+  phase: string;
+  current: number;
+  total: number;
+  message: string;
+}
+
+interface ScrapeResult {
+  session: ScrapeSession;
+  leads: ScrapedLead[];
+}
+
+export default function MiroscrapePage() {
+  const { toast } = useToast();
+  const [searchState, setSearchState] = useState("");
+  const [searchZip, setSearchZip] = useState("");
+  const [searchBusiness, setSearchBusiness] = useState("");
+  const [isSearching, setIsSearching] = useState(false);
+  const [progress, setProgress] = useState<ScrapeProgress | null>(null);
+  const [currentResults, setCurrentResults] = useState<ScrapedLead[] | null>(null);
+  const [currentSession, setCurrentSession] = useState<ScrapeSession | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [showSaveDialog, setShowSaveDialog] = useState(false);
+  const [saveSheetName, setSaveSheetName] = useState("");
+  const [viewingSessionId, setViewingSessionId] = useState<number | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const { data: sessions, isLoading: sessionsLoading } = useQuery<ScrapeSession[]>({
+    queryKey: ["/api/miroscrape/sessions"],
+  });
+
+  const { data: viewData } = useQuery<{ session: ScrapeSession; leads: ScrapedLead[] }>({
+    queryKey: [`/api/miroscrape/sessions/${viewingSessionId}`],
+    enabled: !!viewingSessionId,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/miroscrape/sessions/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
+      toast({ title: "Search history deleted" });
+    },
+  });
+
+  const feedbackMutation = useMutation({
+    mutationFn: async (data: { businessType: string; keyword: string; useful: boolean }) => {
+      await apiRequest("POST", "/api/miroscrape/feedback", data);
+    },
+    onSuccess: () => {
+      toast({ title: "Feedback recorded", description: "Future searches will be smarter!" });
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: async (data: { sessionId: number; sheetName: string }) => {
+      const res = await apiRequest("POST", "/api/miroscrape/save-to-sheet", data);
+      return res.json();
+    },
+    onSuccess: (data) => {
+      toast({ title: "Saved to sheet", description: `${data.rowCount} leads saved to "${saveSheetName}"` });
+      setShowSaveDialog(false);
+      setSaveSheetName("");
+    },
+    onError: (err: Error) => {
+      toast({ title: "Save failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const startSearch = useCallback(async () => {
+    if (!searchState || !searchZip || !searchBusiness) {
+      toast({ title: "Missing fields", description: "Please fill in all search fields", variant: "destructive" });
+      return;
+    }
+
+    setIsSearching(true);
+    setProgress({ phase: "starting", current: 0, total: 0, message: "Initializing search..." });
+    setCurrentResults(null);
+    setCurrentSession(null);
+
+    try {
+      abortRef.current = new AbortController();
+      const res = await fetch("/api/miroscrape/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ state: searchState, zipCode: searchZip, businessType: searchBusiness }),
+        signal: abortRef.current.signal,
+      });
+
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error("No response stream");
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          if (line.startsWith("data: ")) {
+            try {
+              const data = JSON.parse(line.slice(6));
+              if (data.phase === "complete") {
+                setCurrentResults(data.leads);
+                setCurrentSession(data.session);
+                setProgress(null);
+              } else if (data.phase === "error") {
+                toast({ title: "Search failed", description: data.message, variant: "destructive" });
+                setProgress(null);
+              } else {
+                setProgress(data);
+              }
+            } catch {}
+          }
+        }
+      }
+    } catch (err: any) {
+      if (err.name !== "AbortError") {
+        toast({ title: "Search failed", description: err.message, variant: "destructive" });
+      }
+    } finally {
+      setIsSearching(false);
+      setProgress(null);
+      queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
+    }
+  }, [searchState, searchZip, searchBusiness, toast]);
+
+  const exportCSV = (leads: ScrapedLead[]) => {
+    const headers = ["Business Name", "Address", "City", "State", "Zip Code", "Phone", "Email", "Website", "Rating"];
+    const csvRows = [headers.join(",")];
+    for (const lead of leads) {
+      csvRows.push([
+        `"${(lead.businessName || "").replace(/"/g, '""')}"`,
+        `"${(lead.address || "").replace(/"/g, '""')}"`,
+        `"${(lead.city || "").replace(/"/g, '""')}"`,
+        `"${(lead.state || "").replace(/"/g, '""')}"`,
+        `"${(lead.zipCode || "").replace(/"/g, '""')}"`,
+        `"${(lead.phone || "").replace(/"/g, '""')}"`,
+        `"${(lead.email || "").replace(/"/g, '""')}"`,
+        `"${(lead.website || "").replace(/"/g, '""')}"`,
+        lead.rating || "",
+      ].join(","));
+    }
+    const blob = new Blob([csvRows.join("\n")], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `miroscrape_${searchBusiness}_${searchZip}_${Date.now()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const displayLeads = viewingSessionId && viewData ? viewData.leads : currentResults;
+  const displaySession = viewingSessionId && viewData ? viewData.session : currentSession;
+
+  const progressPercent = progress
+    ? progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : 0
+    : 0;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="heading-miroscrape">
+            <Globe className="w-6 h-6 text-primary" />
+            Miroscrape
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">AI-powered lead scraping — find any business, anywhere</p>
+        </div>
+        <Button
+          variant="outline"
+          onClick={() => { setShowHistory(true); setViewingSessionId(null); }}
+          data-testid="button-search-history"
+        >
+          <History className="w-4 h-4 mr-2" />
+          Search History
+        </Button>
+      </div>
+
+      <Card>
+        <CardContent className="p-6">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="space-y-2">
+              <Label className="text-sm font-medium">State</Label>
+              <Select value={searchState} onValueChange={setSearchState} disabled={isSearching}>
+                <SelectTrigger data-testid="select-state">
+                  <MapPin className="w-4 h-4 mr-2 text-muted-foreground" />
+                  <SelectValue placeholder="Select state" />
+                </SelectTrigger>
+                <SelectContent>
+                  {US_STATES.map(s => (
+                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-sm font-medium">Zip Code</Label>
+              <Input
+                placeholder="e.g. 08810"
+                value={searchZip}
+                onChange={(e) => setSearchZip(e.target.value.replace(/\D/g, "").slice(0, 5))}
+                disabled={isSearching}
+                data-testid="input-zipcode"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-sm font-medium">Business Type</Label>
+              <Input
+                placeholder="e.g. daycare, gym, restaurant"
+                value={searchBusiness}
+                onChange={(e) => setSearchBusiness(e.target.value)}
+                disabled={isSearching}
+                onKeyDown={(e) => { if (e.key === "Enter") startSearch(); }}
+                data-testid="input-business-type"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-sm font-medium">&nbsp;</Label>
+              <Button
+                className="w-full"
+                onClick={startSearch}
+                disabled={isSearching || !searchState || !searchZip || !searchBusiness}
+                data-testid="button-search"
+              >
+                {isSearching ? (
+                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Scraping...</>
+                ) : (
+                  <><Search className="w-4 h-4 mr-2" /> Scrape Leads</>
+                )}
+              </Button>
+            </div>
+          </div>
+
+          {progress && (
+            <div className="mt-4 space-y-2" data-testid="scrape-progress">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground flex items-center gap-2">
+                  <Zap className="w-4 h-4 text-amber-500 animate-pulse" />
+                  {progress.message}
+                </span>
+                {progress.total > 0 && (
+                  <span className="text-muted-foreground">{progress.current}/{progress.total}</span>
+                )}
+              </div>
+              <Progress value={progressPercent} className="h-2" />
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {displaySession && displayLeads && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
+              <h2 className="text-lg font-semibold" data-testid="text-results-heading">
+                Results: {displaySession.businessType} in {displaySession.zipCode}, {displaySession.state}
+              </h2>
+              <Badge variant="secondary" className="flex items-center gap-1">
+                <Building2 className="w-3 h-3" />
+                {displayLeads.length} businesses found
+              </Badge>
+              {displaySession.expandedKeywords && displaySession.expandedKeywords.length > 0 && (
+                <div className="flex items-center gap-1 flex-wrap">
+                  <span className="text-xs text-muted-foreground">Keywords:</span>
+                  {displaySession.expandedKeywords.map((kw, i) => (
+                    <Badge key={i} variant="outline" className="text-xs gap-1">
+                      {kw}
+                      <button
+                        className="ml-1 hover:text-green-500 transition-colors"
+                        onClick={() => feedbackMutation.mutate({ businessType: displaySession.businessType, keyword: kw, useful: true })}
+                        title="Mark as useful"
+                        data-testid={`button-feedback-up-${i}`}
+                      >
+                        <ThumbsUp className="w-3 h-3" />
+                      </button>
+                      <button
+                        className="hover:text-red-500 transition-colors"
+                        onClick={() => feedbackMutation.mutate({ businessType: displaySession.businessType, keyword: kw, useful: false })}
+                        title="Mark as not useful"
+                        data-testid={`button-feedback-down-${i}`}
+                      >
+                        <ThumbsDown className="w-3 h-3" />
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => exportCSV(displayLeads)} data-testid="button-export-csv">
+                <Download className="w-4 h-4 mr-2" />
+                Export CSV
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setSaveSheetName(`${displaySession.businessType} - ${displaySession.zipCode} ${displaySession.state}`);
+                  setShowSaveDialog(true);
+                }}
+                data-testid="button-save-to-sheet"
+              >
+                <Save className="w-4 h-4 mr-2" />
+                Save to Sheet
+              </Button>
+            </div>
+          </div>
+
+          {displayLeads.length > 0 ? (
+            <div className="border rounded-md overflow-x-auto">
+              <table className="w-full text-sm" data-testid="table-results">
+                <thead>
+                  <tr className="border-b bg-muted/50">
+                    <th className="text-left p-3 font-medium">#</th>
+                    <th className="text-left p-3 font-medium">Business Name</th>
+                    <th className="text-left p-3 font-medium">Address</th>
+                    <th className="text-left p-3 font-medium">Phone</th>
+                    <th className="text-left p-3 font-medium">Email</th>
+                    <th className="text-left p-3 font-medium">Website</th>
+                    <th className="text-left p-3 font-medium">Rating</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {displayLeads.map((lead, idx) => (
+                    <tr key={lead.id} className="border-b hover:bg-muted/30 transition-colors" data-testid={`row-lead-${lead.id}`}>
+                      <td className="p-3 text-muted-foreground">{idx + 1}</td>
+                      <td className="p-3 font-medium">{lead.businessName}</td>
+                      <td className="p-3 text-muted-foreground">
+                        {[lead.address, lead.city, lead.state, lead.zipCode].filter(Boolean).join(", ")}
+                      </td>
+                      <td className="p-3">
+                        {lead.phone ? (
+                          <a href={`tel:${lead.phone}`} className="text-primary hover:underline flex items-center gap-1">
+                            <Phone className="w-3 h-3" /> {lead.phone}
+                          </a>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        {lead.email ? (
+                          <a href={`mailto:${lead.email}`} className="text-primary hover:underline flex items-center gap-1">
+                            <Mail className="w-3 h-3" /> {lead.email}
+                          </a>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        {lead.website ? (
+                          <a href={lead.website} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center gap-1">
+                            <ExternalLink className="w-3 h-3" /> Link
+                          </a>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        {lead.rating ? (
+                          <span className="flex items-center gap-1">
+                            <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
+                            {lead.rating}
+                            {lead.totalRatings && <span className="text-muted-foreground text-xs">({lead.totalRatings})</span>}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Card>
+              <CardContent className="p-8 text-center">
+                <Search className="w-8 h-8 mx-auto text-muted-foreground mb-2" />
+                <p className="text-sm text-muted-foreground">No businesses found for this search.</p>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {!displayLeads && !isSearching && !progress && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <Card>
+            <CardContent className="p-6 text-center space-y-2">
+              <Zap className="w-8 h-8 mx-auto text-amber-500" />
+              <h3 className="font-medium">AI-Powered Keywords</h3>
+              <p className="text-xs text-muted-foreground">AI expands your search terms to find every relevant business</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-6 text-center space-y-2">
+              <TrendingUp className="w-8 h-8 mx-auto text-green-500" />
+              <h3 className="font-medium">Gets Smarter</h3>
+              <p className="text-xs text-muted-foreground">Rate keywords to train the AI — it learns what works for you</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-6 text-center space-y-2">
+              <Save className="w-8 h-8 mx-auto text-primary" />
+              <h3 className="font-medium">Save to Sheets</h3>
+              <p className="text-xs text-muted-foreground">Export results as CSV or save directly to your data sheets</p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {showHistory && (
+        <Dialog open onOpenChange={() => setShowHistory(false)}>
+          <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <History className="w-5 h-5 text-primary" />
+                Search History
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3">
+              {sessionsLoading ? (
+                <div className="space-y-2">
+                  {[1, 2, 3].map(i => <Skeleton key={i} className="h-16" />)}
+                </div>
+              ) : !sessions || sessions.length === 0 ? (
+                <p className="text-sm text-muted-foreground text-center py-6">No search history yet.</p>
+              ) : (
+                sessions.map(session => (
+                  <Card key={session.id} className="cursor-pointer hover:border-primary/50 transition-colors" data-testid={`card-session-${session.id}`}>
+                    <CardContent className="p-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <div
+                          className="flex-1 min-w-0"
+                          onClick={() => {
+                            setViewingSessionId(session.id);
+                            setShowHistory(false);
+                            setCurrentResults(null);
+                            setCurrentSession(null);
+                          }}
+                        >
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-medium">{session.businessType}</span>
+                            <Badge variant="outline" className="text-xs">
+                              <MapPin className="w-3 h-3 mr-1" /> {session.zipCode}, {session.state}
+                            </Badge>
+                            <Badge variant={session.status === "completed" ? "default" : session.status === "running" ? "secondary" : "destructive"} className="text-xs">
+                              {session.status}
+                            </Badge>
+                          </div>
+                          <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                            <span className="flex items-center gap-1">
+                              <Building2 className="w-3 h-3" /> {session.totalResults} results
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Clock className="w-3 h-3" /> {new Date(session.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                            </span>
+                          </div>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="text-destructive shrink-0"
+                          onClick={(e) => { e.stopPropagation(); deleteMutation.mutate(session.id); }}
+                          data-testid={`button-delete-session-${session.id}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {showSaveDialog && displaySession && (
+        <Dialog open onOpenChange={() => setShowSaveDialog(false)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Save className="w-5 h-5 text-primary" />
+                Save to Data Sheet
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label>Sheet Name</Label>
+                <Input
+                  value={saveSheetName}
+                  onChange={(e) => setSaveSheetName(e.target.value)}
+                  placeholder="Enter a name for the new sheet"
+                  data-testid="input-sheet-name"
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                This will create a new data sheet with {displayLeads?.length || 0} leads including business name, address, phone, email, website, and rating.
+              </p>
+              <Button
+                className="w-full"
+                onClick={() => saveMutation.mutate({ sessionId: displaySession!.id, sheetName: saveSheetName })}
+                disabled={!saveSheetName || saveMutation.isPending}
+                data-testid="button-confirm-save"
+              >
+                {saveMutation.isPending ? (
+                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Saving...</>
+                ) : (
+                  <><Save className="w-4 h-4 mr-2" /> Save {displayLeads?.length || 0} Leads</>
+                )}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+    </div>
+  );
+}
