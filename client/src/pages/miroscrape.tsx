@@ -13,10 +13,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Search, Globe, MapPin, Phone, Mail, ExternalLink, Star, AlertCircle,
   Download, Save, Loader2, History, Trash2, ThumbsUp, ThumbsDown,
-  Building2, Zap, TrendingUp, Clock, Plus, FileSpreadsheet,
+  Building2, Zap, TrendingUp, Clock, Plus, FileSpreadsheet, Layers,
 } from "lucide-react";
 import type { ScrapeSession, ScrapedLead, Table as DataTable } from "@shared/schema";
 
@@ -48,6 +49,10 @@ export default function MiroscrapePage() {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [currentResults, setCurrentResults] = useState<ScrapedLead[] | null>(null);
   const [currentSession, setCurrentSession] = useState<ScrapeSession | null>(null);
+  const [searchMode, setSearchMode] = useState<"single" | "multi">("single");
+  const [multiZips, setMultiZips] = useState("");
+  const [multiStats, setMultiStats] = useState<{ totalZips: number; totalFound: number; duplicatesRemoved: number; uniqueResults: number } | null>(null);
+  const [multiSessionIds, setMultiSessionIds] = useState<number[] | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [showSaveDialog, setShowSaveDialog] = useState(false);
   const [saveSheetName, setSaveSheetName] = useState("");
@@ -89,7 +94,7 @@ export default function MiroscrapePage() {
   });
 
   const saveMutation = useMutation({
-    mutationFn: async (data: { sessionId: number; sheetName?: string; existingTableId?: number }) => {
+    mutationFn: async (data: { sessionId?: number; sessionIds?: number[]; sheetName?: string; existingTableId?: number }) => {
       const res = await apiRequest("POST", "/api/miroscrape/save-to-sheet", data);
       return res.json();
     },
@@ -119,6 +124,8 @@ export default function MiroscrapePage() {
     setSearchError(null);
     setCurrentResults(null);
     setCurrentSession(null);
+    setMultiStats(null);
+    setMultiSessionIds(null);
 
     try {
       abortRef.current = new AbortController();
@@ -174,6 +181,89 @@ export default function MiroscrapePage() {
     }
   }, [searchState, searchZip, searchBusiness, toast]);
 
+  const startMultiSearch = useCallback(async () => {
+    if (!searchState || !multiZips.trim() || !searchBusiness) {
+      toast({ title: "Missing fields", description: "Please fill in all search fields", variant: "destructive" });
+      return;
+    }
+
+    const zipCodes = multiZips.split(/[,\n\s]+/).map(z => z.trim().replace(/\D/g, "")).filter(z => z.length === 5);
+    if (zipCodes.length === 0) {
+      toast({ title: "No valid zip codes", description: "Enter 5-digit zip codes separated by commas or new lines", variant: "destructive" });
+      return;
+    }
+
+    const uniqueZips = Array.from(new Set(zipCodes));
+    setIsSearching(true);
+    setProgress({ phase: "starting", current: 0, total: uniqueZips.length, message: `Starting multi-zip search across ${uniqueZips.length} zip codes...` });
+    setSearchError(null);
+    setCurrentResults(null);
+    setCurrentSession(null);
+    setMultiStats(null);
+    setMultiSessionIds(null);
+
+    try {
+      abortRef.current = new AbortController();
+      const res = await fetch("/api/miroscrape/multi-search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ state: searchState, zipCodes: uniqueZips, businessType: searchBusiness }),
+        signal: abortRef.current.signal,
+      });
+
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error("No response stream");
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          if (line.startsWith("data: ")) {
+            try {
+              const data = JSON.parse(line.slice(6));
+              if (data.phase === "complete") {
+                setCurrentResults(data.leads);
+                setCurrentSession(data.session);
+                setMultiStats(data.stats);
+                setMultiSessionIds(data.sessionIds || null);
+                setProgress(null);
+              } else if (data.phase === "error") {
+                setSearchError(data.message);
+                toast({ title: "Search failed", description: data.message, variant: "destructive" });
+                setProgress(null);
+              } else if (data.phase === "zip_error") {
+                toast({ title: `Zip ${data.zip} failed`, description: data.message, variant: "destructive" });
+              } else if (data.phase === "multi_zip") {
+                setProgress({ phase: "multi_zip", current: data.currentZip, total: data.totalZips, message: data.message });
+              } else if (data.currentZip) {
+                setProgress({ ...data, message: `[Zip ${data.currentZip}/${data.totalZips}: ${data.zip}] ${data.message}` });
+              } else {
+                setProgress(data);
+              }
+            } catch {}
+          }
+        }
+      }
+    } catch (err: any) {
+      if (err.name !== "AbortError") {
+        setSearchError(err.message);
+        toast({ title: "Search failed", description: err.message, variant: "destructive" });
+      }
+    } finally {
+      setIsSearching(false);
+      setProgress(null);
+      queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
+    }
+  }, [searchState, multiZips, searchBusiness, toast]);
+
   const exportCSV = (leads: ScrapedLead[]) => {
     const headers = ["BUSINESS NAME", "PHONE NUMBER", "TOWN", "ZIPCODE", "EMAIL", "DM NAME", "WEBSITE", "INSTAGRAM", "FACEBOOK", "LINKEDIN"];
     const csvRows = [headers.join(",")];
@@ -228,8 +318,19 @@ export default function MiroscrapePage() {
       </div>
 
       <Card>
-        <CardContent className="p-6">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <CardContent className="p-6 space-y-4">
+          <Tabs value={searchMode} onValueChange={(v) => setSearchMode(v as "single" | "multi")}>
+            <TabsList className="grid w-full grid-cols-2 max-w-xs">
+              <TabsTrigger value="single" disabled={isSearching} data-testid="tab-single-zip">
+                <MapPin className="w-3.5 h-3.5 mr-1.5" /> Single Zip
+              </TabsTrigger>
+              <TabsTrigger value="multi" disabled={isSearching} data-testid="tab-multi-zip">
+                <Layers className="w-3.5 h-3.5 mr-1.5" /> Multi-Zip
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+
+          <div className={`grid grid-cols-1 ${searchMode === "single" ? "md:grid-cols-4" : "md:grid-cols-3"} gap-4`}>
             <div className="space-y-2">
               <Label className="text-sm font-medium">State</Label>
               <Select value={searchState} onValueChange={setSearchState} disabled={isSearching}>
@@ -244,16 +345,37 @@ export default function MiroscrapePage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-2">
-              <Label className="text-sm font-medium">Zip Code</Label>
-              <Input
-                placeholder="e.g. 08810"
-                value={searchZip}
-                onChange={(e) => setSearchZip(e.target.value.replace(/\D/g, "").slice(0, 5))}
-                disabled={isSearching}
-                data-testid="input-zipcode"
-              />
-            </div>
+
+            {searchMode === "single" ? (
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">Zip Code</Label>
+                <Input
+                  placeholder="e.g. 08810"
+                  value={searchZip}
+                  onChange={(e) => setSearchZip(e.target.value.replace(/\D/g, "").slice(0, 5))}
+                  disabled={isSearching}
+                  data-testid="input-zipcode"
+                />
+              </div>
+            ) : (
+              <div className="space-y-2 md:col-span-2">
+                <Label className="text-sm font-medium">Zip Codes <span className="text-xs text-muted-foreground font-normal">(comma or newline separated, max 50)</span></Label>
+                <Textarea
+                  placeholder={"08810, 08816, 08820\nor one per line:\n08810\n08816\n08820"}
+                  value={multiZips}
+                  onChange={(e) => setMultiZips(e.target.value)}
+                  disabled={isSearching}
+                  className="min-h-[80px] font-mono text-sm"
+                  data-testid="input-multi-zips"
+                />
+                {multiZips.trim() && (
+                  <p className="text-xs text-muted-foreground">
+                    {Array.from(new Set(multiZips.split(/[,\n\s]+/).map(z => z.trim().replace(/\D/g, "")).filter(z => z.length === 5))).length} unique zip codes detected
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="space-y-2">
               <Label className="text-sm font-medium">Business Type</Label>
               <Input
@@ -261,29 +383,47 @@ export default function MiroscrapePage() {
                 value={searchBusiness}
                 onChange={(e) => setSearchBusiness(e.target.value)}
                 disabled={isSearching}
-                onKeyDown={(e) => { if (e.key === "Enter") startSearch(); }}
+                onKeyDown={(e) => { if (e.key === "Enter" && searchMode === "single") startSearch(); }}
                 data-testid="input-business-type"
               />
             </div>
-            <div className="space-y-2">
-              <Label className="text-sm font-medium">&nbsp;</Label>
-              <Button
-                className="w-full"
-                onClick={startSearch}
-                disabled={isSearching || !searchState || !searchZip || !searchBusiness}
-                data-testid="button-search"
-              >
-                {isSearching ? (
-                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Scraping...</>
-                ) : (
-                  <><Search className="w-4 h-4 mr-2" /> Scrape Leads</>
-                )}
-              </Button>
-            </div>
+
+            {searchMode === "single" && (
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">&nbsp;</Label>
+                <Button
+                  className="w-full"
+                  onClick={startSearch}
+                  disabled={isSearching || !searchState || !searchZip || !searchBusiness}
+                  data-testid="button-search"
+                >
+                  {isSearching ? (
+                    <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Scraping...</>
+                  ) : (
+                    <><Search className="w-4 h-4 mr-2" /> Scrape Leads</>
+                  )}
+                </Button>
+              </div>
+            )}
           </div>
 
+          {searchMode === "multi" && (
+            <Button
+              className="w-full"
+              onClick={startMultiSearch}
+              disabled={isSearching || !searchState || !multiZips.trim() || !searchBusiness}
+              data-testid="button-multi-search"
+            >
+              {isSearching ? (
+                <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Auto-Curating...</>
+              ) : (
+                <><Layers className="w-4 h-4 mr-2" /> Auto-Curate All Zip Codes</>
+              )}
+            </Button>
+          )}
+
           {progress && (
-            <div className="mt-4 space-y-2" data-testid="scrape-progress">
+            <div className="space-y-2" data-testid="scrape-progress">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-muted-foreground flex items-center gap-2">
                   <Zap className="w-4 h-4 text-amber-500 animate-pulse" />
@@ -310,6 +450,12 @@ export default function MiroscrapePage() {
                 <Building2 className="w-3 h-3" />
                 {displayLeads.length} businesses found
               </Badge>
+              {multiStats && (
+                <Badge variant="outline" className="flex items-center gap-1 text-xs" data-testid="badge-multi-stats">
+                  <Layers className="w-3 h-3" />
+                  {multiStats.totalZips} zips · {multiStats.duplicatesRemoved} duplicates removed
+                </Badge>
+              )}
               {displaySession.expandedKeywords && displaySession.expandedKeywords.length > 0 && (
                 <div className="flex items-center gap-1 flex-wrap">
                   <span className="text-xs text-muted-foreground">Keywords:</span>
@@ -592,10 +738,13 @@ export default function MiroscrapePage() {
               <Button
                 className="w-full"
                 onClick={() => {
+                  const basePayload = multiSessionIds
+                    ? { sessionIds: multiSessionIds }
+                    : { sessionId: displaySession!.id };
                   if (saveMode === "existing") {
-                    saveMutation.mutate({ sessionId: displaySession!.id, existingTableId: Number(selectedTableId) });
+                    saveMutation.mutate({ ...basePayload, existingTableId: Number(selectedTableId) });
                   } else {
-                    saveMutation.mutate({ sessionId: displaySession!.id, sheetName: saveSheetName });
+                    saveMutation.mutate({ ...basePayload, sheetName: saveSheetName });
                   }
                 }}
                 disabled={(saveMode === "new" ? !saveSheetName : !selectedTableId) || saveMutation.isPending}

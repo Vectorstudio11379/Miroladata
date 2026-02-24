@@ -5006,6 +5006,103 @@ ${signature}`;
     }
   });
 
+  app.post("/api/miroscrape/multi-search", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    const { state, zipCodes, businessType } = req.body;
+    if (!state || !zipCodes || !Array.isArray(zipCodes) || zipCodes.length === 0 || !businessType) {
+      return res.status(400).json({ message: "State, zip codes array, and business type are required" });
+    }
+    if (zipCodes.length > 50) {
+      return res.status(400).json({ message: "Maximum 50 zip codes per batch" });
+    }
+
+    const cleanZips = [...new Set(zipCodes.map((z: string) => z.trim()).filter((z: string) => z.length > 0))];
+    if (cleanZips.length === 0) return res.status(400).json({ message: "No valid zip codes provided" });
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders();
+
+    const allSessionIds: number[] = [];
+    const allLeads: any[] = [];
+    let duplicatesRemoved = 0;
+
+    try {
+      const { runScrape } = await import("./miroscrape");
+
+      for (let i = 0; i < cleanZips.length; i++) {
+        const zip = cleanZips[i];
+        res.write(`data: ${JSON.stringify({ phase: "multi_zip", currentZip: i + 1, totalZips: cleanZips.length, zip, message: `Starting zip code ${zip} (${i + 1} of ${cleanZips.length})...` })}\n\n`);
+
+        const session = await storage.createScrapeSession({
+          userId: req.session.userId!,
+          state,
+          zipCode: zip,
+          businessType,
+          expandedKeywords: [],
+          totalResults: 0,
+          status: "running",
+        });
+        allSessionIds.push(session.id);
+
+        try {
+          await runScrape(session.id, state, zip, businessType, req.session.userId!, (progress) => {
+            res.write(`data: ${JSON.stringify({ ...progress, currentZip: i + 1, totalZips: cleanZips.length, zip })}\n\n`);
+          });
+
+          const leads = await storage.getScrapedLeads(session.id);
+          allLeads.push(...leads);
+        } catch (zipErr: any) {
+          res.write(`data: ${JSON.stringify({ phase: "zip_error", currentZip: i + 1, totalZips: cleanZips.length, zip, message: `Error on zip ${zip}: ${zipErr.message}` })}\n\n`);
+          try { await storage.updateScrapeSession(session.id, { status: "failed" }); } catch {}
+        }
+      }
+
+      res.write(`data: ${JSON.stringify({ phase: "deduplicating", current: 0, total: 1, message: "Deduplicating results across all zip codes..." })}\n\n`);
+
+      const seen = new Set<string>();
+      const uniqueLeads: any[] = [];
+      for (const lead of allLeads) {
+        const key = `${(lead.businessName || "").toLowerCase().trim()}|${(lead.phone || "").replace(/\D/g, "")}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          uniqueLeads.push(lead);
+        } else {
+          duplicatesRemoved++;
+        }
+      }
+
+      res.write(`data: ${JSON.stringify({
+        phase: "complete",
+        leads: uniqueLeads,
+        sessionIds: allSessionIds,
+        stats: {
+          totalZips: cleanZips.length,
+          totalFound: allLeads.length,
+          duplicatesRemoved,
+          uniqueResults: uniqueLeads.length,
+        },
+        session: {
+          id: allSessionIds[0],
+          state,
+          zipCode: cleanZips.join(", "),
+          businessType,
+          totalResults: uniqueLeads.length,
+          status: "completed",
+          createdAt: new Date().toISOString(),
+        },
+      })}\n\n`);
+      res.end();
+    } catch (err: any) {
+      try {
+        res.write(`data: ${JSON.stringify({ phase: "error", message: err.message })}\n\n`);
+        res.end();
+      } catch {
+        res.status(500).json({ message: err.message });
+      }
+    }
+  });
+
   app.get("/api/miroscrape/sessions", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
     try {
       const user = await storage.getUser(req.session.userId!);
@@ -5055,11 +5152,31 @@ ${signature}`;
 
   app.post("/api/miroscrape/save-to-sheet", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
     try {
-      const { sessionId, sheetName, existingTableId } = req.body;
-      if (!sessionId) return res.status(400).json({ message: "Session ID is required" });
+      const { sessionId, sessionIds, sheetName, existingTableId } = req.body;
+      if (!sessionId && (!sessionIds || !Array.isArray(sessionIds) || sessionIds.length === 0)) {
+        return res.status(400).json({ message: "Session ID is required" });
+      }
       if (!sheetName && !existingTableId) return res.status(400).json({ message: "Sheet name or existing table ID is required" });
 
-      const leads = await storage.getScrapedLeads(Number(sessionId));
+      let leads: any[];
+      if (sessionIds && Array.isArray(sessionIds) && sessionIds.length > 0) {
+        const allLeads: any[] = [];
+        for (const sid of sessionIds) {
+          const sessionLeads = await storage.getScrapedLeads(Number(sid));
+          allLeads.push(...sessionLeads);
+        }
+        const seen = new Set<string>();
+        leads = [];
+        for (const lead of allLeads) {
+          const key = `${(lead.businessName || "").toLowerCase().trim()}|${(lead.phone || "").replace(/\D/g, "")}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            leads.push(lead);
+          }
+        }
+      } else {
+        leads = await storage.getScrapedLeads(Number(sessionId));
+      }
       if (leads.length === 0) return res.status(400).json({ message: "No leads to save" });
 
       const columns = ["Business Name", "Phone", "Town", "Zipcode", "Email", "DM Name", "Website", "Instagram", "Facebook", "LinkedIn"];
