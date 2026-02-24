@@ -671,7 +671,8 @@ export default function AdminUsers() {
   const canSeeSalaryTotals = requesterHierarchy === "admin" || requesterHierarchy === "executive";
   const isAdmin = currentUser?.role === "admin";
   const canManagePermissions = isAdmin || requesterHierarchy === "executive";
-  const canApproveRequests = isAdmin || requesterHierarchy === "executive" || requesterHierarchy === "commander";
+  const hasManageTeamEdit = myPerms?.access?.ADMIN?.manage_team === "EDIT";
+  const canApproveRequests = isAdmin || requesterHierarchy === "executive" || requesterHierarchy === "commander" || hasManageTeamEdit;
 
   const { data: firedNigerianTeam } = useQuery<NigerianTeamMember[]>({
     queryKey: ["/api/nigerian-team/fired"],

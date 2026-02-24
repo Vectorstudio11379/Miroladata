@@ -334,9 +334,12 @@ export async function registerRoutes(
     try {
       const user = await storage.getUser(req.session.userId!);
       if (user?.role !== "admin") {
-        const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
-        if (!requesterNigerian || (requesterNigerian.hierarchyLevel !== "executive" && requesterNigerian.hierarchyLevel !== "commander")) {
-          return res.status(403).json({ message: "Only admins, executives, and commanders can approve account requests" });
+        const hasManageTeam = await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "manage_team", "EDIT");
+        if (!hasManageTeam) {
+          const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+          if (!requesterNigerian || (requesterNigerian.hierarchyLevel !== "executive" && requesterNigerian.hierarchyLevel !== "commander")) {
+            return res.status(403).json({ message: "Only admins, executives, and commanders can approve account requests" });
+          }
         }
       }
 
@@ -411,9 +414,12 @@ export async function registerRoutes(
     try {
       const user = await storage.getUser(req.session.userId!);
       if (user?.role !== "admin") {
-        const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
-        if (!requesterNigerian || (requesterNigerian.hierarchyLevel !== "executive" && requesterNigerian.hierarchyLevel !== "commander")) {
-          return res.status(403).json({ message: "Only admins, executives, and commanders can decline account requests" });
+        const hasManageTeam = await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "manage_team", "EDIT");
+        if (!hasManageTeam) {
+          const requesterNigerian = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+          if (!requesterNigerian || (requesterNigerian.hierarchyLevel !== "executive" && requesterNigerian.hierarchyLevel !== "commander")) {
+            return res.status(403).json({ message: "Only admins, executives, and commanders can decline account requests" });
+          }
         }
       }
 
