@@ -619,6 +619,32 @@ export default function AdminUsers() {
     },
   });
 
+  const quickApproveMutation = useMutation({
+    mutationFn: async (reqId: number) => {
+      const req = pendingRequests?.find(r => r.id === reqId);
+      const isPartner = req?.position === "Partner" && req?.teamType === "us";
+      const body: any = { permissions: [] };
+      if (req?.teamType === "nigerian") {
+        body.nigerianFields = { salary: 0, address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "", hierarchyLevel: "agent" };
+      }
+      await apiRequest("POST", `/api/admin/account-requests/${reqId}/approve`, body);
+      return req;
+    },
+    onSuccess: (_data, _reqId) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/account-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
+      const req = _data;
+      const isPartner = req?.position === "Partner" && req?.teamType === "us";
+      const desc = isPartner ? "Partner account created. They must complete the questionnaire." : req?.teamType === "nigerian" ? "Added to Nigerian team. They can now sign in." : "The team member can now sign in.";
+      toast({ title: "Account approved", description: desc });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
   const [switchToNigerianId, setSwitchToNigerianId] = useState<number | null>(null);
   const [switchFields, setSwitchFields] = useState<NigerianFieldsType>({
     salary: 0, position: "", address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "", hierarchyLevel: "agent",
@@ -917,11 +943,12 @@ export default function AdminUsers() {
                       <Button
                         size="sm"
                         variant="default"
-                        onClick={() => { setApproveId(req.id); setApprovePermMap({}); setApproveNigerianFields({ salary: 0, address: "", city: "", state: "", phone: "", email: "", birthday: "", startDate: "", notes: "", hierarchyLevel: "agent" }); }}
+                        onClick={() => quickApproveMutation.mutate(req.id)}
+                        disabled={quickApproveMutation.isPending}
                         data-testid={`button-approve-${req.id}`}
                       >
                         <Check className="w-4 h-4 mr-1" />
-                        Approve
+                        {quickApproveMutation.isPending ? "Approving..." : "Approve"}
                       </Button>
                       <Button
                         size="sm"
