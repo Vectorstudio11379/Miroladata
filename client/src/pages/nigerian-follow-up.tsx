@@ -14,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   PhoneCall, Plus, Pencil, Trash2, Upload, FileAudio, X,
@@ -130,148 +131,289 @@ export default function NigerianFollowUpPage() {
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
-          <PhoneCall className="w-6 h-6 text-primary" />
+          <PhoneCall className="w-6 h-6 text-emerald-500" />
           <h1 className="text-2xl font-bold" data-testid="text-ng-followup-title">NG Follow-Up Log</h1>
         </div>
-        <Button onClick={openAdd} data-testid="button-add-ng-call">
+        <Button className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={openAdd} data-testid="button-add-ng-call">
           <Plus className="w-4 h-4 mr-2" />
           Log Call
         </Button>
       </div>
 
-      {isLeader && (
-        <LeaderReviewDashboard stats={leaderStats} isLoading={leaderStatsLoading} />
+      {isLeader ? (
+        <Tabs defaultValue="follow-up-log">
+          <TabsList data-testid="tabs-ng-follow-up">
+            <TabsTrigger value="follow-up-log" data-testid="tab-follow-up-log">Follow-Up Log</TabsTrigger>
+            <TabsTrigger value="leader-review" data-testid="tab-leader-review">Leader Review</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="follow-up-log" className="space-y-6 mt-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {statsLoading ? (
+                [1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24" />)
+              ) : (
+                <>
+                  <Card data-testid="stat-ng-total-calls">
+                    <CardContent className="pt-4 pb-4">
+                      <p className="text-sm text-muted-foreground">Total Calls</p>
+                      <p className="text-2xl font-bold">{stats?.totalCalls || 0}</p>
+                    </CardContent>
+                  </Card>
+                  <Card data-testid="stat-ng-calls-this-week">
+                    <CardContent className="pt-4 pb-4">
+                      <p className="text-sm text-muted-foreground">This Week</p>
+                      <p className="text-2xl font-bold">{stats?.callsThisWeek || 0}</p>
+                    </CardContent>
+                  </Card>
+                  <Card data-testid="stat-ng-calls-this-month">
+                    <CardContent className="pt-4 pb-4">
+                      <p className="text-sm text-muted-foreground">This Month</p>
+                      <p className="text-2xl font-bold">{stats?.callsThisMonth || 0}</p>
+                    </CardContent>
+                  </Card>
+                  <Card data-testid="stat-ng-pending-followups">
+                    <CardContent className="pt-4 pb-4">
+                      <p className="text-sm text-muted-foreground">Pending Follow-Ups</p>
+                      <p className="text-2xl font-bold">{stats?.pendingFollowUps || 0}</p>
+                    </CardContent>
+                  </Card>
+                </>
+              )}
+            </div>
+
+            <Card>
+              <CardContent className="p-0">
+                {callsLoading ? (
+                  <div className="p-4 space-y-3">
+                    {[1, 2, 3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
+                  </div>
+                ) : !calls || calls.length === 0 ? (
+                  <div className="py-12 text-center">
+                    <PhoneCall className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
+                    <h3 className="text-lg font-medium mb-2">No Follow-Up Calls Yet</h3>
+                    <p className="text-muted-foreground mb-4">Start logging your follow-up calls to keep track of your outreach.</p>
+                    <Button className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={openAdd} data-testid="button-empty-add-ng-call">
+                      <Plus className="w-4 h-4 mr-2" /> Log Call
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <Table data-testid="table-ng-follow-up-calls">
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead>
+                          {(isAdmin || isLeader) && <TableHead>Setter</TableHead>}
+                          <TableHead>Contact Name</TableHead>
+                          <TableHead>Phone</TableHead>
+                          <TableHead>Spoke To</TableHead>
+                          <TableHead>Duration</TableHead>
+                          <TableHead>Outcome</TableHead>
+                          <TableHead>Follow-Up</TableHead>
+                          <TableHead>Lead Source</TableHead>
+                          <TableHead className="w-[80px]">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {calls.map(call => (
+                          <TableRow
+                            key={call.id}
+                            className="cursor-pointer"
+                            onClick={() => setDetailCall(call)}
+                            data-testid={`row-ng-call-${call.id}`}
+                          >
+                            <TableCell data-testid={`text-ng-call-date-${call.id}`}>{call.callDate}</TableCell>
+                            {(isAdmin || isLeader) && <TableCell className="text-sm">{call.createdByName}</TableCell>}
+                            <TableCell data-testid={`text-ng-contact-${call.id}`}>{call.contactName}</TableCell>
+                            <TableCell className="text-sm text-muted-foreground">{call.contactPhone || "-"}</TableCell>
+                            <TableCell>{call.spokeTo || "-"}</TableCell>
+                            <TableCell className="text-sm">
+                              {call.callDurationSeconds ? (
+                                <span className="flex items-center gap-1">
+                                  <Clock className="w-3 h-3 text-muted-foreground" />
+                                  {formatDuration(call.callDurationSeconds)}
+                                </span>
+                              ) : "-"}
+                            </TableCell>
+                            <TableCell>
+                              {call.callOutcome ? (
+                                <Badge className={`${OUTCOME_COLORS[call.callOutcome] || "bg-gray-400"} text-white`} data-testid={`badge-ng-outcome-${call.id}`}>
+                                  {OUTCOME_OPTIONS.find(o => o.value === call.callOutcome)?.label || call.callOutcome}
+                                </Badge>
+                              ) : "-"}
+                            </TableCell>
+                            <TableCell>
+                              {call.followUpNeeded ? (
+                                <Badge variant="destructive" data-testid={`badge-ng-followup-${call.id}`}>
+                                  {call.nextFollowUpDate || "Needed"}
+                                </Badge>
+                              ) : "-"}
+                            </TableCell>
+                            <TableCell className="text-sm text-muted-foreground">{call.leadSource || "-"}</TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={e => { e.stopPropagation(); openEdit(call); }}
+                                  data-testid={`button-edit-ng-call-${call.id}`}
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={e => { e.stopPropagation(); setDeleteTarget(call); }}
+                                  data-testid={`button-delete-ng-call-${call.id}`}
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="leader-review" className="mt-4">
+            <LeaderReviewDashboard stats={leaderStats} isLoading={leaderStatsLoading} />
+          </TabsContent>
+        </Tabs>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {statsLoading ? (
+              [1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24" />)
+            ) : (
+              <>
+                <Card data-testid="stat-ng-total-calls">
+                  <CardContent className="pt-4 pb-4">
+                    <p className="text-sm text-muted-foreground">Total Calls</p>
+                    <p className="text-2xl font-bold">{stats?.totalCalls || 0}</p>
+                  </CardContent>
+                </Card>
+                <Card data-testid="stat-ng-calls-this-week">
+                  <CardContent className="pt-4 pb-4">
+                    <p className="text-sm text-muted-foreground">This Week</p>
+                    <p className="text-2xl font-bold">{stats?.callsThisWeek || 0}</p>
+                  </CardContent>
+                </Card>
+                <Card data-testid="stat-ng-calls-this-month">
+                  <CardContent className="pt-4 pb-4">
+                    <p className="text-sm text-muted-foreground">This Month</p>
+                    <p className="text-2xl font-bold">{stats?.callsThisMonth || 0}</p>
+                  </CardContent>
+                </Card>
+                <Card data-testid="stat-ng-pending-followups">
+                  <CardContent className="pt-4 pb-4">
+                    <p className="text-sm text-muted-foreground">Pending Follow-Ups</p>
+                    <p className="text-2xl font-bold">{stats?.pendingFollowUps || 0}</p>
+                  </CardContent>
+                </Card>
+              </>
+            )}
+          </div>
+
+          <Card>
+            <CardContent className="p-0">
+              {callsLoading ? (
+                <div className="p-4 space-y-3">
+                  {[1, 2, 3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
+                </div>
+              ) : !calls || calls.length === 0 ? (
+                <div className="py-12 text-center">
+                  <PhoneCall className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
+                  <h3 className="text-lg font-medium mb-2">No Follow-Up Calls Yet</h3>
+                  <p className="text-muted-foreground mb-4">Start logging your follow-up calls to keep track of your outreach.</p>
+                  <Button className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={openAdd} data-testid="button-empty-add-ng-call">
+                    <Plus className="w-4 h-4 mr-2" /> Log Call
+                  </Button>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table data-testid="table-ng-follow-up-calls">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Contact Name</TableHead>
+                        <TableHead>Phone</TableHead>
+                        <TableHead>Spoke To</TableHead>
+                        <TableHead>Duration</TableHead>
+                        <TableHead>Outcome</TableHead>
+                        <TableHead>Follow-Up</TableHead>
+                        <TableHead>Lead Source</TableHead>
+                        <TableHead className="w-[80px]">Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {calls.map(call => (
+                        <TableRow
+                          key={call.id}
+                          className="cursor-pointer"
+                          onClick={() => setDetailCall(call)}
+                          data-testid={`row-ng-call-${call.id}`}
+                        >
+                          <TableCell data-testid={`text-ng-call-date-${call.id}`}>{call.callDate}</TableCell>
+                          <TableCell data-testid={`text-ng-contact-${call.id}`}>{call.contactName}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">{call.contactPhone || "-"}</TableCell>
+                          <TableCell>{call.spokeTo || "-"}</TableCell>
+                          <TableCell className="text-sm">
+                            {call.callDurationSeconds ? (
+                              <span className="flex items-center gap-1">
+                                <Clock className="w-3 h-3 text-muted-foreground" />
+                                {formatDuration(call.callDurationSeconds)}
+                              </span>
+                            ) : "-"}
+                          </TableCell>
+                          <TableCell>
+                            {call.callOutcome ? (
+                              <Badge className={`${OUTCOME_COLORS[call.callOutcome] || "bg-gray-400"} text-white`} data-testid={`badge-ng-outcome-${call.id}`}>
+                                {OUTCOME_OPTIONS.find(o => o.value === call.callOutcome)?.label || call.callOutcome}
+                              </Badge>
+                            ) : "-"}
+                          </TableCell>
+                          <TableCell>
+                            {call.followUpNeeded ? (
+                              <Badge variant="destructive" data-testid={`badge-ng-followup-${call.id}`}>
+                                {call.nextFollowUpDate || "Needed"}
+                              </Badge>
+                            ) : "-"}
+                          </TableCell>
+                          <TableCell className="text-sm text-muted-foreground">{call.leadSource || "-"}</TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-1">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={e => { e.stopPropagation(); openEdit(call); }}
+                                data-testid={`button-edit-ng-call-${call.id}`}
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={e => { e.stopPropagation(); setDeleteTarget(call); }}
+                                data-testid={`button-delete-ng-call-${call.id}`}
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </>
       )}
-
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {statsLoading ? (
-          [1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24" />)
-        ) : (
-          <>
-            <Card data-testid="stat-ng-total-calls">
-              <CardContent className="pt-4 pb-4">
-                <p className="text-sm text-muted-foreground">Total Calls</p>
-                <p className="text-2xl font-bold">{stats?.totalCalls || 0}</p>
-              </CardContent>
-            </Card>
-            <Card data-testid="stat-ng-calls-this-week">
-              <CardContent className="pt-4 pb-4">
-                <p className="text-sm text-muted-foreground">This Week</p>
-                <p className="text-2xl font-bold">{stats?.callsThisWeek || 0}</p>
-              </CardContent>
-            </Card>
-            <Card data-testid="stat-ng-calls-this-month">
-              <CardContent className="pt-4 pb-4">
-                <p className="text-sm text-muted-foreground">This Month</p>
-                <p className="text-2xl font-bold">{stats?.callsThisMonth || 0}</p>
-              </CardContent>
-            </Card>
-            <Card data-testid="stat-ng-pending-followups">
-              <CardContent className="pt-4 pb-4">
-                <p className="text-sm text-muted-foreground">Pending Follow-Ups</p>
-                <p className="text-2xl font-bold">{stats?.pendingFollowUps || 0}</p>
-              </CardContent>
-            </Card>
-          </>
-        )}
-      </div>
-
-      <Card>
-        <CardContent className="p-0">
-          {callsLoading ? (
-            <div className="p-4 space-y-3">
-              {[1, 2, 3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
-            </div>
-          ) : !calls || calls.length === 0 ? (
-            <div className="py-12 text-center">
-              <PhoneCall className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-              <h3 className="text-lg font-medium mb-2">No Follow-Up Calls Yet</h3>
-              <p className="text-muted-foreground mb-4">Start logging your follow-up calls to keep track of your outreach.</p>
-              <Button onClick={openAdd} data-testid="button-empty-add-ng-call">
-                <Plus className="w-4 h-4 mr-2" /> Log Call
-              </Button>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table data-testid="table-ng-follow-up-calls">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    {(isAdmin || isLeader) && <TableHead>Setter</TableHead>}
-                    <TableHead>Contact Name</TableHead>
-                    <TableHead>Phone</TableHead>
-                    <TableHead>Spoke To</TableHead>
-                    <TableHead>Duration</TableHead>
-                    <TableHead>Outcome</TableHead>
-                    <TableHead>Follow-Up</TableHead>
-                    <TableHead>Lead Source</TableHead>
-                    <TableHead className="w-[80px]">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {calls.map(call => (
-                    <TableRow
-                      key={call.id}
-                      className="cursor-pointer"
-                      onClick={() => setDetailCall(call)}
-                      data-testid={`row-ng-call-${call.id}`}
-                    >
-                      <TableCell data-testid={`text-ng-call-date-${call.id}`}>{call.callDate}</TableCell>
-                      {(isAdmin || isLeader) && <TableCell className="text-sm">{call.createdByName}</TableCell>}
-                      <TableCell data-testid={`text-ng-contact-${call.id}`}>{call.contactName}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{call.contactPhone || "-"}</TableCell>
-                      <TableCell>{call.spokeTo || "-"}</TableCell>
-                      <TableCell className="text-sm">
-                        {call.callDurationSeconds ? (
-                          <span className="flex items-center gap-1">
-                            <Clock className="w-3 h-3 text-muted-foreground" />
-                            {formatDuration(call.callDurationSeconds)}
-                          </span>
-                        ) : "-"}
-                      </TableCell>
-                      <TableCell>
-                        {call.callOutcome ? (
-                          <Badge className={`${OUTCOME_COLORS[call.callOutcome] || "bg-gray-400"} text-white`} data-testid={`badge-ng-outcome-${call.id}`}>
-                            {OUTCOME_OPTIONS.find(o => o.value === call.callOutcome)?.label || call.callOutcome}
-                          </Badge>
-                        ) : "-"}
-                      </TableCell>
-                      <TableCell>
-                        {call.followUpNeeded ? (
-                          <Badge variant="destructive" data-testid={`badge-ng-followup-${call.id}`}>
-                            {call.nextFollowUpDate || "Needed"}
-                          </Badge>
-                        ) : "-"}
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{call.leadSource || "-"}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={e => { e.stopPropagation(); openEdit(call); }}
-                            data-testid={`button-edit-ng-call-${call.id}`}
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={e => { e.stopPropagation(); setDeleteTarget(call); }}
-                            data-testid={`button-delete-ng-call-${call.id}`}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
 
       {showForm && (
         <NGCallFormDialog
@@ -318,7 +460,7 @@ function LeaderReviewDashboard({ stats, isLoading }: { stats: LeaderStats | unde
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-primary" />
+            <BarChart3 className="w-4 h-4 text-emerald-500" />
             Leader Review Stats
           </CardTitle>
         </CardHeader>
@@ -337,7 +479,7 @@ function LeaderReviewDashboard({ stats, isLoading }: { stats: LeaderStats | unde
     <Card data-testid="card-leader-review-stats">
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center gap-2">
-          <BarChart3 className="w-4 h-4 text-primary" />
+          <BarChart3 className="w-4 h-4 text-emerald-500" />
           Leader Review Stats
         </CardTitle>
       </CardHeader>
