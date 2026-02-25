@@ -5106,6 +5106,135 @@ ${signature}`;
     }
   });
 
+  // =================== LEADER CALL REVIEWS ===================
+
+  async function isLeaderOrAdmin(userId: number): Promise<boolean> {
+    const user = await storage.getUser(userId);
+    if (!user) return false;
+    if (user.role === "admin") return true;
+    if (user.isAppointmentSetterLeader) return true;
+    const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
+    return !!nigerianMember?.isAppointmentSetterLeader;
+  }
+
+  app.post("/api/nigerian-follow-ups/:id/review", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await isLeaderOrAdmin(req.session.userId!))) return res.status(403).json({ message: "Only leaders and admins can log reviews" });
+      const call = await storage.getNigerianFollowUpCall(Number(req.params.id));
+      if (!call) return res.status(404).json({ message: "Call not found" });
+      const { recordingId, listenDurationSeconds, feedback } = req.body;
+      const review = await storage.createLeaderCallReview({
+        leaderUserId: req.session.userId!,
+        callId: call.id,
+        recordingId: recordingId || null,
+        listenDurationSeconds: listenDurationSeconds || 0,
+        feedback: feedback || null,
+      });
+      res.status(201).json(review);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/nigerian-follow-ups/:id/reviews", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const call = await storage.getNigerianFollowUpCall(Number(req.params.id));
+      if (!call) return res.status(404).json({ message: "Call not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const isLeader = await isLeaderOrAdmin(user.id);
+      if (!isLeader && call.createdById !== user.id) return res.status(403).json({ message: "Access denied" });
+      const reviews = await storage.getLeaderCallReviewsByCall(call.id);
+      const allUsers = await storage.getAllUsers();
+      const enriched = reviews.map(r => ({
+        ...r,
+        leaderName: allUsers.find(u => u.id === r.leaderUserId)?.name || "Unknown",
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/nigerian-follow-ups/:id/feedback", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await isLeaderOrAdmin(req.session.userId!))) return res.status(403).json({ message: "Only leaders and admins can give feedback" });
+      const call = await storage.getNigerianFollowUpCall(Number(req.params.id));
+      if (!call) return res.status(404).json({ message: "Call not found" });
+      const { feedback } = req.body;
+      if (!feedback || !feedback.trim()) return res.status(400).json({ message: "Feedback text is required" });
+      const review = await storage.createLeaderCallReview({
+        leaderUserId: req.session.userId!,
+        callId: call.id,
+        recordingId: null,
+        listenDurationSeconds: 0,
+        feedback: feedback.trim(),
+      });
+      res.status(201).json(review);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/nigerian-follow-ups/leader-stats", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await isLeaderOrAdmin(req.session.userId!))) return res.status(403).json({ message: "Access denied" });
+      const allReviews = await storage.getLeaderCallReviews();
+      const allCalls = await storage.getNigerianFollowUpCalls();
+
+      const now = new Date();
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const startOfWeek = new Date(now);
+      startOfWeek.setDate(now.getDate() - now.getDay());
+      startOfWeek.setHours(0, 0, 0, 0);
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+
+      const reviewsToday = allReviews.filter(r => new Date(r.reviewedAt) >= startOfToday);
+      const reviewsThisWeek = allReviews.filter(r => new Date(r.reviewedAt) >= startOfWeek);
+      const reviewsThisMonth = allReviews.filter(r => new Date(r.reviewedAt) >= startOfMonth);
+
+      const uniqueCallsReviewedToday = new Set(reviewsToday.map(r => r.callId)).size;
+      const uniqueCallsReviewedThisWeek = new Set(reviewsThisWeek.map(r => r.callId)).size;
+      const uniqueCallsReviewedAllTime = new Set(allReviews.map(r => r.callId)).size;
+
+      const listenSecondsToday = reviewsToday.reduce((sum, r) => sum + (r.listenDurationSeconds || 0), 0);
+      const listenSecondsThisWeek = reviewsThisWeek.reduce((sum, r) => sum + (r.listenDurationSeconds || 0), 0);
+      const listenSecondsThisMonth = reviewsThisMonth.reduce((sum, r) => sum + (r.listenDurationSeconds || 0), 0);
+
+      const feedbackToday = reviewsToday.filter(r => r.feedback).length;
+      const feedbackThisWeek = reviewsThisWeek.filter(r => r.feedback).length;
+      const feedbackAllTime = allReviews.filter(r => r.feedback).length;
+
+      const totalSetterCallingSeconds = allCalls.reduce((sum, c) => sum + (c.callDurationSeconds || 0), 0);
+
+      const recentReviews = allReviews.slice(0, 20);
+      const allUsers = await storage.getAllUsers();
+      const enrichedRecent = recentReviews.map(r => {
+        const call = allCalls.find(c => c.id === r.callId);
+        return {
+          ...r,
+          leaderName: allUsers.find(u => u.id === r.leaderUserId)?.name || "Unknown",
+          contactName: call?.contactName || "Unknown",
+          setterName: allUsers.find(u => u.id === call?.createdById)?.name || "Unknown",
+        };
+      });
+
+      res.json({
+        callsReviewed: { today: uniqueCallsReviewedToday, thisWeek: uniqueCallsReviewedThisWeek, allTime: uniqueCallsReviewedAllTime },
+        listenHours: {
+          today: Math.round(listenSecondsToday / 36) / 100,
+          thisWeek: Math.round(listenSecondsThisWeek / 36) / 100,
+          thisMonth: Math.round(listenSecondsThisMonth / 36) / 100,
+        },
+        feedbackGiven: { today: feedbackToday, thisWeek: feedbackThisWeek, allTime: feedbackAllTime },
+        totalSetterCallingHours: Math.round(totalSetterCallingSeconds / 36) / 100,
+        recentReviews: enrichedRecent,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // =================== SALES MEETING HISTORY ===================
 
   app.get("/api/sales/meeting-history", requireAuth, async (req: Request, res: Response) => {

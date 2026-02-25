@@ -762,6 +762,7 @@ export const nigerianFollowUpCalls = pgTable("nigerian_follow_up_calls", {
   aiNotes: text("ai_notes"),
   aiNextSteps: text("ai_next_steps"),
   aiProcessing: boolean("ai_processing").default(false),
+  callDurationSeconds: integer("call_duration_seconds"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -779,6 +780,20 @@ export const nigerianFollowUpRecordings = pgTable("nigerian_follow_up_recordings
 });
 
 export type NigerianFollowUpRecording = typeof nigerianFollowUpRecordings.$inferSelect;
+
+export const leaderCallReviews = pgTable("leader_call_reviews", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  leaderUserId: integer("leader_user_id").references(() => users.id).notNull(),
+  callId: integer("call_id").references(() => nigerianFollowUpCalls.id, { onDelete: "cascade" }).notNull(),
+  recordingId: integer("recording_id").references(() => nigerianFollowUpRecordings.id, { onDelete: "set null" }),
+  listenDurationSeconds: integer("listen_duration_seconds").default(0).notNull(),
+  feedback: text("feedback"),
+  reviewedAt: timestamp("reviewed_at").defaultNow().notNull(),
+});
+
+export const insertLeaderCallReviewSchema = createInsertSchema(leaderCallReviews).omit({ id: true, reviewedAt: true });
+export type LeaderCallReview = typeof leaderCallReviews.$inferSelect;
+export type InsertLeaderCallReview = z.infer<typeof insertLeaderCallReviewSchema>;
 
 export const opsCallLogs = pgTable("ops_call_logs", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),

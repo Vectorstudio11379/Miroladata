@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -17,13 +17,18 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   PhoneCall, Plus, Pencil, Trash2, Upload, FileAudio, X,
-  Sparkles, Loader2, Play, Pause,
+  Sparkles, Loader2, Check, Clock, MessageSquare, Eye, Headphones,
+  BarChart3, Send,
 } from "lucide-react";
-import type { NigerianFollowUpCall, NigerianFollowUpRecording } from "@shared/schema";
+import type { NigerianFollowUpCall, NigerianFollowUpRecording, LeaderCallReview } from "@shared/schema";
 
 type EnrichedCall = NigerianFollowUpCall & {
   createdByName: string;
   recordings?: NigerianFollowUpRecording[];
+};
+
+type EnrichedReview = LeaderCallReview & {
+  leaderName: string;
 };
 
 type FollowUpStats = {
@@ -32,6 +37,14 @@ type FollowUpStats = {
   callsThisMonth: number;
   pendingFollowUps: number;
   outcomeBreakdown: Record<string, number>;
+};
+
+type LeaderStats = {
+  callsReviewed: { today: number; thisWeek: number; allTime: number };
+  listenHours: { today: number; thisWeek: number; thisMonth: number };
+  feedbackGiven: { today: number; thisWeek: number; allTime: number };
+  totalSetterCallingHours: number;
+  recentReviews: Array<EnrichedReview & { contactName: string; setterName: string }>;
 };
 
 const OUTCOME_OPTIONS = [
@@ -56,10 +69,21 @@ const OUTCOME_COLORS: Record<string, string> = {
   other: "bg-gray-400",
 };
 
+function formatDuration(seconds: number | null | undefined): string {
+  if (!seconds) return "-";
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
 export default function NigerianFollowUpPage() {
   const { user } = useAuth();
   const { toast } = useToast();
   const isAdmin = user?.role === "admin";
+  const isLeader = user?.isAppointmentSetterLeader || isAdmin;
   const [showForm, setShowForm] = useState(false);
   const [editTarget, setEditTarget] = useState<EnrichedCall | null>(null);
   const [detailCall, setDetailCall] = useState<EnrichedCall | null>(null);
@@ -71,6 +95,11 @@ export default function NigerianFollowUpPage() {
 
   const { data: calls, isLoading: callsLoading } = useQuery<EnrichedCall[]>({
     queryKey: ["/api/nigerian-follow-ups"],
+  });
+
+  const { data: leaderStats, isLoading: leaderStatsLoading } = useQuery<LeaderStats>({
+    queryKey: ["/api/nigerian-follow-ups/leader-stats"],
+    enabled: !!isLeader,
   });
 
   const deleteMutation = useMutation({
@@ -109,6 +138,10 @@ export default function NigerianFollowUpPage() {
           Log Call
         </Button>
       </div>
+
+      {isLeader && (
+        <LeaderReviewDashboard stats={leaderStats} isLoading={leaderStatsLoading} />
+      )}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {statsLoading ? (
@@ -164,10 +197,11 @@ export default function NigerianFollowUpPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Date</TableHead>
-                    {isAdmin && <TableHead>Setter</TableHead>}
+                    {(isAdmin || isLeader) && <TableHead>Setter</TableHead>}
                     <TableHead>Contact Name</TableHead>
                     <TableHead>Phone</TableHead>
                     <TableHead>Spoke To</TableHead>
+                    <TableHead>Duration</TableHead>
                     <TableHead>Outcome</TableHead>
                     <TableHead>Follow-Up</TableHead>
                     <TableHead>Lead Source</TableHead>
@@ -183,10 +217,18 @@ export default function NigerianFollowUpPage() {
                       data-testid={`row-ng-call-${call.id}`}
                     >
                       <TableCell data-testid={`text-ng-call-date-${call.id}`}>{call.callDate}</TableCell>
-                      {isAdmin && <TableCell className="text-sm">{call.createdByName}</TableCell>}
+                      {(isAdmin || isLeader) && <TableCell className="text-sm">{call.createdByName}</TableCell>}
                       <TableCell data-testid={`text-ng-contact-${call.id}`}>{call.contactName}</TableCell>
                       <TableCell className="text-sm text-muted-foreground">{call.contactPhone || "-"}</TableCell>
                       <TableCell>{call.spokeTo || "-"}</TableCell>
+                      <TableCell className="text-sm">
+                        {call.callDurationSeconds ? (
+                          <span className="flex items-center gap-1">
+                            <Clock className="w-3 h-3 text-muted-foreground" />
+                            {formatDuration(call.callDurationSeconds)}
+                          </span>
+                        ) : "-"}
+                      </TableCell>
                       <TableCell>
                         {call.callOutcome ? (
                           <Badge className={`${OUTCOME_COLORS[call.callOutcome] || "bg-gray-400"} text-white`} data-testid={`badge-ng-outcome-${call.id}`}>
@@ -243,6 +285,7 @@ export default function NigerianFollowUpPage() {
           call={detailCall}
           onClose={() => setDetailCall(null)}
           onEdit={() => openEdit(detailCall)}
+          isLeader={!!isLeader}
         />
       )}
 
@@ -269,6 +312,107 @@ export default function NigerianFollowUpPage() {
   );
 }
 
+function LeaderReviewDashboard({ stats, isLoading }: { stats: LeaderStats | undefined; isLoading: boolean }) {
+  if (isLoading) {
+    return (
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base flex items-center gap-2">
+            <BarChart3 className="w-4 h-4 text-primary" />
+            Leader Review Stats
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-20" />)}
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (!stats) return null;
+
+  return (
+    <Card data-testid="card-leader-review-stats">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base flex items-center gap-2">
+          <BarChart3 className="w-4 h-4 text-primary" />
+          Leader Review Stats
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="bg-muted/50 rounded-lg p-3" data-testid="stat-calls-reviewed">
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
+              <Eye className="w-3 h-3" /> Calls Reviewed
+            </div>
+            <p className="text-xl font-bold">{stats.callsReviewed.allTime}</p>
+            <p className="text-xs text-muted-foreground">
+              Today: {stats.callsReviewed.today} | Week: {stats.callsReviewed.thisWeek}
+            </p>
+          </div>
+          <div className="bg-muted/50 rounded-lg p-3" data-testid="stat-listen-hours">
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
+              <Headphones className="w-3 h-3" /> Listening Hours
+            </div>
+            <p className="text-xl font-bold">{stats.listenHours.thisMonth}h</p>
+            <p className="text-xs text-muted-foreground">
+              Today: {stats.listenHours.today}h | Week: {stats.listenHours.thisWeek}h
+            </p>
+          </div>
+          <div className="bg-muted/50 rounded-lg p-3" data-testid="stat-feedback-given">
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
+              <MessageSquare className="w-3 h-3" /> Feedback Given
+            </div>
+            <p className="text-xl font-bold">{stats.feedbackGiven.allTime}</p>
+            <p className="text-xs text-muted-foreground">
+              Today: {stats.feedbackGiven.today} | Week: {stats.feedbackGiven.thisWeek}
+            </p>
+          </div>
+          <div className="bg-muted/50 rounded-lg p-3" data-testid="stat-setter-calling-hours">
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
+              <PhoneCall className="w-3 h-3" /> Total Setter Calling
+            </div>
+            <p className="text-xl font-bold">{stats.totalSetterCallingHours}h</p>
+            <p className="text-xs text-muted-foreground">All setters combined</p>
+          </div>
+        </div>
+
+        {stats.recentReviews.length > 0 && (
+          <div>
+            <p className="text-xs text-muted-foreground mb-2">Recent Reviews</p>
+            <div className="space-y-1.5 max-h-[200px] overflow-y-auto">
+              {stats.recentReviews.slice(0, 8).map(r => (
+                <div key={r.id} className="flex items-center justify-between text-sm bg-muted/30 rounded px-3 py-1.5" data-testid={`recent-review-${r.id}`}>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-medium truncate">{r.contactName}</span>
+                    <span className="text-xs text-muted-foreground">by {r.setterName}</span>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0 text-xs text-muted-foreground">
+                    {r.listenDurationSeconds > 0 && (
+                      <span className="flex items-center gap-1">
+                        <Headphones className="w-3 h-3" />
+                        {formatDuration(r.listenDurationSeconds)}
+                      </span>
+                    )}
+                    {r.feedback && (
+                      <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                        <MessageSquare className="w-2.5 h-2.5 mr-0.5" /> Feedback
+                      </Badge>
+                    )}
+                    <span>{new Date(r.reviewedAt).toLocaleDateString()}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function NGCallFormDialog({ call, onClose }: {
   call: EnrichedCall | null;
   onClose: () => void;
@@ -286,6 +430,7 @@ function NGCallFormDialog({ call, onClose }: {
     followUpNeeded: call?.followUpNeeded ?? true,
     nextFollowUpDate: call?.nextFollowUpDate || "",
     leadSource: call?.leadSource || "",
+    callDurationMinutes: call?.callDurationSeconds ? String(Math.round(call.callDurationSeconds / 60)) : "",
   });
 
   const [stagedFiles, setStagedFiles] = useState<File[]>([]);
@@ -329,10 +474,18 @@ function NGCallFormDialog({ call, onClose }: {
 
   const saveMutation = useMutation({
     mutationFn: async (data: typeof form) => {
+      const durationMinutes = data.callDurationMinutes ? parseInt(data.callDurationMinutes, 10) : null;
       const body = {
-        ...data,
+        contactName: data.contactName,
+        contactPhone: data.contactPhone,
+        spokeTo: data.spokeTo,
+        callDate: data.callDate,
+        callOutcome: data.callOutcome,
+        callNotes: data.callNotes,
         followUpNeeded: data.followUpNeeded,
         nextFollowUpDate: data.followUpNeeded ? data.nextFollowUpDate || null : null,
+        leadSource: data.leadSource,
+        callDurationSeconds: durationMinutes ? durationMinutes * 60 : null,
       };
       let savedId: number;
       if (isEdit) {
@@ -351,6 +504,7 @@ function NGCallFormDialog({ call, onClose }: {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/nigerian-follow-ups"] });
       queryClient.invalidateQueries({ queryKey: ["/api/nigerian-follow-ups/stats"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-follow-ups/leader-stats"] });
       toast({ title: isEdit ? "Call updated" : "Call logged" });
       onClose();
     },
@@ -412,7 +566,7 @@ function NGCallFormDialog({ call, onClose }: {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <Label>Call Outcome</Label>
               <Select value={form.callOutcome} onValueChange={v => update("callOutcome", v)}>
@@ -425,6 +579,17 @@ function NGCallFormDialog({ call, onClose }: {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+            <div>
+              <Label>Call Duration (minutes)</Label>
+              <Input
+                type="number"
+                min="0"
+                value={form.callDurationMinutes}
+                onChange={e => update("callDurationMinutes", e.target.value)}
+                placeholder="e.g. 15"
+                data-testid="input-ng-call-duration"
+              />
             </div>
             <div>
               <Label>Lead Source</Label>
@@ -517,17 +682,122 @@ function NGCallFormDialog({ call, onClose }: {
   );
 }
 
-function NGCallDetailDialog({ call, onClose, onEdit }: {
+function TrackedAudioPlayer({ callId, recording, isLeader }: {
+  callId: number;
+  recording: NigerianFollowUpRecording;
+  isLeader: boolean;
+}) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const listenStartRef = useRef<number | null>(null);
+  const accumulatedRef = useRef(0);
+  const loggedRef = useRef(false);
+
+  const reviewMutation = useMutation({
+    mutationFn: async (duration: number) => {
+      await apiRequest("POST", `/api/nigerian-follow-ups/${callId}/review`, {
+        recordingId: recording.id,
+        listenDurationSeconds: duration,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-follow-ups", callId, "reviews"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-follow-ups/leader-stats"] });
+    },
+  });
+
+  const logListenTime = useCallback(() => {
+    if (listenStartRef.current !== null) {
+      accumulatedRef.current += Math.round((Date.now() - listenStartRef.current) / 1000);
+      listenStartRef.current = null;
+    }
+    if (accumulatedRef.current > 0 && !loggedRef.current) {
+      loggedRef.current = true;
+      reviewMutation.mutate(accumulatedRef.current);
+    }
+  }, []);
+
+  const handlePlay = () => {
+    listenStartRef.current = Date.now();
+    loggedRef.current = false;
+  };
+
+  const handlePause = () => {
+    if (listenStartRef.current !== null) {
+      accumulatedRef.current += Math.round((Date.now() - listenStartRef.current) / 1000);
+      listenStartRef.current = null;
+    }
+  };
+
+  const handleEnded = () => {
+    logListenTime();
+  };
+
+  useEffect(() => {
+    return () => {
+      if (listenStartRef.current !== null) {
+        accumulatedRef.current += Math.round((Date.now() - listenStartRef.current) / 1000);
+        listenStartRef.current = null;
+      }
+      if (accumulatedRef.current > 0 && !loggedRef.current) {
+        loggedRef.current = true;
+        const duration = accumulatedRef.current;
+        fetch(`/api/nigerian-follow-ups/${callId}/review`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ recordingId: recording.id, listenDurationSeconds: duration }),
+        }).catch(() => {});
+      }
+    };
+  }, [callId, recording.id]);
+
+  if (!isLeader) {
+    return (
+      <audio
+        src={`/api/nigerian-follow-ups/${callId}/recordings/${recording.id}/audio`}
+        controls
+        className="h-8 max-w-[200px]"
+        data-testid={`ng-audio-player-${recording.id}`}
+      />
+    );
+  }
+
+  return (
+    <audio
+      ref={audioRef}
+      src={`/api/nigerian-follow-ups/${callId}/recordings/${recording.id}/audio`}
+      controls
+      className="h-8 max-w-[200px]"
+      onPlay={handlePlay}
+      onPause={handlePause}
+      onEnded={handleEnded}
+      data-testid={`ng-audio-player-${recording.id}`}
+    />
+  );
+}
+
+function NGCallDetailDialog({ call, onClose, onEdit, isLeader }: {
   call: EnrichedCall;
   onClose: () => void;
   onEdit: () => void;
+  isLeader: boolean;
 }) {
-  const [playingId, setPlayingId] = useState<number | null>(null);
+  const { toast } = useToast();
+  const [feedbackText, setFeedbackText] = useState("");
 
   const { data: recordings, isLoading: recLoading } = useQuery<NigerianFollowUpRecording[]>({
     queryKey: ["/api/nigerian-follow-ups", call.id, "recordings"],
     queryFn: async () => {
       const res = await fetch(`/api/nigerian-follow-ups/${call.id}/recordings`, { credentials: "include" });
+      return res.json();
+    },
+  });
+
+  const { data: reviews, isLoading: reviewsLoading } = useQuery<EnrichedReview[]>({
+    queryKey: ["/api/nigerian-follow-ups", call.id, "reviews"],
+    queryFn: async () => {
+      const res = await fetch(`/api/nigerian-follow-ups/${call.id}/reviews`, { credentials: "include" });
+      if (!res.ok) return [];
       return res.json();
     },
   });
@@ -546,6 +816,27 @@ function NGCallDetailDialog({ call, onClose, onEdit }: {
     },
   });
   const c = liveCall || call;
+
+  const feedbackMutation = useMutation({
+    mutationFn: async (text: string) => {
+      await apiRequest("POST", `/api/nigerian-follow-ups/${call.id}/feedback`, { feedback: text });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-follow-ups", call.id, "reviews"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-follow-ups/leader-stats"] });
+      toast({ title: "Feedback submitted" });
+      setFeedbackText("");
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
+  const handleFeedbackSubmit = () => {
+    if (!feedbackText.trim()) return;
+    feedbackMutation.mutate(feedbackText.trim());
+  };
+
+  const reviewedRecordingIds = new Set((reviews || []).filter(r => r.recordingId && r.listenDurationSeconds > 0).map(r => r.recordingId));
+  const feedbackEntries = (reviews || []).filter(r => r.feedback);
 
   return (
     <Dialog open onOpenChange={onClose}>
@@ -585,6 +876,14 @@ function NGCallDetailDialog({ call, onClose, onEdit }: {
                 </Badge>
               ) : <p className="text-sm">-</p>}
             </div>
+            {c.callDurationSeconds && (
+              <div>
+                <p className="text-xs text-muted-foreground">Call Duration</p>
+                <p className="text-sm font-medium flex items-center gap-1">
+                  <Clock className="w-3 h-3" /> {formatDuration(c.callDurationSeconds)}
+                </p>
+              </div>
+            )}
             {c.leadSource && (
               <div>
                 <p className="text-xs text-muted-foreground">Lead Source</p>
@@ -643,14 +942,63 @@ function NGCallDetailDialog({ call, onClose, onEdit }: {
                   <div key={rec.id} className="flex items-center gap-2 bg-muted/50 rounded-lg p-2" data-testid={`ng-recording-${rec.id}`}>
                     <FileAudio className="w-4 h-4 text-primary shrink-0" />
                     <span className="text-sm truncate flex-1">{rec.originalName}</span>
-                    <audio
-                      src={`/api/nigerian-follow-ups/${call.id}/recordings/${rec.id}/audio`}
-                      controls
-                      className="h-8 max-w-[200px]"
-                      data-testid={`ng-audio-player-${rec.id}`}
-                    />
+                    {reviewedRecordingIds.has(rec.id) && (
+                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0 border-green-500/50 text-green-500">
+                        <Check className="w-2.5 h-2.5 mr-0.5" /> Reviewed
+                      </Badge>
+                    )}
+                    <TrackedAudioPlayer callId={call.id} recording={rec} isLeader={isLeader} />
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+
+          <div className="border-t pt-4">
+            <p className="text-xs text-muted-foreground mb-2 flex items-center gap-1">
+              <MessageSquare className="w-3 h-3" /> Leader Feedback
+            </p>
+
+            {reviewsLoading ? (
+              <Skeleton className="h-16 w-full" />
+            ) : feedbackEntries.length === 0 ? (
+              <p className="text-sm text-muted-foreground mb-3">No feedback yet.</p>
+            ) : (
+              <div className="space-y-2 mb-3 max-h-[200px] overflow-y-auto">
+                {feedbackEntries.map(r => (
+                  <div key={r.id} className="bg-muted/30 rounded-lg p-3" data-testid={`ng-feedback-${r.id}`}>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-medium">{r.leaderName}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {new Date(r.reviewedAt).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="text-sm whitespace-pre-wrap">{r.feedback}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {isLeader && (
+              <div className="flex gap-2">
+                <Textarea
+                  value={feedbackText}
+                  onChange={e => setFeedbackText(e.target.value)}
+                  placeholder="Write feedback for this call..."
+                  rows={2}
+                  className="flex-1"
+                  data-testid="input-ng-feedback"
+                />
+                <Button
+                  variant="default"
+                  size="icon"
+                  className="shrink-0 self-end"
+                  disabled={!feedbackText.trim() || feedbackMutation.isPending}
+                  onClick={handleFeedbackSubmit}
+                  data-testid="button-ng-submit-feedback"
+                >
+                  {feedbackMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                </Button>
               </div>
             )}
           </div>

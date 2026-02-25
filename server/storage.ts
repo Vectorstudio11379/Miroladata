@@ -39,8 +39,9 @@ import {
   salesFollowUpCalls, salesFollowUpRecordings, opsCallLogs, opsCallRecordings,
   type SalesFollowUpCall, type InsertSalesFollowUpCall, type SalesFollowUpRecording,
   type OpsCallLog, type InsertOpsCallLog, type OpsCallRecording,
-  nigerianFollowUpCalls, nigerianFollowUpRecordings,
+  nigerianFollowUpCalls, nigerianFollowUpRecordings, leaderCallReviews,
   type NigerianFollowUpCall, type InsertNigerianFollowUpCall, type NigerianFollowUpRecording,
+  type LeaderCallReview, type InsertLeaderCallReview,
   finalWalkthroughs,
   type FinalWalkthrough, type InsertFinalWalkthrough,
   partnerPackages,
@@ -278,6 +279,10 @@ export interface IStorage {
   getNigerianFollowUpRecordings(callId: number): Promise<NigerianFollowUpRecording[]>;
   getNigerianFollowUpRecording(id: number): Promise<NigerianFollowUpRecording | undefined>;
   updateNigerianFollowUpRecording(id: number, data: Partial<NigerianFollowUpRecording>): Promise<void>;
+
+  createLeaderCallReview(data: InsertLeaderCallReview): Promise<LeaderCallReview>;
+  getLeaderCallReviews(filters?: { leaderUserId?: number; callId?: number }): Promise<LeaderCallReview[]>;
+  getLeaderCallReviewsByCall(callId: number): Promise<LeaderCallReview[]>;
 
   createOpsCallLog(data: InsertOpsCallLog): Promise<OpsCallLog>;
   getOpsCallLogs(filters?: { contactType?: string; accountId?: number; partnerId?: number; callDirection?: string; createdById?: number }): Promise<OpsCallLog[]>;
@@ -1533,6 +1538,25 @@ export class DatabaseStorage implements IStorage {
 
   async updateNigerianFollowUpRecording(id: number, data: Partial<NigerianFollowUpRecording>): Promise<void> {
     await db.update(nigerianFollowUpRecordings).set(data).where(eq(nigerianFollowUpRecordings.id, id));
+  }
+
+  async createLeaderCallReview(data: InsertLeaderCallReview): Promise<LeaderCallReview> {
+    const [r] = await db.insert(leaderCallReviews).values(data).returning();
+    return r;
+  }
+
+  async getLeaderCallReviews(filters?: { leaderUserId?: number; callId?: number }): Promise<LeaderCallReview[]> {
+    const conditions = [];
+    if (filters?.leaderUserId) conditions.push(eq(leaderCallReviews.leaderUserId, filters.leaderUserId));
+    if (filters?.callId) conditions.push(eq(leaderCallReviews.callId, filters.callId));
+    if (conditions.length > 0) {
+      return db.select().from(leaderCallReviews).where(and(...conditions)).orderBy(desc(leaderCallReviews.reviewedAt));
+    }
+    return db.select().from(leaderCallReviews).orderBy(desc(leaderCallReviews.reviewedAt));
+  }
+
+  async getLeaderCallReviewsByCall(callId: number): Promise<LeaderCallReview[]> {
+    return db.select().from(leaderCallReviews).where(eq(leaderCallReviews.callId, callId)).orderBy(desc(leaderCallReviews.reviewedAt));
   }
 
   async createOpsCallLog(data: InsertOpsCallLog): Promise<OpsCallLog> {
