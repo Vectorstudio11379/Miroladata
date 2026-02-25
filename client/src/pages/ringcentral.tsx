@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -47,13 +47,70 @@ export default function RingCentralPage() {
     enabled: status?.connected === true,
   });
 
+  const [connecting, setConnecting] = useState(false);
+  const popupRef = useRef<Window | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+      if (popupRef.current && !popupRef.current.closed) popupRef.current.close();
+    };
+  }, []);
+
   const connectMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("GET", "/api/ringcentral/auth-url");
       const data = await res.json();
-      window.location.href = data.url;
+
+      const w = 600, h = 700;
+      const left = window.screenX + (window.outerWidth - w) / 2;
+      const top = window.screenY + (window.outerHeight - h) / 2;
+      const popup = window.open(data.url, "rc_auth", `width=${w},height=${h},left=${left},top=${top},toolbar=no,menubar=no`);
+      if (!popup) throw new Error("Popup blocked. Please allow popups for this site.");
+
+      popupRef.current = popup;
+      setConnecting(true);
+
+      return new Promise<void>((resolve, reject) => {
+        pollRef.current = setInterval(async () => {
+          try {
+            if (popup.closed) {
+              if (pollRef.current) clearInterval(pollRef.current);
+              setConnecting(false);
+              reject(new Error("Authorization window was closed"));
+              return;
+            }
+            const popupUrl = popup.location.href;
+            if (popupUrl && popupUrl.includes("code=")) {
+              if (pollRef.current) clearInterval(pollRef.current);
+              const params = new URLSearchParams(new URL(popupUrl).search);
+              const code = params.get("code");
+              const state = params.get("state");
+              popup.close();
+
+              if (code && state) {
+                const cbRes = await fetch(`/api/ringcentral/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`);
+                if (!cbRes.ok) throw new Error("Failed to complete authorization");
+                queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/status"] });
+                queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/phone-numbers"] });
+                toast({ title: "RingCentral connected successfully" });
+              }
+              setConnecting(false);
+              resolve();
+            }
+          } catch (e: any) {
+            if (e.name === "SecurityError") return;
+          }
+        }, 500);
+      });
     },
-    onError: (err: Error) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => {
+      setConnecting(false);
+      if (err.message !== "Authorization window was closed") {
+        toast({ title: "Error", description: err.message, variant: "destructive" });
+      }
+    },
   });
 
   const disconnectMutation = useMutation({
@@ -89,7 +146,7 @@ export default function RingCentralPage() {
         phonesLoading={phonesLoading}
         onConnect={() => connectMutation.mutate()}
         onDisconnect={() => disconnectMutation.mutate()}
-        connectPending={connectMutation.isPending}
+        connectPending={connectMutation.isPending || connecting}
         disconnectPending={disconnectMutation.isPending}
       />
 
@@ -227,7 +284,7 @@ function ConnectionPanel({
               data-testid="button-connect"
             >
               {connectPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Link2 className="w-4 h-4 mr-2" />}
-              Connect RingCentral
+              {connectPending ? "Connecting..." : "Connect RingCentral"}
             </Button>
           </div>
         )}
