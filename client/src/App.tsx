@@ -191,7 +191,6 @@ function AuthenticatedLayout() {
               <Route path="/sales/follow-ups" component={SalesFollowUpPage} />
               <Route path="/mirowatch" component={MirowatchPage} />
               <Route path="/admin/users" component={AdminUsers} />
-              <Route path="/admin/partner-applications">{() => <AdminUsers defaultTab="partners" />}</Route>
               <Route path="/admin/nigerian-team">{() => <AdminUsers defaultTab="nigerian" />}</Route>
               <Route path="/admin/fired-members">{() => <AdminUsers defaultTab="fired" />}</Route>
               <Route path="/miro-map" component={MiroMapPage} />
