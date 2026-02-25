@@ -1,0 +1,100 @@
+Goal: Make the loading bar update in real time during data curation.
+Constraint: DO NOT change the functionality, ordering, or logic of the existing data curation. That part is working. Only add progress reporting + UI updates.
+
+What I want visually
+
+When auto-curation starts, show:
+
+A progress bar that moves smoothly from 0 → 100%
+
+A label like x / total (example: 17 / 51 zip codes)
+
+Optional: current item label (example: Searching zip 08852...)
+
+The progress must update while the backend is running, not only at the end.
+
+Required architecture (choose ONE approach and implement fully)
+
+Preferred: Server-Sent Events (SSE) streaming progress updates from backend → frontend
+Alternative: WebSocket streaming
+Last resort: polling a progress endpoint (only if SSE/WebSocket truly can’t be used)
+
+Backend requirements (do not alter curation logic)
+
+Add a progress emitter that reports:
+
+{ "jobId": "...", "completed": 17, "total": 51, "current": "08852", "status": "running" }
+
+The curation process must remain the same, but you may wrap the existing loop with:
+
+create a jobId
+
+store progress in memory (Map/object) or lightweight store
+
+emit progress after each zip code completes
+
+Add endpoints:
+
+POST /curate/start → returns { jobId, total } and starts the existing curation
+
+GET /curate/progress/stream?jobId=... → SSE stream that sends progress events as they happen
+
+On completion, send a final event: { completed: total, status: "done" }
+
+On error, send: { status: "error", message: "..." }
+
+Frontend requirements
+
+When I click “Auto-Curate”:
+
+call /curate/start
+
+immediately open SSE stream to /curate/progress/stream?jobId=...
+
+update UI state on every incoming message:
+
+progress bar value = completed / total
+
+text = ${completed}/${total}
+
+show current zip / step text
+
+Stop button:
+
+stops UI listening and closes the stream (do not change curation logic unless we already have cancel support)
+
+Smooth updates:
+
+update at least once per zip completion
+
+use requestAnimationFrame or standard state updates so it visually moves and doesn’t freeze
+
+Critical anti-bug rules (the thing that’s probably failing now)
+
+Do NOT wait for the entire curation promise to finish before returning control to the UI.
+
+Do NOT compute progress only on the frontend.
+
+The backend must stream progress while it runs.
+
+Ensure the curation runs asynchronously (background task) while the SSE endpoint is free to keep sending events.
+
+Acceptance test
+
+With total = 51 zip codes:
+
+I should see 0/51 immediately
+
+I should see it increment like 1/51, 2/51… during the run
+
+Progress bar should visibly move the whole time
+
+At the end it must show 51/51 and stop
+
+Deliverables
+
+Show me the exact files changed and why
+
+Include a short “how to test” note
+
+Keep the curation logic untouched except for adding progress reporting calls
