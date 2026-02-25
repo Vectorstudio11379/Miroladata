@@ -5862,7 +5862,14 @@ ${signature}`;
     dest: miroBrainUploadsDir,
     limits: { fileSize: 50 * 1024 * 1024 },
     fileFilter: (_req, file, cb) => {
-      const allowed = [".mp3", ".mp4", ".wav", ".m4a", ".pdf", ".txt", ".doc", ".docx", ".csv"];
+      const allowed = [
+        ".mp3", ".mp4", ".wav", ".m4a", ".ogg", ".aac", ".webm", ".mov", ".avi",
+        ".pdf", ".txt", ".doc", ".docx", ".csv", ".rtf",
+        ".xlsx", ".xls", ".pptx", ".ppt",
+        ".json", ".xml", ".yaml", ".yml", ".md", ".html", ".htm",
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg",
+        ".js", ".ts", ".py", ".java", ".cpp", ".c", ".go", ".rb", ".php", ".sql",
+      ];
       const ext = path.extname(file.originalname).toLowerCase();
       cb(null, allowed.includes(ext));
     },
@@ -5880,41 +5887,102 @@ ${signature}`;
     });
   }, async (req: Request, res: Response) => {
     try {
-      if (!req.file) return res.status(400).json({ message: "No file uploaded. Allowed types: MP3, MP4, WAV, M4A, PDF, TXT, DOC, DOCX, CSV" });
+      if (!req.file) return res.status(400).json({ message: "No file uploaded. Supported: audio, video, images, PDF, documents, spreadsheets, code, and data files." });
 
       const ext = path.extname(req.file.originalname).toLowerCase();
       const filePath = req.file.path;
       let extractedText = "";
 
-      if ([".mp3", ".mp4", ".wav", ".m4a"].includes(ext)) {
+      const audioVideoExts = [".mp3", ".mp4", ".wav", ".m4a", ".ogg", ".aac", ".webm", ".mov", ".avi"];
+      const imageExts = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
+      const plainTextExts = [".txt", ".csv", ".json", ".xml", ".yaml", ".yml", ".md", ".html", ".htm", ".rtf", ".svg", ".js", ".ts", ".py", ".java", ".cpp", ".c", ".go", ".rb", ".php", ".sql", ".doc", ".docx"];
+
+      if (audioVideoExts.includes(ext)) {
         try {
           const transcription = await transcribeAudioFile(filePath);
           extractedText = `[Audio/Video Transcription of "${req.file.originalname}"]\n\n${transcription}`;
         } catch (err: any) {
           extractedText = `[Failed to transcribe "${req.file.originalname}": ${err.message}]`;
         }
-      } else if (ext === ".txt" || ext === ".csv") {
-        extractedText = `[Content of "${req.file.originalname}"]\n\n${fs.readFileSync(filePath, "utf-8")}`;
-      } else if (ext === ".pdf") {
-        const raw = fs.readFileSync(filePath);
-        let text = "";
-        const str = raw.toString("utf-8");
-        const streamMatches = str.match(/stream\r?\n([\s\S]*?)endstream/g);
-        if (streamMatches) {
-          for (const m of streamMatches) {
-            const inner = m.replace(/^stream\r?\n/, "").replace(/endstream$/, "");
-            const cleaned = inner.replace(/[^\x20-\x7E\n\r\t]/g, " ").replace(/\s+/g, " ").trim();
-            if (cleaned.length > 20) text += cleaned + "\n";
-          }
+      } else if (imageExts.includes(ext)) {
+        try {
+          const imageBuffer = fs.readFileSync(filePath);
+          const base64Image = imageBuffer.toString("base64");
+          const mimeType = ext === ".png" ? "image/png" : ext === ".gif" ? "image/gif" : ext === ".webp" ? "image/webp" : "image/jpeg";
+          const { openai: oaiClient } = await import("./replit_integrations/audio/client");
+          const visionResponse = await oaiClient.chat.completions.create({
+            model: "gpt-5.2",
+            messages: [
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: `Analyze this image thoroughly. Describe what you see in detail. Extract ALL visible text (OCR). If it's a chart, table, diagram, or infographic, describe the data and structure. If it's a screenshot, describe the UI and any visible content. Provide as much useful information as possible for a business knowledge base.` },
+                  { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64Image}` } },
+                ],
+              },
+            ],
+            max_completion_tokens: 2048,
+          });
+          const description = visionResponse.choices[0]?.message?.content || "[No description generated]";
+          extractedText = `[Image Analysis of "${req.file.originalname}"]\n\n${description}`;
+        } catch (err: any) {
+          extractedText = `[Failed to analyze image "${req.file.originalname}": ${err.message}]`;
         }
-        if (text.trim().length < 50) {
+      } else if (ext === ".pdf") {
+        try {
+          const pdfParse = (await import("pdf-parse")).default;
+          const pdfBuffer = fs.readFileSync(filePath);
+          const pdfData = await pdfParse(pdfBuffer);
+          const text = pdfData.text?.trim() || "";
+          extractedText = `[Content of "${req.file.originalname}" (${pdfData.numpages} pages)]\n\n${text || "[Could not extract text from PDF - the file may be image-based]"}`;
+        } catch (err: any) {
+          const raw = fs.readFileSync(filePath);
+          const str = raw.toString("utf-8");
           const fallback = str.replace(/[^\x20-\x7E\n\r\t]/g, " ").replace(/\s{3,}/g, "\n").trim();
           const lines = fallback.split("\n").filter(l => l.trim().length > 10 && !/^[%\/\[\]<>{}()]+$/.test(l.trim()));
-          text = lines.join("\n");
+          extractedText = `[Content of "${req.file.originalname}"]\n\n${lines.join("\n") || "[Could not extract text from PDF]"}`;
         }
-        extractedText = `[Content of "${req.file.originalname}"]\n\n${text || "[Could not extract text from PDF - the file may be image-based]"}`;
-      } else {
+      } else if (ext === ".xlsx" || ext === ".xls") {
+        try {
+          const XLSX = await import("xlsx");
+          const workbook = XLSX.readFile(filePath);
+          const sheets: string[] = [];
+          for (const sheetName of workbook.SheetNames) {
+            const sheet = workbook.Sheets[sheetName];
+            const csv = XLSX.utils.sheet_to_csv(sheet);
+            sheets.push(`--- Sheet: ${sheetName} ---\n${csv}`);
+          }
+          extractedText = `[Spreadsheet Content of "${req.file.originalname}" (${workbook.SheetNames.length} sheets)]\n\n${sheets.join("\n\n")}`;
+        } catch (err: any) {
+          extractedText = `[Failed to parse spreadsheet "${req.file.originalname}": ${err.message}]`;
+        }
+      } else if (ext === ".pptx" || ext === ".ppt") {
+        try {
+          const JSZip = (await import("jszip")).default;
+          const zipBuffer = fs.readFileSync(filePath);
+          const zip = await JSZip.loadAsync(zipBuffer);
+          const slideTexts: string[] = [];
+          const slideFiles = Object.keys(zip.files).filter(f => f.match(/ppt\/slides\/slide\d+\.xml/)).sort();
+          for (const slideFile of slideFiles) {
+            const content = await zip.files[slideFile].async("text");
+            const texts = content.match(/<a:t>([\s\S]*?)<\/a:t>/g);
+            if (texts) {
+              const slideText = texts.map(t => t.replace(/<\/?a:t>/g, "")).join(" ");
+              slideTexts.push(slideText);
+            }
+          }
+          extractedText = `[Presentation Content of "${req.file.originalname}" (${slideFiles.length} slides)]\n\n${slideTexts.map((t, i) => `Slide ${i + 1}: ${t}`).join("\n\n") || "[No text content found in presentation]"}`;
+        } catch (err: any) {
+          extractedText = `[Failed to parse presentation "${req.file.originalname}": ${err.message}]`;
+        }
+      } else if (plainTextExts.includes(ext)) {
         extractedText = `[Content of "${req.file.originalname}"]\n\n${fs.readFileSync(filePath, "utf-8")}`;
+      } else {
+        try {
+          extractedText = `[Content of "${req.file.originalname}"]\n\n${fs.readFileSync(filePath, "utf-8")}`;
+        } catch {
+          extractedText = `[Unable to extract text from "${req.file.originalname}" - unsupported binary format]`;
+        }
       }
 
       try { fs.unlinkSync(filePath); } catch {}

@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   Brain, Send, Sparkles, Loader2, BarChart3, Users, Building2,
   TrendingUp, AlertTriangle, Lightbulb, RotateCcw, History, Trash2,
-  Paperclip, X, FileAudio, FileVideo, FileText, File,
+  Paperclip, X, FileAudio, FileVideo, FileText, File, FileImage, FileSpreadsheet, FileCode, Presentation,
   BookOpen, ChevronDown, ChevronUp,
 } from "lucide-react";
 import {
@@ -184,9 +184,13 @@ export default function MiroBrainPage() {
   };
 
   const getFileIcon = (type: string) => {
-    if (["mp3", "wav", "m4a"].includes(type)) return FileAudio;
-    if (["mp4"].includes(type)) return FileVideo;
-    if (["pdf", "txt", "doc", "docx", "csv"].includes(type)) return FileText;
+    if (["mp3", "wav", "m4a", "ogg", "aac"].includes(type)) return FileAudio;
+    if (["mp4", "webm", "mov", "avi"].includes(type)) return FileVideo;
+    if (["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(type)) return FileImage;
+    if (["xlsx", "xls"].includes(type)) return FileSpreadsheet;
+    if (["pptx", "ppt"].includes(type)) return Presentation;
+    if (["js", "ts", "py", "java", "cpp", "c", "go", "rb", "php", "sql"].includes(type)) return FileCode;
+    if (["pdf", "txt", "doc", "docx", "csv", "json", "xml", "yaml", "yml", "md", "html", "htm", "rtf"].includes(type)) return FileText;
     return File;
   };
 
@@ -415,7 +419,7 @@ export default function MiroBrainPage() {
             <div className="border-t border-border divide-y divide-border max-h-[300px] overflow-auto">
               {(!knowledgeEntries || knowledgeEntries.length === 0) && (
                 <div className="px-4 py-6 text-center text-sm text-muted-foreground">
-                  No knowledge entries yet. Click "Teach" to upload files (MP3, MP4, PDF, TXT, CSV) for MiroBrain to learn from.
+                  No knowledge entries yet. Click "Teach" to upload files for MiroBrain to learn from. Supports images, audio, video, PDFs, spreadsheets, presentations, documents, code, and data files.
                 </div>
               )}
               {knowledgeEntries?.map(entry => (
@@ -593,7 +597,7 @@ export default function MiroBrainPage() {
                 ref={fileInputRef}
                 type="file"
                 className="hidden"
-                accept=".mp3,.mp4,.wav,.m4a,.pdf,.txt,.doc,.docx,.csv"
+                accept=".mp3,.mp4,.wav,.m4a,.ogg,.aac,.webm,.mov,.avi,.pdf,.txt,.doc,.docx,.csv,.rtf,.xlsx,.xls,.pptx,.ppt,.json,.xml,.yaml,.yml,.md,.html,.htm,.png,.jpg,.jpeg,.gif,.webp,.svg,.js,.ts,.py,.java,.cpp,.c,.go,.rb,.php,.sql"
                 onChange={handleFileUpload}
                 data-testid="input-file-upload"
               />
