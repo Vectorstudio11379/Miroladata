@@ -1423,6 +1423,9 @@ export async function registerRoutes(
       if (typeof isAppointmentSetterLeader !== "boolean") {
         return res.status(400).json({ message: "isAppointmentSetterLeader must be a boolean" });
       }
+      if (isAppointmentSetterLeader) {
+        await db.update(users).set({ isAppointmentSetterLeader: false }).where(eq(users.isAppointmentSetterLeader, true));
+      }
       await db.update(users).set({ isAppointmentSetterLeader }).where(eq(users.id, userId));
       const updated = await storage.getUser(userId);
       res.json({ id: updated!.id, username: updated!.username, name: updated!.name, isAppointmentSetterLeader: updated!.isAppointmentSetterLeader });

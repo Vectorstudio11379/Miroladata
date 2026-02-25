@@ -916,6 +916,59 @@ export default function AdminUsers() {
         <p className="text-muted-foreground mt-1">Review account requests and manage team member permissions</p>
       </div>
 
+      {currentUser?.role === "admin" && (
+        <Card className="border-amber-500/40 bg-amber-500/5" data-testid="card-setter-leader-assignment">
+          <CardContent className="p-4 sm:p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-10 w-10 rounded-lg bg-amber-500/15 flex items-center justify-center shrink-0">
+                  <Crown className="w-5 h-5 text-amber-500" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-semibold text-sm">Appointment Setter Leader</h3>
+                  <p className="text-xs text-muted-foreground">Receives zero-booking alerts and login notifications</p>
+                </div>
+              </div>
+              <div className="sm:ml-auto flex items-center gap-3">
+                {(() => {
+                  const currentLeader = users?.find(u => u.isAppointmentSetterLeader);
+                  const teamMembers = users?.filter(u => u.role !== "admin" && !u.firedAt) || [];
+                  return (
+                    <Select
+                      value={currentLeader ? String(currentLeader.id) : "none"}
+                      onValueChange={(val) => {
+                        if (val === "none") {
+                          if (currentLeader) {
+                            toggleSetterLeaderMutation.mutate({ userId: currentLeader.id, value: false });
+                          }
+                        } else {
+                          toggleSetterLeaderMutation.mutate({ userId: Number(val), value: true });
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="w-[220px]" data-testid="select-setter-leader">
+                        <SelectValue placeholder="Select a team member" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">No one assigned</SelectItem>
+                        {teamMembers.map(u => (
+                          <SelectItem key={u.id} value={String(u.id)} data-testid={`option-setter-leader-${u.id}`}>
+                            {u.name || u.username}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  );
+                })()}
+                {toggleSetterLeaderMutation.isPending && (
+                  <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
+                )}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="flex-wrap h-auto gap-1">
           <TabsTrigger value="requests" className="gap-2" data-testid="tab-requests">
