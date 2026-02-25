@@ -51,6 +51,54 @@ interface ScrapeResult {
   leads: ScrapedLead[];
 }
 
+function TopScrollbar({ tableScrollRef }: { tableScrollRef: React.RefObject<HTMLDivElement | null> }) {
+  const topRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const syncing = useRef(false);
+
+  useEffect(() => {
+    const table = tableScrollRef.current;
+    if (!table || !innerRef.current || !topRef.current) return;
+
+    const syncWidth = () => {
+      if (innerRef.current && table) {
+        innerRef.current.style.width = table.scrollWidth + "px";
+      }
+    };
+    syncWidth();
+    const observer = new ResizeObserver(syncWidth);
+    observer.observe(table);
+
+    const onTableScroll = () => {
+      if (syncing.current) return;
+      syncing.current = true;
+      if (topRef.current) topRef.current.scrollLeft = table.scrollLeft;
+      syncing.current = false;
+    };
+    const onTopScroll = () => {
+      if (syncing.current) return;
+      syncing.current = true;
+      if (table) table.scrollLeft = topRef.current!.scrollLeft;
+      syncing.current = false;
+    };
+    table.addEventListener("scroll", onTableScroll);
+    topRef.current.addEventListener("scroll", onTopScroll);
+    const topEl = topRef.current;
+
+    return () => {
+      observer.disconnect();
+      table.removeEventListener("scroll", onTableScroll);
+      topEl?.removeEventListener("scroll", onTopScroll);
+    };
+  }, [tableScrollRef]);
+
+  return (
+    <div ref={topRef} className="overflow-x-auto" style={{ height: "12px", marginBottom: "-1px" }}>
+      <div ref={innerRef} style={{ height: "1px" }} />
+    </div>
+  );
+}
+
 export default function MiroscrapePage() {
   const { toast } = useToast();
   const [searchState, setSearchState] = useState("");
@@ -73,6 +121,7 @@ export default function MiroscrapePage() {
   const [viewingSessionId, setViewingSessionId] = useState<number | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
 
   const { data: sessions, isLoading: sessionsLoading } = useQuery<ScrapeSession[]>({
     queryKey: ["/api/miroscrape/sessions"],
@@ -619,7 +668,12 @@ export default function MiroscrapePage() {
           </div>
 
           {displayLeads.length > 0 ? (
-            <div className="border rounded-md overflow-x-auto">
+            <div>
+              <TopScrollbar tableScrollRef={tableScrollRef} />
+              <div
+                ref={tableScrollRef}
+                className="border rounded-md overflow-x-auto"
+              >
               <table className="w-full text-sm" data-testid="table-results">
                 <thead>
                   <tr className="border-b bg-muted/50">
@@ -696,6 +750,7 @@ export default function MiroscrapePage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           ) : (
             <Card>
