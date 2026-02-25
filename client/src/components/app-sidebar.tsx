@@ -30,7 +30,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, PhoneOutgoing, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo, BarChart3
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, PhoneOutgoing, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo, BarChart3, FileText
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -606,6 +606,14 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 )}
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild data-active={location === "/admin/daily-reports"}>
+                    <Link href="/admin/daily-reports" data-testid="link-daily-reports">
+                      <FileText className="w-4 h-4" />
+                      <span>Daily Reports</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

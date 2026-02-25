@@ -446,10 +446,24 @@ export default function FinalWalkthroughsPage() {
                   data-testid="input-upload-video"
                 />
                 {uploadFiles.length > 0 && (
-                  <div className="text-xs text-muted-foreground space-y-0.5">
-                    {uploadFiles.map((f, i) => (
-                      <p key={i}>{f.name} ({(f.size / 1024 / 1024).toFixed(1)} MB)</p>
-                    ))}
+                  <div className="text-xs text-muted-foreground space-y-1">
+                    {uploadFiles.map((f, i) => {
+                      const ext = f.name.split(".").pop()?.toLowerCase() || "";
+                      const isVideo = f.type.startsWith("video/") || ["mov", "mp4", "m4v", "avi", "mkv", "webm", "3gp"].includes(ext);
+                      return (
+                        <div key={i} className="flex items-center gap-2">
+                          {isVideo ? (
+                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-green-600 text-green-400 shrink-0">
+                              <Video className="w-3 h-3 mr-1" />Video
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0">File</Badge>
+                          )}
+                          <span className="truncate">{f.name}</span>
+                          <span className="shrink-0">({(f.size / 1024 / 1024).toFixed(1)} MB)</span>
+                        </div>
+                      );
+                    })}
                     <p className="font-medium">Total: {(totalUploadSize / 1024 / 1024).toFixed(1)} MB</p>
                     {totalUploadSize > 500 * 1024 * 1024 && (
                       <p className="text-red-400">Total file size exceeds 500MB limit.</p>

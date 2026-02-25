@@ -1460,9 +1460,20 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                           <SelectValue placeholder="Choose a partner..." />
                         </SelectTrigger>
                         <SelectContent>
-                          {(partners || []).filter(p => p.status === "active").map(p => (
-                            <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
-                          ))}
+                          {(partners || []).filter(p => p.status === "active").map(p => {
+                            const qs = (p as any).questionnaireStatus;
+                            return (
+                              <SelectItem key={p.id} value={String(p.id)}>
+                                <span className="flex items-center gap-2">
+                                  {p.name}
+                                  {qs === "approved" && <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-green-600 text-green-400">Approved</Badge>}
+                                  {qs === "submitted" && <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-amber-500 text-amber-400">Pending Review</Badge>}
+                                  {qs === "draft" && <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-red-500 text-red-400">Incomplete</Badge>}
+                                  {(qs === "not_started" || !qs) && <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-muted-foreground text-muted-foreground">No Questionnaire</Badge>}
+                                </span>
+                              </SelectItem>
+                            );
+                          })}
                         </SelectContent>
                       </Select>
                     </div>

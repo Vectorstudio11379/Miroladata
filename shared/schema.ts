@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, timestamp, boolean, jsonb, pgEnum, unique, real, doublePrecision } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, timestamp, boolean, jsonb, pgEnum, unique, real, doublePrecision, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -1242,3 +1242,31 @@ export const setterFeedback = pgTable("setter_feedback", {
 export const insertSetterFeedbackSchema = createInsertSchema(setterFeedback).omit({ id: true, createdAt: true, readAt: true });
 export type SetterFeedback = typeof setterFeedback.$inferSelect;
 export type InsertSetterFeedback = z.infer<typeof insertSetterFeedbackSchema>;
+
+export const dailyReportAssignments = pgTable("daily_report_assignments", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  nigerianMemberId: integer("nigerian_member_id").references(() => nigerianTeamMembers.id, { onDelete: "cascade" }).notNull(),
+  assignedBy: integer("assigned_by").references(() => users.id).notNull(),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertDailyReportAssignmentSchema = createInsertSchema(dailyReportAssignments).omit({ id: true, createdAt: true });
+export type DailyReportAssignment = typeof dailyReportAssignments.$inferSelect;
+export type InsertDailyReportAssignment = z.infer<typeof insertDailyReportAssignmentSchema>;
+
+export const dailyReports = pgTable("daily_reports", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  nigerianMemberId: integer("nigerian_member_id").references(() => nigerianTeamMembers.id, { onDelete: "cascade" }).notNull(),
+  reportDate: text("report_date").notNull(),
+  content: text("content").notNull(),
+  submittedAt: timestamp("submitted_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("daily_reports_member_date_idx").on(table.nigerianMemberId, table.reportDate),
+]);
+
+export const insertDailyReportSchema = createInsertSchema(dailyReports).omit({ id: true, createdAt: true, submittedAt: true });
+export type DailyReport = typeof dailyReports.$inferSelect;
+export type InsertDailyReport = z.infer<typeof insertDailyReportSchema>;

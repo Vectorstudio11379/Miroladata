@@ -78,6 +78,9 @@ import {
   type RingcentralToken, type InsertRingcentralToken,
   type RingcentralCallLog, type InsertRingcentralCallLog,
   type RingcentralSmsLog, type InsertRingcentralSmsLog,
+  dailyReports, dailyReportAssignments,
+  type DailyReport, type InsertDailyReport,
+  type DailyReportAssignment, type InsertDailyReportAssignment,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -402,6 +405,15 @@ export interface IStorage {
   deleteRcToken(userId: number): Promise<void>;
   getRcCallLogs(userId: number): Promise<RingcentralCallLog[]>;
   getRcSmsLogs(userId: number): Promise<RingcentralSmsLog[]>;
+
+  getDailyReports(filters?: { nigerianMemberId?: number; dateFrom?: string; dateTo?: string; month?: number; year?: number }): Promise<DailyReport[]>;
+  getDailyReport(id: number): Promise<DailyReport | undefined>;
+  createDailyReport(data: InsertDailyReport): Promise<DailyReport>;
+  getDailyReportByDateAndMember(nigerianMemberId: number, reportDate: string): Promise<DailyReport | undefined>;
+  getDailyReportAssignments(): Promise<DailyReportAssignment[]>;
+  createDailyReportAssignment(data: InsertDailyReportAssignment): Promise<DailyReportAssignment>;
+  updateDailyReportAssignment(id: number, data: Partial<DailyReportAssignment>): Promise<DailyReportAssignment | undefined>;
+  getDailyReportAssignmentByMember(nigerianMemberId: number): Promise<DailyReportAssignment | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2134,6 +2146,59 @@ export class DatabaseStorage implements IStorage {
 
   async getRcSmsLogs(userId: number): Promise<RingcentralSmsLog[]> {
     return db.select().from(ringcentralSmsLogs).where(eq(ringcentralSmsLogs.userId, userId)).orderBy(desc(ringcentralSmsLogs.createdAt));
+  }
+
+  async getDailyReports(filters?: { nigerianMemberId?: number; dateFrom?: string; dateTo?: string; month?: number; year?: number }): Promise<DailyReport[]> {
+    const conditions: any[] = [];
+    if (filters?.nigerianMemberId) conditions.push(eq(dailyReports.nigerianMemberId, filters.nigerianMemberId));
+    if (filters?.dateFrom) conditions.push(sql`${dailyReports.reportDate} >= ${filters.dateFrom}`);
+    if (filters?.dateTo) conditions.push(sql`${dailyReports.reportDate} <= ${filters.dateTo}`);
+    if (filters?.month && filters?.year) {
+      const monthStr = String(filters.month).padStart(2, "0");
+      conditions.push(sql`${dailyReports.reportDate} LIKE ${`${filters.year}-${monthStr}%`}`);
+    } else if (filters?.year) {
+      conditions.push(sql`${dailyReports.reportDate} LIKE ${`${filters.year}%`}`);
+    }
+    const query = conditions.length > 0
+      ? db.select().from(dailyReports).where(and(...conditions)).orderBy(desc(dailyReports.reportDate))
+      : db.select().from(dailyReports).orderBy(desc(dailyReports.reportDate));
+    return query;
+  }
+
+  async getDailyReport(id: number): Promise<DailyReport | undefined> {
+    const [report] = await db.select().from(dailyReports).where(eq(dailyReports.id, id));
+    return report;
+  }
+
+  async createDailyReport(data: InsertDailyReport): Promise<DailyReport> {
+    const [report] = await db.insert(dailyReports).values(data).returning();
+    return report;
+  }
+
+  async getDailyReportByDateAndMember(nigerianMemberId: number, reportDate: string): Promise<DailyReport | undefined> {
+    const [report] = await db.select().from(dailyReports).where(
+      and(eq(dailyReports.nigerianMemberId, nigerianMemberId), eq(dailyReports.reportDate, reportDate))
+    );
+    return report;
+  }
+
+  async getDailyReportAssignments(): Promise<DailyReportAssignment[]> {
+    return db.select().from(dailyReportAssignments).orderBy(desc(dailyReportAssignments.createdAt));
+  }
+
+  async createDailyReportAssignment(data: InsertDailyReportAssignment): Promise<DailyReportAssignment> {
+    const [assignment] = await db.insert(dailyReportAssignments).values(data).returning();
+    return assignment;
+  }
+
+  async updateDailyReportAssignment(id: number, data: Partial<DailyReportAssignment>): Promise<DailyReportAssignment | undefined> {
+    const [updated] = await db.update(dailyReportAssignments).set(data).where(eq(dailyReportAssignments.id, id)).returning();
+    return updated;
+  }
+
+  async getDailyReportAssignmentByMember(nigerianMemberId: number): Promise<DailyReportAssignment | undefined> {
+    const [assignment] = await db.select().from(dailyReportAssignments).where(eq(dailyReportAssignments.nigerianMemberId, nigerianMemberId));
+    return assignment;
   }
 }
 

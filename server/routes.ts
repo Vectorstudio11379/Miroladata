@@ -2931,7 +2931,13 @@ export async function registerRoutes(
   app.get("/api/partners", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "partners", "VIEW"))) return res.status(403).json({ message: "No access" });
     const partnersList = await storage.getPartners();
-    res.json(partnersList);
+    const questionnaires = await storage.getPartnerQuestionnaires();
+    const qByUserId = new Map(questionnaires.map(q => [q.userId, q.status]));
+    const enriched = partnersList.map(p => ({
+      ...p,
+      questionnaireStatus: p.userId ? (qByUserId.get(p.userId) || "not_started") : "not_started",
+    }));
+    res.json(enriched);
   });
 
   app.get("/api/partners/:id", requireAuth, async (req: Request, res: Response) => {
@@ -4081,7 +4087,7 @@ ${signature}`;
       const walkthroughs = await storage.getFinalWalkthroughs(filters);
       const allPartners = await storage.getPartners();
       const allAccounts = await storage.getCleaningAccounts();
-      const allUsers = await storage.getUsers();
+      const allUsers = await storage.getAllUsers();
       const enriched = walkthroughs.map(fw => ({
         ...fw,
         partnerName: fw.partnerId ? (allPartners.find(p => p.id === fw.partnerId)?.name || "Unknown") : null,
@@ -6958,6 +6964,184 @@ ${signature}`;
       res.status(500).json({ message: err.message });
     }
   });
+
+  // ==================== DAILY REPORTS ====================
+
+  app.get("/api/daily-reports", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const isAdmin = user.role === "admin";
+      const hasNigerianAccess = await checkVirtualSectionAccess(userId, "ADMIN", "nigerian_team", "VIEW");
+      const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
+      const isExecutive = nigerianMember?.hierarchyLevel === "executive";
+
+      if (!isAdmin && !hasNigerianAccess && !nigerianMember) {
+        return res.status(403).json({ message: "No access" });
+      }
+
+      const filters: any = {};
+      if (!isAdmin && !hasNigerianAccess && !isExecutive && nigerianMember) {
+        filters.nigerianMemberId = nigerianMember.id;
+      } else if (req.query.memberId) {
+        filters.nigerianMemberId = Number(req.query.memberId);
+      }
+      if (req.query.dateFrom) filters.dateFrom = req.query.dateFrom as string;
+      if (req.query.dateTo) filters.dateTo = req.query.dateTo as string;
+      if (req.query.month) filters.month = Number(req.query.month);
+      if (req.query.year) filters.year = Number(req.query.year);
+
+      const reports = await storage.getDailyReports(filters);
+      const allMembers = await storage.getNigerianTeamMembers();
+      const memberMap = new Map(allMembers.map(m => [m.id, m.name]));
+      const enriched = reports.map(r => ({
+        ...r,
+        memberName: memberMap.get(r.nigerianMemberId) || "Unknown",
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/daily-reports", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
+      if (!nigerianMember) return res.status(403).json({ message: "Only Nigerian team members can submit daily reports" });
+
+      const assignment = await storage.getDailyReportAssignmentByMember(nigerianMember.id);
+      if (!assignment || !assignment.active) {
+        return res.status(403).json({ message: "You are not assigned to submit daily reports" });
+      }
+
+      const reportDate = req.body.reportDate;
+      const content = req.body.content;
+      if (!reportDate || !content) return res.status(400).json({ message: "Report date and content are required" });
+
+      const existing = await storage.getDailyReportByDateAndMember(nigerianMember.id, reportDate);
+      if (existing) return res.status(400).json({ message: "You have already submitted a report for this date" });
+
+      const report = await storage.createDailyReport({
+        userId,
+        nigerianMemberId: nigerianMember.id,
+        reportDate,
+        content,
+      });
+
+      const user = await storage.getUser(userId);
+      await storage.createActivityLog({
+        userId,
+        userName: user?.username || "Unknown",
+        action: "Submitted daily report",
+        category: "nigerian_team",
+        details: `Daily report for ${reportDate}`,
+      });
+
+      res.status(201).json(report);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/daily-reports/my-status", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const nigerianMember = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
+      if (!nigerianMember) return res.json({ assigned: false, submittedToday: false });
+
+      const assignment = await storage.getDailyReportAssignmentByMember(nigerianMember.id);
+      if (!assignment || !assignment.active) return res.json({ assigned: false, submittedToday: false });
+
+      const today = new Date().toISOString().split("T")[0];
+      const todayReport = await storage.getDailyReportByDateAndMember(nigerianMember.id, today);
+      res.json({ assigned: true, submittedToday: !!todayReport, todayReport: todayReport || null, nigerianMemberId: nigerianMember.id });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/daily-report-assignments", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const isAdmin = user.role === "admin";
+      const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
+      const isExecutive = nigerianMember?.hierarchyLevel === "executive";
+
+      if (!isAdmin && !isExecutive) {
+        return res.status(403).json({ message: "No access" });
+      }
+
+      const assignments = await storage.getDailyReportAssignments();
+      const allMembers = await storage.getNigerianTeamMembers();
+      const memberMap = new Map(allMembers.map(m => [m.id, m.name]));
+      const enriched = assignments.map(a => ({
+        ...a,
+        memberName: memberMap.get(a.nigerianMemberId) || "Unknown",
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/daily-report-assignments", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const isAdmin = user.role === "admin";
+      const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
+      const isExecutive = nigerianMember?.hierarchyLevel === "executive";
+
+      if (!isAdmin && !isExecutive) {
+        return res.status(403).json({ message: "No access" });
+      }
+
+      const nigerianMemberId = Number(req.body.nigerianMemberId);
+      if (!nigerianMemberId) return res.status(400).json({ message: "Nigerian member ID required" });
+
+      const existing = await storage.getDailyReportAssignmentByMember(nigerianMemberId);
+      if (existing) {
+        const updated = await storage.updateDailyReportAssignment(existing.id, { active: true });
+        return res.json(updated);
+      }
+
+      const assignment = await storage.createDailyReportAssignment({
+        nigerianMemberId,
+        assignedBy: userId,
+        active: true,
+      });
+      res.status(201).json(assignment);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/daily-report-assignments/:id", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const isAdmin = user.role === "admin";
+      const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
+      const isExecutive = nigerianMember?.hierarchyLevel === "executive";
+
+      if (!isAdmin && !isExecutive) {
+        return res.status(403).json({ message: "No access" });
+      }
+
+      const updated = await storage.updateDailyReportAssignment(Number(req.params.id), { active: req.body.active });
+      if (!updated) return res.status(404).json({ message: "Assignment not found" });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ==================== END DAILY REPORTS ====================
 
   app.get("/api/all-tables", requireAuth, async (req: Request, res: Response) => {
     try {
