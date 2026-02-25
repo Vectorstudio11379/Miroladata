@@ -433,7 +433,6 @@ export function AppSidebar() {
         </SidebarGroup>
         )}
 
-        {canSee("TOOLS") && (
         <SidebarGroup>
           <SidebarGroupLabel>
             <Sparkles className="w-3.5 h-3.5 mr-1.5" />
@@ -491,14 +490,6 @@ export function AppSidebar() {
                 </SidebarMenuButton>
               </SidebarMenuItem>
               )}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-        )}
-
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location === "/chat"}>
                   <Link href="/chat" data-testid="link-mirochat">
