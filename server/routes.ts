@@ -5558,7 +5558,12 @@ ${signature}`;
     let duplicatesRemoved = 0;
 
     try {
-      const { runScrape } = await import("./miroscrape");
+      const { runScrape, expandKeywords } = await import("./miroscrape");
+
+      res.write(`data: ${JSON.stringify({ phase: "keywords", current: 0, total: 1, message: `Expanding AI keywords for "${businessType}" (one time only)...` })}\n\n`);
+      const feedback = await storage.getKeywordFeedback(businessType);
+      const cachedKeywords = await expandKeywords(businessType, feedback);
+      res.write(`data: ${JSON.stringify({ phase: "keywords_ready", current: 1, total: 1, message: `Keywords ready: ${cachedKeywords.join(", ")}. Starting ${cleanZips.length} zip codes...` })}\n\n`);
 
       for (let i = 0; i < cleanZips.length; i++) {
         const zip = cleanZips[i];
@@ -5569,7 +5574,7 @@ ${signature}`;
           state,
           zipCode: zip,
           businessType,
-          expandedKeywords: [],
+          expandedKeywords: cachedKeywords,
           totalResults: 0,
           status: "running",
         });
@@ -5578,7 +5583,7 @@ ${signature}`;
         try {
           await runScrape(session.id, state, zip, businessType, req.session.userId!, (progress) => {
             res.write(`data: ${JSON.stringify({ ...progress, currentZip: i + 1, totalZips: cleanZips.length, zip })}\n\n`);
-          });
+          }, cachedKeywords);
 
           const leads = await storage.getScrapedLeads(session.id);
           allLeads.push(...leads);

@@ -622,16 +622,22 @@ export async function runScrape(
   zipCode: string,
   businessType: string,
   userId: number,
-  onProgress?: (progress: ScrapeProgress) => void
+  onProgress?: (progress: ScrapeProgress) => void,
+  preExpandedKeywords?: string[]
 ): Promise<void> {
   try {
     if (!GOOGLE_MAPS_API_KEY) {
       throw new Error("Google Maps API key is not configured. Please set the GOOGLE_MAPS_API_KEY secret.");
     }
 
-    const feedback = await storage.getKeywordFeedback(businessType);
-    onProgress?.({ phase: "keywords", current: 0, total: 1, message: "AI is expanding search keywords..." });
-    const keywords = await expandKeywords(businessType, feedback);
+    let keywords: string[];
+    if (preExpandedKeywords && preExpandedKeywords.length > 0) {
+      keywords = preExpandedKeywords;
+    } else {
+      const feedback = await storage.getKeywordFeedback(businessType);
+      onProgress?.({ phase: "keywords", current: 0, total: 1, message: "AI is expanding search keywords..." });
+      keywords = await expandKeywords(businessType, feedback);
+    }
 
     await storage.updateScrapeSession(sessionId, { expandedKeywords: keywords });
 
