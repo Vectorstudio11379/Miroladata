@@ -4,6 +4,109 @@ import { openai } from "./replit_integrations/audio/client";
 import { queryMultiModel, isAIMLConfigured, AIML_MODELS, streamAIML } from "./aiml-client";
 import { mirobrainKnowledge } from "@shared/schema";
 
+const WEATHER_KEYWORDS = ["weather", "forecast", "temperature", "rain", "snow", "wind", "humidity", "sunny", "cloudy", "storm", "cold", "hot", "warm", "degrees"];
+
+function detectWeatherQuery(message: string): string | null {
+  const lower = message.toLowerCase();
+  const hasWeatherWord = WEATHER_KEYWORDS.some(w => lower.includes(w));
+  if (!hasWeatherWord) return null;
+  const locationPatterns = [
+    /(?:what(?:'s| is) (?:the )?(?:weather|forecast|temperature)\s+(?:in|for|at|of|or)\s+)(.+?)(?:\?|$|\.|\!)/i,
+    /weather\s+(?:in|for|at|of|or)\s+(.+?)(?:\?|$|\.|\!)/i,
+    /forecast\s+(?:in|for|at|of|or)\s+(.+?)(?:\?|$|\.|\!)/i,
+    /(?:how(?:'s| is) (?:the )?weather\s+(?:in|at|or)\s+)(.+?)(?:\?|$|\.|\!)/i,
+    /(?:temperature|rain|snow)\s+(?:in|for|at|of|or)\s+(.+?)(?:\?|$|\.|\!)/i,
+    /(?:in|for|at)\s+(.+?)(?:\s+weather|\s+forecast|\s+temperature)/i,
+  ];
+  for (const pattern of locationPatterns) {
+    const match = message.match(pattern);
+    if (match?.[1]) return match[1].trim().replace(/[?,!.]+$/, "").trim();
+  }
+  const words = message.replace(/[?,!.]/g, "").split(/\s+/);
+  const skipWords = new Set(["what", "is", "the", "how", "weather", "forecast", "temperature", "today", "tomorrow", "right", "now", "tell", "me", "about", "of", "can", "you", "get", "check", "whats", "what's", "like", "outside", "it", "a", "an", "and", "or", "in", "for", "at", "rain", "snow", "wind", "humidity", "sunny", "cloudy", "storm", "cold", "hot", "warm", "degrees", "going", "to", "will", "be", "does"]);
+  const locationWords = words.filter(w => !skipWords.has(w.toLowerCase()) && w.length > 1 && /^[A-Za-z]/.test(w));
+  if (locationWords.length > 0) return locationWords.join(" ");
+  return null;
+}
+
+const WMO_WEATHER_CODES: Record<number, string> = {
+  0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
+  45: "Foggy", 48: "Depositing rime fog",
+  51: "Light drizzle", 53: "Moderate drizzle", 55: "Dense drizzle",
+  61: "Slight rain", 63: "Moderate rain", 65: "Heavy rain",
+  71: "Slight snow", 73: "Moderate snow", 75: "Heavy snow",
+  80: "Slight rain showers", 81: "Moderate rain showers", 82: "Violent rain showers",
+  85: "Slight snow showers", 86: "Heavy snow showers",
+  95: "Thunderstorm", 96: "Thunderstorm with slight hail", 99: "Thunderstorm with heavy hail",
+};
+
+const US_STATE_ABBREVS: Record<string, string> = {
+  al:"alabama",ak:"alaska",az:"arizona",ar:"arkansas",ca:"california",co:"colorado",ct:"connecticut",de:"delaware",fl:"florida",ga:"georgia",hi:"hawaii",id:"idaho",il:"illinois",in:"indiana",ia:"iowa",ks:"kansas",ky:"kentucky",la:"louisiana",me:"maine",md:"maryland",ma:"massachusetts",mi:"michigan",mn:"minnesota",ms:"mississippi",mo:"missouri",mt:"montana",ne:"nebraska",nv:"nevada",nh:"new hampshire",nj:"new jersey",nm:"new mexico",ny:"new york",nc:"north carolina",nd:"north dakota",oh:"ohio",ok:"oklahoma",or:"oregon",pa:"pennsylvania",ri:"rhode island",sc:"south carolina",sd:"south dakota",tn:"tennessee",tx:"texas",ut:"utah",vt:"vermont",va:"virginia",wa:"washington",wv:"west virginia",wi:"wisconsin",wy:"wyoming",dc:"district of columbia"
+};
+
+async function geocodeLocation(location: string): Promise<{ name: string; state: string; country: string; lat: number; lon: number } | null> {
+  try {
+    const parts = location.split(/[,\s]+/).filter(p => p.length > 1);
+    const searchName = parts[0] || location;
+    const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(searchName)}&count=10&language=en&format=json`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data.results || data.results.length === 0) return null;
+    const stateHint = parts.length > 1 ? parts.slice(1).join(" ").toLowerCase() : "";
+    const expandedHint = stateHint.length === 2 ? (US_STATE_ABBREVS[stateHint] || stateHint) : stateHint;
+    let best = data.results[0];
+    for (const r of data.results) {
+      const rState = (r.admin1 || "").toLowerCase();
+      const rCountry = (r.country || "").toLowerCase();
+      if (expandedHint && (rState.includes(expandedHint) || rCountry.includes(expandedHint) || rState === stateHint)) {
+        best = r;
+        break;
+      }
+    }
+    return { name: best.name, state: best.admin1 || "", country: best.country || "", lat: best.latitude, lon: best.longitude };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWeatherData(location: string): Promise<string | null> {
+  try {
+    const geo = await geocodeLocation(location);
+    if (!geo) return null;
+    const res = await fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${geo.lat}&longitude=${geo.lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,precipitation,uv_index&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto&forecast_days=3`,
+      { signal: AbortSignal.timeout(5000) }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const c = data.current;
+    if (!c) return null;
+    const desc = WMO_WEATHER_CODES[c.weather_code] || "Unknown";
+    const windDir = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"][Math.round((c.wind_direction_10m || 0) / 22.5) % 16];
+    let result = `LIVE WEATHER DATA for ${geo.name}${geo.state ? `, ${geo.state}` : ""}${geo.country ? `, ${geo.country}` : ""}:\n`;
+    result += `Current Conditions:\n`;
+    result += `- Temperature: ${c.temperature_2m}°F\n`;
+    result += `- Feels Like: ${c.apparent_temperature}°F\n`;
+    result += `- Conditions: ${desc}\n`;
+    result += `- Humidity: ${c.relative_humidity_2m}%\n`;
+    result += `- Wind: ${c.wind_speed_10m} mph ${windDir}\n`;
+    result += `- UV Index: ${c.uv_index}\n`;
+    result += `- Precipitation: ${c.precipitation} inches\n`;
+    if (data.daily) {
+      result += `\n3-Day Forecast:\n`;
+      for (let i = 0; i < (data.daily.time?.length || 0); i++) {
+        const dayDesc = WMO_WEATHER_CODES[data.daily.weather_code?.[i]] || "Unknown";
+        result += `- ${data.daily.time[i]}: High ${data.daily.temperature_2m_max[i]}°F / Low ${data.daily.temperature_2m_min[i]}°F — ${dayDesc}\n`;
+      }
+    }
+    return result;
+  } catch {
+    return null;
+  }
+}
+
 interface AppStats {
   totalLeads: number;
   cleanLeads: number;
@@ -150,10 +253,16 @@ WHAT YOU CAN HELP WITH:
 7. **Data Quality**: Suggest ways to improve data cleanliness and organization
 8. **Team Questions**: Answer questions about team members, roles, who leads what, and organizational structure
 
-IMPORTANT LIMITATIONS — BE HONEST:
-- You do NOT have access to external data such as weather forecasts, stock prices, news, or anything outside this app
-- If someone asks about weather, sports, external websites, or anything not in the MIRODATA system, clearly tell them you only have access to internal business data and cannot help with that
-- Never make up information or hallucinate data you don't have — say "I don't have that information" instead
+CAPABILITIES:
+- You can help with BOTH business AND personal questions — you are a versatile AI advisor
+- When LIVE WEATHER DATA or other real-time web data is provided in the context, use it to give accurate, helpful answers
+- You have access to real-time weather data for any location — present it in a friendly, useful way
+- For general knowledge questions (math, history, science, advice, etc.), use your own knowledge to help
+
+IMPORTANT — BE HONEST:
+- Never make up business data or stats you don't have — say "I don't have that information" instead
+- When referencing internal business data, always use the actual numbers provided in the stats
+- If you're unsure about something, say so rather than guessing
 
 GUIDELINES:
 - Be specific and actionable — don't give generic advice
@@ -237,12 +346,15 @@ export async function streamMiroBrainResponse(
   pastContext?: Array<{ role: string; content: string; createdAt?: Date | string }>,
   onPhase?: (phase: string) => void,
 ): Promise<AsyncIterable<string>> {
-  const [stats, knowledgeContext] = await Promise.all([
+  const weatherLocation = detectWeatherQuery(userMessage);
+  const [stats, knowledgeContext, weatherData] = await Promise.all([
     gatherAppStats(),
     gatherKnowledgeBase(),
+    weatherLocation ? fetchWeatherData(weatherLocation) : Promise.resolve(null),
   ]);
   const statsContext = buildStatsContext(stats);
   const memorySection = buildMemorySection(pastContext, conversationHistory);
+  const webContext = weatherData ? `\n\n${weatherData}` : "";
 
   const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
     { role: "system", content: SYSTEM_PROMPT },
@@ -252,7 +364,7 @@ export async function streamMiroBrainResponse(
   }
   messages.push({
     role: "user",
-    content: `${statsContext}${knowledgeContext}${memorySection}\n\nUser Question: ${userMessage}`,
+    content: `${statsContext}${knowledgeContext}${memorySection}${webContext}\n\nUser Question: ${userMessage}`,
   });
 
   if (!isAIMLConfigured()) {
@@ -341,5 +453,28 @@ Now provide your comprehensive synthesized response:`;
         if (content) yield content;
       }
     })();
+  }
+}
+
+export async function generateLearningSummary(extractedText: string, filename: string): Promise<string> {
+  try {
+    const truncated = extractedText.slice(0, 4000);
+    const response = await openai.chat.completions.create({
+      model: "gpt-5.2",
+      messages: [
+        {
+          role: "system",
+          content: `You are MiroBrain, an AI business advisor. A user just uploaded a file to teach you something new. Generate a brief 2-3 sentence summary of what you learned from this content. Then end with an invitation like "Ask me anything about [the topic]!" Be conversational and enthusiastic but professional. Do NOT repeat the entire content — just the key takeaway.`
+        },
+        {
+          role: "user",
+          content: `File uploaded: "${filename}"\n\nContent:\n${truncated}`
+        }
+      ],
+      max_completion_tokens: 256,
+    });
+    return response.choices[0]?.message?.content || `I've processed "${filename}" and added it to my knowledge base. Ask me anything about it!`;
+  } catch {
+    return `I've processed "${filename}" and added it to my knowledge base. Ask me anything about it!`;
   }
 }

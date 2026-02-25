@@ -908,6 +908,7 @@ export const mirobrainKnowledge = pgTable("mirobrain_knowledge", {
   title: text("title").notNull(),
   content: text("content").notNull(),
   fileType: text("file_type").notNull(),
+  summary: text("summary"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

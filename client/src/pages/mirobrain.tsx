@@ -154,6 +154,10 @@ export default function MiroBrainPage() {
         body: formData,
         credentials: "include",
       });
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        throw new Error("Upload failed — the server returned an unexpected response. The file may be too large or in an unsupported format.");
+      }
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.message || "Upload failed");
@@ -161,7 +165,13 @@ export default function MiroBrainPage() {
       const data = await res.json();
       setAttachments(prev => [...prev, data]);
       refetchKnowledge();
-      toast({ title: "File processed", description: `"${data.filename}" has been added to the knowledge base and is ready for your next message` });
+      if (data.summary) {
+        setMessages(prev => [...prev, {
+          role: "assistant" as const,
+          content: data.summary,
+        }]);
+      }
+      toast({ title: "File processed", description: `"${data.filename}" has been added to the knowledge base` });
     } catch (err: any) {
       toast({ title: "Upload failed", description: err.message, variant: "destructive" });
     } finally {
@@ -414,6 +424,9 @@ export default function MiroBrainPage() {
                     <FileText className="w-4 h-4 text-muted-foreground shrink-0" />
                     <div className="min-w-0">
                       <p className="text-sm font-medium truncate">{entry.title}</p>
+                      {entry.summary && (
+                        <p className="text-xs text-foreground/70 mt-0.5 line-clamp-2">{entry.summary}</p>
+                      )}
                       <p className="text-xs text-muted-foreground">
                         {entry.fileType.toUpperCase()} — uploaded by {entry.userName} on {new Date(entry.createdAt).toLocaleDateString()}
                       </p>

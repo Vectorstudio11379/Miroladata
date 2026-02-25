@@ -5540,9 +5540,19 @@ ${signature}`;
     },
   });
 
-  app.post("/api/mirobrain/upload", requireVirtualAccess("TOOLS", "mirobrain_teach", "EDIT"), miroBrainUpload.single("file"), async (req: Request, res: Response) => {
+  app.post("/api/mirobrain/upload", requireVirtualAccess("TOOLS", "mirobrain_teach", "EDIT"), (req: Request, res: Response, next: Function) => {
+    miroBrainUpload.single("file")(req, res, (err: any) => {
+      if (err) {
+        if (err.code === "LIMIT_FILE_SIZE") {
+          return res.status(413).json({ message: "File too large. Maximum size is 50MB." });
+        }
+        return res.status(400).json({ message: err.message || "File upload failed" });
+      }
+      next();
+    });
+  }, async (req: Request, res: Response) => {
     try {
-      if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+      if (!req.file) return res.status(400).json({ message: "No file uploaded. Allowed types: MP3, MP4, WAV, M4A, PDF, TXT, DOC, DOCX, CSV" });
 
       const ext = path.extname(req.file.originalname).toLowerCase();
       const filePath = req.file.path;
@@ -5583,6 +5593,13 @@ ${signature}`;
 
       const userId = req.session.userId!;
       const user = await storage.getUser(userId);
+
+      let learningSummary = "";
+      try {
+        const { generateLearningSummary } = await import("./mirobrain");
+        learningSummary = await generateLearningSummary(extractedText, req.file.originalname);
+      } catch {}
+
       try {
         await db.insert(mirobrainKnowledge).values({
           userId,
@@ -5590,6 +5607,7 @@ ${signature}`;
           title: req.file.originalname,
           content: extractedText,
           fileType: ext.replace(".", ""),
+          summary: learningSummary || null,
         });
       } catch {}
 
@@ -5598,6 +5616,7 @@ ${signature}`;
         type: ext.replace(".", ""),
         size: req.file.size,
         extractedText,
+        summary: learningSummary,
       });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
