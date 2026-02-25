@@ -490,16 +490,6 @@ export function AppSidebar() {
                 </SidebarMenuButton>
               </SidebarMenuItem>
               )}
-              {canSee("TOOLS", "ringcentral") && (
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild data-active={location.startsWith("/ringcentral")}>
-                  <Link href="/ringcentral" data-testid="link-ringcentral">
-                    <Phone className="w-4 h-4" />
-                    <span>RingCentral</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              )}
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location === "/chat"}>
                   <Link href="/chat" data-testid="link-mirochat">
@@ -528,6 +518,16 @@ export function AppSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              {canSee("TOOLS", "ringcentral") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location.startsWith("/ringcentral")}>
+                  <Link href="/ringcentral" data-testid="link-ringcentral">
+                    <Phone className="w-4 h-4" />
+                    <span>RingCentral</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
