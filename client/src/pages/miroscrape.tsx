@@ -21,6 +21,14 @@ import {
 } from "lucide-react";
 import type { ScrapeSession, ScrapedLead, Table as DataTable } from "@shared/schema";
 
+function parseZipCodes(input: string): string[] {
+  return input
+    .split(/[,\n\r\t\s]+/)
+    .map(z => z.trim().replace(/\D/g, ""))
+    .filter(z => z.length >= 3 && z.length <= 5)
+    .map(z => z.padStart(5, "0"));
+}
+
 const US_STATES = [
   "AL","AK","AZ","AR","CA","CO","CT","DE","FL","GA","HI","ID","IL","IN","IA","KS","KY",
   "LA","ME","MD","MA","MI","MN","MS","MO","MT","NE","NV","NH","NJ","NM","NY","NC","ND",
@@ -187,9 +195,9 @@ export default function MiroscrapePage() {
       return;
     }
 
-    const zipCodes = multiZips.split(/[,\n\s]+/).map(z => z.trim().replace(/\D/g, "")).filter(z => z.length === 5);
+    const zipCodes = parseZipCodes(multiZips);
     if (zipCodes.length === 0) {
-      toast({ title: "No valid zip codes", description: "Enter 5-digit zip codes separated by commas or new lines", variant: "destructive" });
+      toast({ title: "No valid zip codes", description: "Paste zip codes in any format — they'll be detected automatically", variant: "destructive" });
       return;
     }
 
@@ -359,9 +367,9 @@ export default function MiroscrapePage() {
               </div>
             ) : (
               <div className="space-y-2 md:col-span-2">
-                <Label className="text-sm font-medium">Zip Codes <span className="text-xs text-muted-foreground font-normal">(comma or newline separated, max 50)</span></Label>
+                <Label className="text-sm font-medium">Zip Codes <span className="text-xs text-muted-foreground font-normal">(paste or type — any format)</span></Label>
                 <Textarea
-                  placeholder={"08810, 08816, 08820\nor one per line:\n08810\n08816\n08820"}
+                  placeholder={"Paste zip codes in any format:\n08810 08816 08820\n08810, 08816, 08820\n08810\n08816\n08820"}
                   value={multiZips}
                   onChange={(e) => setMultiZips(e.target.value)}
                   disabled={isSearching}
@@ -370,7 +378,7 @@ export default function MiroscrapePage() {
                 />
                 {multiZips.trim() && (
                   <p className="text-xs text-muted-foreground">
-                    {Array.from(new Set(multiZips.split(/[,\n\s]+/).map(z => z.trim().replace(/\D/g, "")).filter(z => z.length === 5))).length} unique zip codes detected
+                    {Array.from(new Set(parseZipCodes(multiZips))).length} unique zip codes detected
                   </p>
                 )}
               </div>

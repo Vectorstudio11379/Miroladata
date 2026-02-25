@@ -5545,10 +5545,6 @@ ${signature}`;
     if (!state || !zipCodes || !Array.isArray(zipCodes) || zipCodes.length === 0 || !businessType) {
       return res.status(400).json({ message: "State, zip codes array, and business type are required" });
     }
-    if (zipCodes.length > 50) {
-      return res.status(400).json({ message: "Maximum 50 zip codes per batch" });
-    }
-
     const cleanZips = [...new Set(zipCodes.map((z: string) => z.trim()).filter((z: string) => z.length > 0))];
     if (cleanZips.length === 0) return res.status(400).json({ message: "No valid zip codes provided" });
 
