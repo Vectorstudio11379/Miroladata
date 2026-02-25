@@ -164,11 +164,7 @@ async function checkSubsectionAccess(userId: number, sectionType: string, subsec
     if (requiredLevel === "VIEW") return subPerm.accessLevel === "VIEW" || subPerm.accessLevel === "EDIT";
     return subPerm.accessLevel === "EDIT";
   }
-
-  const sectionPerm = await storage.getPermission(userId, section.id);
-  if (!sectionPerm) return false;
-  if (requiredLevel === "VIEW") return sectionPerm.accessLevel === "VIEW" || sectionPerm.accessLevel === "EDIT";
-  return sectionPerm.accessLevel === "EDIT";
+  return false;
 }
 
 async function checkVirtualSectionAccess(userId: number, virtualType: string, subsectionKey: string | null, requiredLevel: "VIEW" | "EDIT"): Promise<boolean> {
@@ -186,6 +182,7 @@ async function checkVirtualSectionAccess(userId: number, virtualType: string, su
       if (requiredLevel === "VIEW") return subPerm.accessLevel === "VIEW" || subPerm.accessLevel === "EDIT";
       return subPerm.accessLevel === "EDIT";
     }
+    return false;
   }
 
   const sectionPerm = userPerms.find(p => !p.sectionId && !p.tableId && p.subsection === `${prefix}_section`);
@@ -598,7 +595,7 @@ export async function registerRoutes(
       const subsMap: Record<string, string> = { _section: sectionLevel };
       for (const sub of subs) {
         const subPerm = userPerms.find(p => !p.sectionId && !p.tableId && p.subsection === `${virtualSection.toLowerCase()}_${sub.key}`);
-        subsMap[sub.key] = subPerm ? subPerm.accessLevel : sectionLevel;
+        subsMap[sub.key] = subPerm ? subPerm.accessLevel : "NONE";
       }
       access[virtualSection] = subsMap;
     }

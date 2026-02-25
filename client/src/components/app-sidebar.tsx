@@ -30,7 +30,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo, Flame, Handshake
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -66,7 +66,7 @@ export function AppSidebar() {
     const sAccess = myPerms.access[sectionType];
     if (!sAccess) return false;
     if (subsection) {
-      const level = sAccess[subsection] || sAccess._section || "NONE";
+      const level = sAccess[subsection] || "NONE";
       return level !== "NONE";
     }
     const sectionLevel = sAccess._section || "NONE";
@@ -552,6 +552,36 @@ export function AppSidebar() {
                           {stats?.pendingRequests}
                         </Badge>
                       )}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                )}
+                {canSee("ADMIN", "nigerian_team") && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild data-active={location === "/admin/nigerian-team"}>
+                    <Link href="/admin/nigerian-team" data-testid="link-nigerian-team">
+                      <Globe className="w-4 h-4" />
+                      <span>Nigerian Team</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                )}
+                {canSee("ADMIN", "fired_members") && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild data-active={location === "/admin/fired-members"}>
+                    <Link href="/admin/fired-members" data-testid="link-fired-members">
+                      <Flame className="w-4 h-4" />
+                      <span>Fired Members</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                )}
+                {canSee("ADMIN", "manage_partners") && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild data-active={location === "/admin/partner-applications"}>
+                    <Link href="/admin/partner-applications" data-testid="link-partner-applications">
+                      <Handshake className="w-4 h-4" />
+                      <span>Partner Applications</span>
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

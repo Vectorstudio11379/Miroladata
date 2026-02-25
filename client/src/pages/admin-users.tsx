@@ -14,10 +14,10 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
 import { AddressAutocomplete } from "@/components/address-autocomplete";
-import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw, Globe, DollarSign, MapPin, Phone, Mail, Calendar as CalendarIcon, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle, Handshake, Loader2, Copy, Crown } from "lucide-react";
+import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, Globe, Phone, Mail, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle, Handshake, Loader2, Copy, Crown } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/lib/auth";
-import type { User, Section, Permission, NigerianTeamMember, PartnerQuestionnaire } from "@shared/schema";
+import type { User, Section, Permission, PartnerQuestionnaire } from "@shared/schema";
 import { SUBSECTIONS } from "@shared/schema";
 
 type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
@@ -458,10 +458,10 @@ function PermissionEditor({ permMap, setPermMap, sections, myPerms }: {
   );
 }
 
-export default function AdminUsers() {
+export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {}) {
   const { toast } = useToast();
   const { user: currentUser } = useAuth();
-  const [activeTab, setActiveTab] = useState("requests");
+  const [activeTab, setActiveTab] = useState(defaultTab || "requests");
 
   const { data: myPerms } = useQuery<MyPermissions>({
     queryKey: ["/api/my-permissions"],
@@ -493,15 +493,6 @@ export default function AdminUsers() {
     },
   });
 
-  type FiredUser = { id: number; username: string; name: string; role: string; createdAt: string; firedAt: string };
-
-  const hasFiredMembersAccess = currentUser?.role === "admin" || (myPerms?.access?.ADMIN?.fired_members && myPerms.access.ADMIN.fired_members !== "NONE");
-
-  const { data: firedUsers, isLoading: loadingFired } = useQuery<FiredUser[]>({
-    queryKey: ["/api/admin/fired-users"],
-    enabled: !!hasFiredMembersAccess,
-  });
-
   const [fireConfirmId, setFireConfirmId] = useState<number | null>(null);
   const fireConfirmUser = users?.find(u => u.id === fireConfirmId);
 
@@ -520,20 +511,6 @@ export default function AdminUsers() {
     },
   });
 
-  const reinstateMutation = useMutation({
-    mutationFn: async (userId: number) => {
-      await apiRequest("POST", `/api/admin/users/${userId}/reinstate`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/fired-users"] });
-      toast({ title: "Team member reinstated", description: "Their previous access has been restored." });
-    },
-    onError: (err: any) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
-
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
 
   const deleteUserMutation = useMutation({
@@ -542,7 +519,6 @@ export default function AdminUsers() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/fired-users"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/partner-questionnaires"] });
       toast({ title: "Team member permanently deleted" });
       setDeleteConfirmId(null);
@@ -730,36 +706,10 @@ export default function AdminUsers() {
     },
   });
 
-  const { data: nigerianTeamData, isLoading: loadingNigerian } = useQuery<{ members: NigerianTeamMember[]; requesterHierarchy: string }>({
-    queryKey: ["/api/nigerian-team"],
-  });
-  const nigerianTeam = nigerianTeamData?.members;
-  const requesterHierarchy = nigerianTeamData?.requesterHierarchy || "agent";
-  const canSeeSalaryTotals = requesterHierarchy === "admin" || requesterHierarchy === "executive";
   const isAdmin = currentUser?.role === "admin";
-  const canManagePermissions = isAdmin || requesterHierarchy === "executive";
   const hasManageTeamEdit = myPerms?.access?.ADMIN?.manage_team === "EDIT";
-  const canApproveRequests = isAdmin || requesterHierarchy === "executive" || requesterHierarchy === "commander" || hasManageTeamEdit;
-  const canSeeFiredMembers = !!hasFiredMembersAccess;
+  const canApproveRequests = isAdmin || hasManageTeamEdit;
   const canSeeCredentials = isAdmin || hasManageTeamEdit;
-
-  const HIERARCHY_RANK: Record<string, number> = { agent: 0, commander: 1, executive: 2 };
-  const requesterRank = requesterHierarchy === "admin" ? 999 : (HIERARCHY_RANK[requesterHierarchy] ?? 0);
-  const canActOnMember = (memberLevel: string) => {
-    if (isAdmin) return true;
-    const memberRank = HIERARCHY_RANK[memberLevel || "agent"] ?? 0;
-    return requesterRank > memberRank;
-  };
-  const canAddMembers = isAdmin || requesterHierarchy === "executive" || requesterHierarchy === "commander";
-
-  const { data: firedNigerianTeam } = useQuery<NigerianTeamMember[]>({
-    queryKey: ["/api/nigerian-team/fired"],
-    enabled: canSeeFiredMembers,
-  });
-
-  const { data: exchangeRate } = useQuery<{ rate: number }>({
-    queryKey: ["/api/exchange-rate/ngn-usd"],
-  });
 
   type PartnerQuestionnaireWithUser = PartnerQuestionnaire & { userName: string; username: string };
   const { data: partnerApps } = useQuery<PartnerQuestionnaireWithUser[]>({
@@ -818,94 +768,6 @@ export default function AdminUsers() {
   });
 
   const pendingPartnerCount = partnerApps?.filter(p => p.status === "submitted").length || 0;
-
-  const [showNigerianForm, setShowNigerianForm] = useState(false);
-  const [editingNigerianId, setEditingNigerianId] = useState<number | null>(null);
-  const [nigerianForm, setNigerianForm] = useState({
-    name: "", birthday: "", address: "", city: "", state: "", phone: "", email: "", position: "", salary: 0, startDate: "", status: "active", notes: "", hierarchyLevel: "agent",
-  });
-
-  const resetNigerianForm = () => {
-    setNigerianForm({ name: "", birthday: "", address: "", city: "", state: "", phone: "", email: "", position: "", salary: 0, startDate: "", status: "active", notes: "", hierarchyLevel: "agent" });
-    setEditingNigerianId(null);
-    setShowNigerianForm(false);
-  };
-
-  const openEditNigerian = (m: NigerianTeamMember) => {
-    setNigerianForm({
-      name: m.name, birthday: m.birthday || "", address: m.address || "", city: m.city || "", state: m.state || "",
-      phone: m.phone || "", email: m.email || "", position: m.position || "",
-      salary: m.salary, startDate: m.startDate || "", status: m.status, notes: m.notes || "",
-      hierarchyLevel: m.hierarchyLevel || "agent",
-    });
-    setEditingNigerianId(m.id);
-    setShowNigerianForm(true);
-  };
-
-  const saveNigerianMutation = useMutation({
-    mutationFn: async () => {
-      if (editingNigerianId) {
-        await apiRequest("PATCH", `/api/nigerian-team/${editingNigerianId}`, nigerianForm);
-      } else {
-        await apiRequest("POST", "/api/nigerian-team", nigerianForm);
-      }
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
-      toast({ title: editingNigerianId ? "Member updated" : "Member added" });
-      resetNigerianForm();
-    },
-    onError: (err: any) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const deleteNigerianMutation = useMutation({
-    mutationFn: async (id: number) => {
-      await apiRequest("DELETE", `/api/nigerian-team/${id}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
-      toast({ title: "Member removed" });
-    },
-    onError: (err: any) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const [fireNigerianConfirmId, setFireNigerianConfirmId] = useState<number | null>(null);
-
-  const fireNigerianMutation = useMutation({
-    mutationFn: async (id: number) => {
-      await apiRequest("POST", `/api/nigerian-team/${id}/fire`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team/fired"] });
-      toast({ title: "Team member has been fired" });
-      setFireNigerianConfirmId(null);
-    },
-    onError: (err: any) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const reinstateNigerianMutation = useMutation({
-    mutationFn: async (id: number) => {
-      await apiRequest("POST", `/api/nigerian-team/${id}/reinstate`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team/fired"] });
-      toast({ title: "Team member has been reinstated" });
-    },
-    onError: (err: any) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const totalNairaSalary = (nigerianTeam || []).filter(m => m.status === "active").reduce((sum, m) => sum + (m.salary || 0), 0);
-  const ngnToUsd = exchangeRate?.rate || 0;
 
   const pendingCount = pendingRequests?.length || 0;
 
@@ -984,26 +846,6 @@ export default function AdminUsers() {
             <Users className="w-4 h-4" />
             US Team Members
           </TabsTrigger>
-          <TabsTrigger value="nigerian" className="gap-2" data-testid="tab-nigerian">
-            <Globe className="w-4 h-4" />
-            Nigerian Team
-            {(nigerianTeam?.length ?? 0) > 0 && (
-              <Badge className="ml-1 h-5 min-w-5 p-0 flex items-center justify-center text-xs bg-green-600 text-white">
-                {nigerianTeam?.length}
-              </Badge>
-            )}
-          </TabsTrigger>
-          {canSeeFiredMembers && (
-            <TabsTrigger value="fired" className="gap-2" data-testid="tab-fired">
-              <Flame className="w-4 h-4" />
-              Fired Members
-              {((firedUsers?.length ?? 0) + (firedNigerianTeam?.length ?? 0)) > 0 && (
-                <Badge variant="secondary" className="ml-1 h-5 min-w-5 p-0 flex items-center justify-center text-xs">
-                  {(firedUsers?.length ?? 0) + (firedNigerianTeam?.length ?? 0)}
-                </Badge>
-              )}
-            </TabsTrigger>
-          )}
           <TabsTrigger value="partners" className="gap-2" data-testid="tab-partners">
             <FileText className="w-4 h-4" />
             Partner Applications
@@ -1162,7 +1004,7 @@ export default function AdminUsers() {
                       )}
                       {u.role !== "admin" && (
                         <>
-                          {canManagePermissions && (
+                          {(isAdmin || hasManageTeamEdit) && (
                             <Button
                               variant="secondary"
                               size="sm"
@@ -1219,256 +1061,6 @@ export default function AdminUsers() {
               </CardContent>
             </Card>
           )}
-        </TabsContent>
-
-        <TabsContent value="fired" className="space-y-4 mt-4">
-          {loadingFired ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map((i) => <Skeleton key={i} className="h-16" />)}
-            </div>
-          ) : ((firedUsers?.length ?? 0) + (firedNigerianTeam?.length ?? 0)) > 0 ? (
-            <div className="space-y-4">
-              {firedUsers && firedUsers.length > 0 && (
-                <div className="space-y-2">
-                  <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-                    <Users className="w-4 h-4" /> US Team Members
-                  </h3>
-                  {firedUsers.map((u) => (
-                    <Card key={`us-${u.id}`} className="border-red-500/20" data-testid={`card-fired-us-${u.id}`}>
-                      <CardContent className="p-4 flex items-center justify-between gap-4 flex-wrap">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-full bg-red-500/10 flex items-center justify-center text-sm font-medium text-red-500 shrink-0">
-                            <Flame className="w-5 h-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-medium truncate" data-testid={`text-fired-us-name-${u.id}`}>{u.name}</p>
-                            <p className="text-sm text-muted-foreground truncate">@{u.username}</p>
-                            <p className="text-xs text-red-400">
-                              Fired on {new Date(u.firedAt).toLocaleDateString()}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => reinstateMutation.mutate(u.id)}
-                            disabled={reinstateMutation.isPending}
-                            data-testid={`button-reinstate-us-${u.id}`}
-                          >
-                            <RotateCcw className="w-3.5 h-3.5 mr-1" />
-                            Reinstate to US Team
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="text-muted-foreground"
-                            onClick={() => setDeleteConfirmId(u.id)}
-                            data-testid={`button-delete-fired-us-${u.id}`}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              )}
-
-              {firedNigerianTeam && firedNigerianTeam.length > 0 && (
-                <div className="space-y-2">
-                  <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-                    <Globe className="w-4 h-4" /> Nigerian Team Members
-                  </h3>
-                  {firedNigerianTeam.map((m) => (
-                    <Card key={`ng-${m.id}`} className="border-red-500/20" data-testid={`card-fired-ng-${m.id}`}>
-                      <CardContent className="p-4 flex items-center justify-between gap-4 flex-wrap">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-full bg-red-500/10 flex items-center justify-center text-sm font-medium text-red-500 shrink-0">
-                            <Flame className="w-5 h-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-medium truncate" data-testid={`text-fired-ng-name-${m.id}`}>{m.name}</p>
-                            {m.position && <p className="text-sm text-muted-foreground truncate">{m.position}</p>}
-                            <p className="text-xs text-red-400">
-                              Fired on {m.firedAt ? new Date(m.firedAt).toLocaleDateString() : "Unknown"}
-                            </p>
-                          </div>
-                        </div>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => reinstateNigerianMutation.mutate(m.id)}
-                          disabled={reinstateNigerianMutation.isPending}
-                          data-testid={`button-reinstate-ng-${m.id}`}
-                        >
-                          <RotateCcw className="w-3.5 h-3.5 mr-1" />
-                          Reinstate to Nigerian Team
-                        </Button>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            <Card>
-              <CardContent className="p-8 text-center">
-                <Flame className="w-10 h-10 mx-auto text-muted-foreground/40 mb-3" />
-                <p className="text-muted-foreground">No fired team members</p>
-              </CardContent>
-            </Card>
-          )}
-        </TabsContent>
-
-        <TabsContent value="nigerian" className="space-y-4 mt-4">
-          <div className="rounded-xl border-2 border-green-600/30 overflow-hidden">
-            <div className="bg-gradient-to-r from-green-700 via-white to-green-700 p-4 flex items-center justify-between flex-wrap gap-3">
-              <div>
-                <h2 className="text-lg font-bold text-green-900">Nigerian Team Members</h2>
-                <p className="text-sm text-green-800/70">{(nigerianTeam || []).filter(m => m.status === "active").length} active staff</p>
-              </div>
-              {canAddMembers && (
-                <Button
-                  className="bg-green-700 text-white border border-green-800"
-                  onClick={() => { resetNigerianForm(); setShowNigerianForm(true); }}
-                  data-testid="button-add-nigerian"
-                >
-                  <Plus className="w-4 h-4 mr-1" />
-                  Add Member
-                </Button>
-              )}
-            </div>
-
-            {canSeeSalaryTotals && (
-              <div className="bg-green-50 dark:bg-green-950/20 border-b border-green-600/20 p-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="bg-white dark:bg-green-900/30 rounded-lg p-4 border border-green-200 dark:border-green-800">
-                    <p className="text-xs text-green-600 dark:text-green-400 font-medium uppercase tracking-wider">Total Monthly Cost (NGN)</p>
-                    <p className="text-2xl font-bold text-green-800 dark:text-green-200 mt-1" data-testid="text-total-naira">
-                      ₦{totalNairaSalary.toLocaleString()}
-                    </p>
-                  </div>
-                  <div className="bg-white dark:bg-green-900/30 rounded-lg p-4 border border-green-200 dark:border-green-800">
-                    <p className="text-xs text-green-600 dark:text-green-400 font-medium uppercase tracking-wider">Converted to USD</p>
-                    <p className="text-2xl font-bold text-green-800 dark:text-green-200 mt-1" data-testid="text-total-usd">
-                      {ngnToUsd > 0 ? `$${(totalNairaSalary * ngnToUsd).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "Loading rate..."}
-                    </p>
-                    {ngnToUsd > 0 && (
-                      <p className="text-xs text-muted-foreground mt-1">Rate: 1 NGN = ${ngnToUsd.toFixed(6)} USD</p>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="p-4 space-y-3">
-              {loadingNigerian ? (
-                <div className="space-y-3">
-                  {[1, 2, 3].map((i) => <Skeleton key={i} className="h-24" />)}
-                </div>
-              ) : nigerianTeam && nigerianTeam.length > 0 ? (
-                nigerianTeam.map((m) => (
-                  <Card key={m.id} className={`border-green-500/20 ${m.status !== "active" ? "opacity-60" : ""}`} data-testid={`card-nigerian-${m.id}`}>
-                    <CardContent className="p-4">
-                      <div className="flex items-start justify-between gap-4 flex-wrap">
-                        <div className="flex items-start gap-3 min-w-0 flex-1">
-                          <div className="w-10 h-10 rounded-full bg-green-600/10 flex items-center justify-center text-sm font-bold text-green-600 shrink-0">
-                            {m.name.charAt(0).toUpperCase()}
-                          </div>
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex items-center gap-2">
-                              <p className="font-semibold" data-testid={`text-nigerian-name-${m.id}`}>{m.name}</p>
-                              <Badge className={m.status === "active" ? "bg-green-600 text-white" : "bg-gray-500 text-white"} data-testid={`text-nigerian-status-${m.id}`}>
-                                {m.status}
-                              </Badge>
-                            </div>
-                            {m.position && <p className="text-sm text-muted-foreground" data-testid={`text-nigerian-position-${m.id}`}>{m.position}</p>}
-                            {m.hierarchyLevel && (
-                              <Badge
-                                className={
-                                  m.hierarchyLevel === "executive" ? "bg-amber-600 text-white" :
-                                  m.hierarchyLevel === "commander" ? "bg-blue-600 text-white" :
-                                  "bg-gray-500 text-white"
-                                }
-                                data-testid={`badge-hierarchy-${m.id}`}
-                              >
-                                {m.hierarchyLevel.charAt(0).toUpperCase() + m.hierarchyLevel.slice(1)}
-                              </Badge>
-                            )}
-                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                              {(m.address || m.city || m.state) && <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{[m.address, m.city, m.state].filter(Boolean).join(", ")}</span>}
-                              {m.phone && <span className="flex items-center gap-1"><Phone className="w-3 h-3" />{m.phone}</span>}
-                              {m.email && <span className="flex items-center gap-1"><Mail className="w-3 h-3" />{m.email}</span>}
-                              {m.birthday && <span className="flex items-center gap-1"><CalendarIcon className="w-3 h-3" />Born: {m.birthday}</span>}
-                              {m.startDate && <span className="flex items-center gap-1"><CalendarIcon className="w-3 h-3" />Started: {m.startDate}</span>}
-                            </div>
-                            {m.salary != null ? (
-                              <p className="text-sm font-semibold text-green-700 dark:text-green-400" data-testid={`text-nigerian-salary-${m.id}`}>
-                                ₦{(m.salary || 0).toLocaleString()}/mo
-                                {ngnToUsd > 0 && <span className="text-muted-foreground font-normal ml-2">(${((m.salary || 0) * ngnToUsd).toFixed(2)} USD)</span>}
-                              </p>
-                            ) : (
-                              <p className="text-sm text-muted-foreground italic" data-testid={`text-nigerian-salary-${m.id}`}>
-                                Salary hidden
-                              </p>
-                            )}
-                            {m.notes && <p className="text-xs text-muted-foreground italic">{m.notes}</p>}
-                          </div>
-                        </div>
-                        {canActOnMember(m.hierarchyLevel || "agent") && (
-                          <div className="flex items-center gap-1 flex-wrap">
-                            {canManagePermissions && (
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => {
-                                  if (m.userId) {
-                                    openPermissions(m.userId);
-                                  } else {
-                                    toast({ title: "No linked account", description: "This member doesn't have a user account yet. They need one to manage permissions.", variant: "destructive" });
-                                  }
-                                }}
-                                data-testid={`button-permissions-nigerian-${m.id}`}
-                              >
-                                <Key className="w-3.5 h-3.5 mr-1" />
-                                Permissions
-                              </Button>
-                            )}
-                            <Button variant="ghost" size="icon" onClick={() => openEditNigerian(m)} data-testid={`button-edit-nigerian-${m.id}`}>
-                              <Pencil className="w-4 h-4" />
-                            </Button>
-                            <Button variant="ghost" size="icon" className="text-red-500" onClick={() => deleteNigerianMutation.mutate(m.id)} data-testid={`button-delete-nigerian-${m.id}`}>
-                              <Trash2 className="w-4 h-4" />
-                            </Button>
-                            {canSeeFiredMembers && (
-                              <Button
-                                variant="destructive"
-                                size="sm"
-                                className="ml-1"
-                                onClick={() => setFireNigerianConfirmId(m.id)}
-                                data-testid={`button-fire-nigerian-${m.id}`}
-                              >
-                                <Flame className="w-3.5 h-3.5 mr-1" />
-                                <span className="font-black">YOU'RE FIRED</span>
-                              </Button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))
-              ) : (
-                <Card className="border-green-500/20">
-                  <CardContent className="p-8 text-center">
-                    <Globe className="w-10 h-10 mx-auto text-green-500/40 mb-3" />
-                    <p className="text-muted-foreground">No Nigerian team members added yet</p>
-                  </CardContent>
-                </Card>
-              )}
-            </div>
-          </div>
         </TabsContent>
 
         <TabsContent value="partners" className="space-y-4 mt-4">
@@ -1760,92 +1352,6 @@ export default function AdminUsers() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={showNigerianForm} onOpenChange={(v) => { if (!v) resetNigerianForm(); }}>
-        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-green-700">
-              <Globe className="w-5 h-5" />
-              {editingNigerianId ? "Edit" : "Add"} Nigerian Team Member
-            </DialogTitle>
-            <DialogDescription>
-              Enter the team member's details below.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={(e) => { e.preventDefault(); saveNigerianMutation.mutate(); }} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="col-span-1 sm:col-span-2 space-y-1">
-                <Label>Full Name *</Label>
-                <Input value={nigerianForm.name} onChange={e => setNigerianForm(p => ({ ...p, name: e.target.value }))} required data-testid="input-nigerian-name" />
-              </div>
-              <div className="space-y-1">
-                <Label>Position</Label>
-                <Input value={nigerianForm.position} onChange={e => setNigerianForm(p => ({ ...p, position: e.target.value }))} data-testid="input-nigerian-position" />
-              </div>
-              <div className="space-y-1">
-                <Label>Monthly Salary (₦) *</Label>
-                <Input type="number" min={0} value={nigerianForm.salary || ""} onChange={e => setNigerianForm(p => ({ ...p, salary: Number(e.target.value) }))} required data-testid="input-nigerian-salary" />
-              </div>
-              <div className="space-y-1">
-                <Label>Hierarchy Level</Label>
-                <Select value={nigerianForm.hierarchyLevel || "agent"} onValueChange={v => setNigerianForm(p => ({ ...p, hierarchyLevel: v }))}>
-                  <SelectTrigger data-testid="select-nigerian-hierarchy">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="agent">Agent</SelectItem>
-                    <SelectItem value="commander">Commander</SelectItem>
-                    {(isAdmin || requesterHierarchy === "executive") && <SelectItem value="executive">Executive</SelectItem>}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1">
-                <Label>Phone</Label>
-                <Input value={nigerianForm.phone} onChange={e => setNigerianForm(p => ({ ...p, phone: e.target.value }))} data-testid="input-nigerian-phone" />
-              </div>
-              <div className="space-y-1">
-                <Label>Email</Label>
-                <Input type="email" value={nigerianForm.email} onChange={e => setNigerianForm(p => ({ ...p, email: e.target.value }))} data-testid="input-nigerian-email" />
-              </div>
-              <div className="col-span-1 sm:col-span-2 space-y-1">
-                <Label>Full Address</Label>
-                <Input value={nigerianForm.address} onChange={e => setNigerianForm(p => ({ ...p, address: e.target.value }))} placeholder="Street address" data-testid="input-nigerian-address" />
-              </div>
-              <div className="space-y-1">
-                <Label>State</Label>
-                <Input value={nigerianForm.state} onChange={e => setNigerianForm(p => ({ ...p, state: e.target.value }))} data-testid="input-nigerian-state" />
-              </div>
-              <div className="space-y-1">
-                <Label>Birthday</Label>
-                <Input type="date" value={nigerianForm.birthday} onChange={e => setNigerianForm(p => ({ ...p, birthday: e.target.value }))} data-testid="input-nigerian-birthday" />
-              </div>
-              <div className="space-y-1">
-                <Label>Start Date</Label>
-                <Input type="date" value={nigerianForm.startDate} onChange={e => setNigerianForm(p => ({ ...p, startDate: e.target.value }))} data-testid="input-nigerian-startdate" />
-              </div>
-              <div className="col-span-1 sm:col-span-2 space-y-1">
-                <Label>Status</Label>
-                <Select value={nigerianForm.status} onValueChange={v => setNigerianForm(p => ({ ...p, status: v }))}>
-                  <SelectTrigger data-testid="select-nigerian-status">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="active">Active</SelectItem>
-                    <SelectItem value="inactive">Inactive</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="col-span-1 sm:col-span-2 space-y-1">
-                <Label>Notes</Label>
-                <Textarea value={nigerianForm.notes} onChange={e => setNigerianForm(p => ({ ...p, notes: e.target.value }))} data-testid="input-nigerian-notes" />
-              </div>
-            </div>
-            <Button type="submit" className="w-full bg-green-700 text-white border border-green-800" disabled={saveNigerianMutation.isPending || !nigerianForm.name.trim()} data-testid="button-save-nigerian">
-              {saveNigerianMutation.isPending ? "Saving..." : editingNigerianId ? "Update Member" : "Add Member"}
-            </Button>
-          </form>
-        </DialogContent>
-      </Dialog>
-
       <Dialog
         open={!!fireConfirmId}
         onOpenChange={(v) => { if (!v) setFireConfirmId(null); }}
@@ -1881,44 +1387,6 @@ export default function AdminUsers() {
       </Dialog>
 
       <Dialog
-        open={!!fireNigerianConfirmId}
-        onOpenChange={(v) => { if (!v) setFireNigerianConfirmId(null); }}
-      >
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-red-500">
-              <Flame className="w-5 h-5" />
-              Confirm Termination
-            </DialogTitle>
-            <DialogDescription>
-              This will fire this Nigerian team member. They will appear in the Fired Members tab and can be reinstated later.
-            </DialogDescription>
-          </DialogHeader>
-          {fireNigerianConfirmId && (() => {
-            const member = nigerianTeam?.find(m => m.id === fireNigerianConfirmId);
-            return member ? (
-              <div className="space-y-4">
-                <div className="bg-red-500/5 border border-red-500/20 rounded-lg p-4 space-y-1">
-                  <p className="text-sm"><span className="font-medium">Name:</span> {member.name}</p>
-                  {member.position && <p className="text-sm"><span className="font-medium">Position:</span> {member.position}</p>}
-                </div>
-                <Button
-                  variant="destructive"
-                  className="w-full font-bold text-base py-5"
-                  onClick={() => fireNigerianMutation.mutate(member.id)}
-                  disabled={fireNigerianMutation.isPending}
-                  data-testid="button-confirm-fire-nigerian"
-                >
-                  <Flame className="w-4 h-4 mr-2" />
-                  {fireNigerianMutation.isPending ? "Processing..." : "YOU'RE FIRED"}
-                </Button>
-              </div>
-            ) : null;
-          })()}
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
         open={!!deleteConfirmId}
         onOpenChange={(v) => { if (!v) setDeleteConfirmId(null); }}
       >
@@ -1933,7 +1401,7 @@ export default function AdminUsers() {
             </DialogDescription>
           </DialogHeader>
           {deleteConfirmId && (() => {
-            const user = users?.find(u => u.id === deleteConfirmId) || firedUsers?.find(u => u.id === deleteConfirmId);
+            const user = users?.find(u => u.id === deleteConfirmId);
             return user ? (
               <div className="space-y-4">
                 <div className="bg-red-500/5 border border-red-500/20 rounded-lg p-4 space-y-1">
@@ -2063,7 +1531,7 @@ export default function AdminUsers() {
                       <SelectContent>
                         <SelectItem value="agent">Agent</SelectItem>
                         <SelectItem value="commander">Commander</SelectItem>
-                        {(isAdmin || requesterHierarchy === "executive") && <SelectItem value="executive">Executive</SelectItem>}
+                        {isAdmin && <SelectItem value="executive">Executive</SelectItem>}
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-muted-foreground">Agent = basic, Commander = can manage team (no exec salary visibility), Executive = full access</p>
@@ -2160,7 +1628,7 @@ export default function AdminUsers() {
                 fields={switchFields}
                 setFields={setSwitchFields}
                 showPosition
-                requesterHierarchy={isAdmin ? "admin" : requesterHierarchy}
+                requesterHierarchy={isAdmin ? "admin" : undefined}
               />
 
               <Button
