@@ -41,6 +41,7 @@ import QualityChecksPage from "@/pages/quality-checks";
 import MiroChatPage from "@/pages/mirochat";
 import TasksPage from "@/pages/tasks";
 import RingCentralPage from "@/pages/ringcentral";
+import SetterCommandCenterPage from "@/pages/setter-command-center";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function ChangeUsernameScreen() {
@@ -189,6 +190,7 @@ function AuthenticatedLayout() {
               <Route path="/sales/team" component={SalespeoplePage} />
               <Route path="/sales/calendar" component={SalesCalendarPage} />
               <Route path="/sales/follow-ups" component={SalesFollowUpPage} />
+              <Route path="/sales/command-center" component={SetterCommandCenterPage} />
               <Route path="/mirowatch" component={MirowatchPage} />
               <Route path="/admin/users" component={AdminUsers} />
               <Route path="/admin/nigerian-team">{() => <AdminUsers defaultTab="nigerian" />}</Route>

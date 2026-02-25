@@ -30,7 +30,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo, BarChart3
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -294,6 +294,16 @@ export function AppSidebar() {
                   <Link href="/sales/follow-ups" data-testid="link-follow-up-log">
                     <PhoneCall className="w-4 h-4" />
                     <span>Follow-Up Log</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+              {canSee("SALES", "setter_command_center") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/sales/command-center"}>
+                  <Link href="/sales/command-center" data-testid="link-setter-command-center">
+                    <BarChart3 className="w-4 h-4" />
+                    <span>Command Center</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

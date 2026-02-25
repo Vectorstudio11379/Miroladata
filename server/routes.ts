@@ -1771,6 +1771,185 @@ export async function registerRoutes(
     }
   });
 
+  // =================== SETTER FEEDBACK & COMMAND CENTER ROUTES ===================
+
+  app.post("/api/setter-feedback", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Unauthorized" });
+      const isAdmin = user.role === "admin";
+      const ngMember = await storage.getNigerianTeamMemberByUserId(user.id);
+      const isLeader = ngMember?.isAppointmentSetterLeader || false;
+      if (!isAdmin && !isLeader) {
+        return res.status(403).json({ message: "Only the appointment setter leader or admin can give feedback" });
+      }
+      const { targetType, targetId, toUserId, feedback: feedbackText } = req.body;
+      if (!targetType || !targetId || !toUserId || !feedbackText?.trim()) {
+        return res.status(400).json({ message: "targetType, targetId, toUserId, and feedback are required" });
+      }
+      const [created] = await db.insert(setterFeedback).values({
+        fromUserId: user.id,
+        toUserId,
+        targetType,
+        targetId,
+        feedback: feedbackText.trim(),
+      }).returning();
+
+      const notification = await storage.createNotification({
+        userId: toUserId,
+        type: "setter_feedback",
+        title: "New Feedback from Leader",
+        message: `${user.name} left feedback on your ${targetType === "booking" ? "booking" : "daily stats"}`,
+        link: "/sales/appointments",
+      });
+      broadcastNotification(toUserId, {
+        id: notification.id,
+        type: notification.type,
+        title: notification.title,
+        message: notification.message,
+        link: notification.link || undefined,
+      });
+
+      res.json(created);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/setter-feedback/mine", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const feedbackList = await db.select().from(setterFeedback)
+        .where(eq(setterFeedback.toUserId, userId))
+        .orderBy(desc(setterFeedback.createdAt));
+      const userIds = [...new Set(feedbackList.map(f => f.fromUserId))];
+      const allUsers = await storage.getAllUsers();
+      const userMap = new Map(allUsers.map(u => [u.id, u.name]));
+      res.json(feedbackList.map(f => ({
+        ...f,
+        fromUserName: userMap.get(f.fromUserId) || "Unknown",
+      })));
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/setter-feedback/by-target/:targetType/:targetId", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const { targetType, targetId } = req.params;
+      const feedbackList = await db.select().from(setterFeedback)
+        .where(and(
+          eq(setterFeedback.targetType, targetType),
+          eq(setterFeedback.targetId, Number(targetId))
+        ))
+        .orderBy(desc(setterFeedback.createdAt));
+      const allUsers = await storage.getAllUsers();
+      const userMap = new Map(allUsers.map(u => [u.id, u.name]));
+      res.json(feedbackList.map(f => ({
+        ...f,
+        fromUserName: userMap.get(f.fromUserId) || "Unknown",
+      })));
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/setter-feedback/:id/read", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const [updated] = await db.update(setterFeedback)
+        .set({ readAt: new Date() })
+        .where(and(
+          eq(setterFeedback.id, Number(req.params.id)),
+          eq(setterFeedback.toUserId, req.session.userId!)
+        ))
+        .returning();
+      if (!updated) return res.status(404).json({ message: "Feedback not found" });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/setter-command-center", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const [statsResult, bookingsResult, membersResult] = await Promise.all([
+        db.execute(sql`
+          SELECT 
+            COALESCE(SUM(bookings), 0) as total_bookings,
+            COALESCE(SUM(dials), 0) as total_dials,
+            COALESCE(SUM(people_spoken_to), 0) as total_people_spoken_to,
+            COALESCE(SUM(emails), 0) as total_emails,
+            COALESCE(SUM(dm_names), 0) as total_dm_names,
+            COALESCE(SUM(callbacks), 0) as total_callbacks,
+            COALESCE(SUM(dms), 0) as total_dms,
+            COALESCE(SUM(bookings + emails + dm_names + callbacks), 0) as total_deliverables
+          FROM sales_appointment_daily_stats WHERE date = ${today}
+        `),
+        db.execute(sql`
+          SELECT sb.*, u.name as created_by_name
+          FROM sales_bookings sb
+          LEFT JOIN users u ON sb.created_by_id = u.id
+          WHERE DATE(sb.created_at) = ${today}
+          ORDER BY sb.created_at DESC
+        `),
+        db.execute(sql`
+          SELECT sam.id, sam.name, sam.active,
+            COALESCE(sds.bookings, 0) as bookings,
+            COALESCE(sds.dials, 0) as dials,
+            COALESCE(sds.people_spoken_to, 0) as people_spoken_to,
+            COALESCE(sds.emails, 0) as emails,
+            COALESCE(sds.dm_names, 0) as dm_names,
+            COALESCE(sds.callbacks, 0) as callbacks,
+            COALESCE(sds.dms, 0) as dms,
+            COALESCE(sds.bookings + sds.emails + sds.dm_names + sds.callbacks, 0) as deliverables
+          FROM sales_appointment_members sam
+          LEFT JOIN sales_appointment_daily_stats sds ON sds.member_id = sam.id AND sds.date = ${today}
+          WHERE sam.active = true
+          ORDER BY COALESCE(sds.bookings, 0) DESC, sam.name ASC
+        `),
+      ]);
+
+      const totals = statsResult.rows?.[0] || {};
+      res.json({
+        totals: {
+          bookings: Number(totals.total_bookings || 0),
+          dials: Number(totals.total_dials || 0),
+          peopleSpokenTo: Number(totals.total_people_spoken_to || 0),
+          emails: Number(totals.total_emails || 0),
+          dmNames: Number(totals.total_dm_names || 0),
+          callbacks: Number(totals.total_callbacks || 0),
+          dms: Number(totals.total_dms || 0),
+          deliverables: Number(totals.total_deliverables || 0),
+        },
+        todayBookings: (bookingsResult.rows || []).map((b: any) => ({
+          id: b.id,
+          facilityName: b.facility_name,
+          appSetterName: b.app_setter_name,
+          walkthroughDate: b.walkthrough_date,
+          walkthroughTime: b.walkthrough_time,
+          status: b.status || "scheduled",
+          createdAt: b.created_at,
+          createdByName: b.created_by_name || "Unknown",
+        })),
+        members: (membersResult.rows || []).map((m: any) => ({
+          id: m.id,
+          name: m.name,
+          bookings: Number(m.bookings || 0),
+          dials: Number(m.dials || 0),
+          peopleSpokenTo: Number(m.people_spoken_to || 0),
+          emails: Number(m.emails || 0),
+          dmNames: Number(m.dm_names || 0),
+          callbacks: Number(m.callbacks || 0),
+          dms: Number(m.dms || 0),
+          deliverables: Number(m.deliverables || 0),
+        })),
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // =================== SHEET CLEANER ROUTES ===================
 
   app.get("/api/cleaner/jobs", requireVirtualAccess("TOOLS", "sheet_cleaner", "VIEW"), async (req: Request, res: Response) => {
@@ -5141,11 +5320,11 @@ ${signature}`;
     }
   });
 
-  app.get("/api/admin/maps-key", requireAdmin, (_req: Request, res: Response) => {
+  app.get("/api/admin/maps-key", requireAuth, (_req: Request, res: Response) => {
     res.json({ key: process.env.GOOGLE_MAPS_API_KEY || "" });
   });
 
-  app.get("/api/admin/map-data", requireAdmin, async (_req: Request, res: Response) => {
+  app.get("/api/admin/map-data", requireAuth, async (_req: Request, res: Response) => {
     try {
       const markers: any[] = [];
 
@@ -7039,7 +7218,7 @@ ${signature}`;
 
 import { db } from "./db";
 import { eq, sql, desc, and, or } from "drizzle-orm";
-import { users, nigerianTeamMembers, permissions, sections } from "@shared/schema";
+import { users, nigerianTeamMembers, permissions, sections, setterFeedback } from "@shared/schema";
 
 async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string, role: string = "team_member") {
   const [created] = await db.insert(users).values({

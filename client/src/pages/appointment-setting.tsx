@@ -12,12 +12,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import {
   CalendarCheck, Upload, Trash2, ChevronLeft, ChevronRight,
   BarChart3, Users, Phone, Mail, MessageSquare, Target
 } from "lucide-react";
-import type { SalesAppointmentMember, SalesAppointmentDailyStats } from "@shared/schema";
+import type { SalesAppointmentMember, SalesAppointmentDailyStats, SetterFeedback } from "@shared/schema";
 
 function formatCallTime(seconds: number): string {
   if (!seconds) return "0:00";
@@ -336,6 +337,7 @@ export default function AppointmentSettingPage() {
             <TabsTrigger value="cumulative" data-testid="tab-cumulative">Cumulative Summary</TabsTrigger>
             <TabsTrigger value="charts" data-testid="tab-charts">Charts</TabsTrigger>
             <TabsTrigger value="roster" data-testid="tab-roster">Team Roster</TabsTrigger>
+            <TabsTrigger value="my-feedback" data-testid="tab-my-feedback">My Feedback</TabsTrigger>
           </TabsList>
         </div>
 
@@ -389,6 +391,10 @@ export default function AppointmentSettingPage() {
             isAdmin={canEdit}
             onDeleteMember={isAdmin ? (m) => setMemberToDelete(m) : undefined}
           />
+        </TabsContent>
+
+        <TabsContent value="my-feedback">
+          <MyFeedbackTab />
         </TabsContent>
       </Tabs>
 
@@ -530,6 +536,119 @@ function DailyStatInput({ fieldKey, value, type, placeholder, onChange, disabled
   );
 }
 
+type FeedbackWithUser = SetterFeedback & { fromUserName: string };
+
+function DailyStatsFeedbackDialog({ open, onOpenChange, statId, memberName, toUserId, canGiveFeedback }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  statId: number | null;
+  memberName: string;
+  toUserId: number | null;
+  canGiveFeedback: boolean;
+}) {
+  const { toast } = useToast();
+  const [feedbackText, setFeedbackText] = useState("");
+
+  const { data: feedbackList = [], isLoading } = useQuery<FeedbackWithUser[]>({
+    queryKey: ["/api/setter-feedback/by-target", "daily_stats", statId],
+    queryFn: async () => {
+      if (!statId) return [];
+      const res = await fetch(`/api/setter-feedback/by-target/daily_stats/${statId}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch feedback");
+      return res.json();
+    },
+    enabled: open && !!statId,
+  });
+
+  const submitFeedback = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/setter-feedback", {
+        targetType: "daily_stats",
+        targetId: statId,
+        toUserId,
+        feedback: feedbackText.trim(),
+      });
+    },
+    onSuccess: () => {
+      setFeedbackText("");
+      queryClient.invalidateQueries({ queryKey: ["/api/setter-feedback/by-target", "daily_stats", statId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/setter-feedback/mine"] });
+      toast({ title: "Feedback sent" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Failed to send feedback", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const markRead = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("PATCH", `/api/setter-feedback/${id}/read`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/setter-feedback/by-target", "daily_stats", statId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/setter-feedback/mine"] });
+    },
+  });
+
+  useEffect(() => {
+    if (open && feedbackList.length > 0) {
+      const unread = feedbackList.filter(f => !f.readAt && f.toUserId !== f.fromUserId);
+      unread.forEach(f => markRead.mutate(f.id));
+    }
+  }, [open, feedbackList]);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle data-testid="text-feedback-dialog-title">Feedback - {memberName}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 max-h-80 overflow-y-auto">
+          {isLoading ? (
+            <Skeleton className="h-16 w-full" />
+          ) : !statId ? (
+            <p className="text-sm text-muted-foreground" data-testid="text-no-stats-entry">No stats entry for this date yet. Enter stats first to enable feedback.</p>
+          ) : feedbackList.length === 0 ? (
+            <p className="text-sm text-muted-foreground" data-testid="text-no-feedback">No feedback yet.</p>
+          ) : (
+            feedbackList.map(fb => (
+              <div key={fb.id} className={`p-3 rounded-md border text-sm ${!fb.readAt ? "bg-muted/50 border-primary/30" : ""}`} data-testid={`feedback-item-${fb.id}`}>
+                <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
+                  <span className="font-medium" data-testid={`text-feedback-from-${fb.id}`}>{fb.fromUserName}</span>
+                  <span className="text-xs text-muted-foreground">{new Date(fb.createdAt).toLocaleString()}</span>
+                </div>
+                <p data-testid={`text-feedback-message-${fb.id}`}>{fb.feedback}</p>
+                {!fb.readAt && (
+                  <Badge variant="secondary" className="mt-1" data-testid={`badge-unread-${fb.id}`}>Unread</Badge>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+        {canGiveFeedback && statId && toUserId && (
+          <div className="space-y-2 pt-2 border-t">
+            <Textarea
+              value={feedbackText}
+              onChange={(e) => setFeedbackText(e.target.value)}
+              placeholder="Write feedback..."
+              className="resize-none text-sm"
+              data-testid="input-feedback-text"
+            />
+            <Button
+              size="sm"
+              onClick={() => submitFeedback.mutate()}
+              disabled={!feedbackText.trim() || submitFeedback.isPending}
+              data-testid="button-submit-feedback"
+            >
+              {submitFeedback.isPending ? "Sending..." : "Send Feedback"}
+            </Button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdmin, onDeleteMember }: {
   date: string;
   onDateChange: (d: string) => void;
@@ -539,8 +658,27 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
   isAdmin: boolean;
   onDeleteMember?: (member: SalesAppointmentMember) => void;
 }) {
+  const { user } = useAuth();
   const dayOfWeek = parseDate(date).toLocaleDateString("en-US", { weekday: "long" });
   const teamTotals = sumStats(stats);
+  const [feedbackTarget, setFeedbackTarget] = useState<{ statId: number | null; memberName: string; toUserId: number | null } | null>(null);
+
+  const canGiveFeedback = user?.role === "admin" || user?.isAppointmentSetterLeader === true;
+
+  const { data: myFeedback = [] } = useQuery<FeedbackWithUser[]>({
+    queryKey: ["/api/setter-feedback/mine"],
+    enabled: !!user,
+  });
+
+  const unreadStatIds = useMemo(() => {
+    const ids = new Set<number>();
+    myFeedback.forEach(f => {
+      if (!f.readAt && f.targetType === "daily_stats") {
+        ids.add(f.targetId);
+      }
+    });
+    return ids;
+  }, [myFeedback]);
 
   return (
     <Card>
@@ -575,6 +713,7 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
                   <th className="text-center p-2 font-medium min-w-[60px]">%Email</th>
                   <th className="text-center p-2 font-medium min-w-[60px]">%DMN</th>
                   <th className="text-center p-2 font-medium min-w-[60px]">%CB</th>
+                  <th className="p-2 w-10"></th>
                   {isAdmin && onDeleteMember && <th className="p-2 w-10"></th>}
                 </tr>
               </thead>
@@ -583,6 +722,7 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
                   const stat = stats.find(s => s.memberId === member.id);
                   const spoken = stat?.peopleSpokenTo || 0;
                   const deliv = totalDeliverables({ bookings: stat?.bookings || 0, emails: stat?.emails || 0, dmNames: stat?.dmNames || 0, callbacks: stat?.callbacks || 0 });
+                  const hasUnread = stat?.id ? unreadStatIds.has(stat.id) : false;
                   return (
                     <tr key={member.id} className="border-b hover:bg-muted/50" data-testid={`row-member-${member.id}`}>
                       <td className="p-2 sticky left-0 bg-background font-medium">{member.name}</td>
@@ -604,6 +744,22 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
                       <td className="p-2 text-center text-xs">{pct(stat?.emails || 0, spoken)}</td>
                       <td className="p-2 text-center text-xs">{pct(stat?.dmNames || 0, spoken)}</td>
                       <td className="p-2 text-center text-xs">{pct(stat?.callbacks || 0, spoken)}</td>
+                      <td className="p-1 text-center">
+                        <div className="relative inline-flex">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="text-muted-foreground"
+                            onClick={() => setFeedbackTarget({ statId: stat?.id || null, memberName: member.name, toUserId: member.userId || null })}
+                            data-testid={`button-feedback-${member.id}`}
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                          </Button>
+                          {hasUnread && (
+                            <span className="absolute top-0 right-0 w-2 h-2 rounded-full bg-destructive" data-testid={`badge-unread-feedback-${member.id}`} />
+                          )}
+                        </div>
+                      </td>
                       {isAdmin && onDeleteMember && (
                         <td className="p-1 text-center">
                           <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => onDeleteMember(member)} data-testid={`button-delete-member-${member.id}`}>
@@ -632,6 +788,17 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
           </div>
         )}
       </CardContent>
+
+      {feedbackTarget && (
+        <DailyStatsFeedbackDialog
+          open={!!feedbackTarget}
+          onOpenChange={(open) => { if (!open) setFeedbackTarget(null); }}
+          statId={feedbackTarget.statId}
+          memberName={feedbackTarget.memberName}
+          toUserId={feedbackTarget.toUserId}
+          canGiveFeedback={canGiveFeedback}
+        />
+      )}
     </Card>
   );
 }
@@ -1353,5 +1520,102 @@ function ChartsTab({ members, stats, weeks, selectedMonth, onMonthChange }: {
         </Card>
       </div>
     </div>
+  );
+}
+
+function MyFeedbackTab() {
+  const { toast } = useToast();
+
+  const { data: feedbackList = [], isLoading } = useQuery<FeedbackWithUser[]>({
+    queryKey: ["/api/setter-feedback/mine"],
+    refetchInterval: 30000,
+  });
+
+  const markReadMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("PATCH", `/api/setter-feedback/${id}/read`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/setter-feedback/mine"] });
+    },
+  });
+
+  const unreadCount = feedbackList.filter(f => !f.readAt).length;
+
+  if (isLoading) {
+    return (
+      <Card>
+        <CardContent className="p-6 space-y-3">
+          {[1, 2, 3].map(i => <Skeleton key={i} className="h-16 w-full" />)}
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2" data-testid="text-my-feedback-title">
+          <MessageSquare className="h-5 w-5" />
+          My Feedback
+          {unreadCount > 0 && (
+            <Badge variant="destructive" data-testid="badge-unread-count">{unreadCount} unread</Badge>
+          )}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {feedbackList.length === 0 ? (
+          <p className="text-muted-foreground text-center py-8" data-testid="text-no-feedback">
+            No feedback received yet.
+          </p>
+        ) : (
+          <div className="space-y-3" data-testid="list-my-feedback">
+            {feedbackList.map((fb) => {
+              const isUnread = !fb.readAt;
+              return (
+                <div
+                  key={fb.id}
+                  data-testid={`feedback-item-${fb.id}`}
+                  className={`p-4 rounded-lg border cursor-pointer transition-colors ${
+                    isUnread
+                      ? "bg-primary/10 border-primary/30 hover:bg-primary/15"
+                      : "bg-card border-border hover:bg-muted/50"
+                  }`}
+                  onClick={() => {
+                    if (isUnread) {
+                      markReadMutation.mutate(fb.id);
+                    }
+                  }}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="font-medium text-sm" data-testid={`text-feedback-from-${fb.id}`}>
+                          {fb.fromUserName}
+                        </span>
+                        <Badge variant="outline" className="text-xs" data-testid={`badge-feedback-type-${fb.id}`}>
+                          {fb.targetType === "booking" ? "Booking" : "Daily Stats"}
+                        </Badge>
+                        {isUnread && (
+                          <Badge variant="destructive" className="text-xs" data-testid={`badge-unread-${fb.id}`}>
+                            New
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-sm text-foreground whitespace-pre-wrap" data-testid={`text-feedback-msg-${fb.id}`}>
+                        {fb.feedback}
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-1" data-testid={`text-feedback-time-${fb.id}`}>
+                        {new Date(fb.createdAt).toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

@@ -38,7 +38,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Nigerian Team Hierarchy:** 3-tier hierarchy (Executive, Commander, Agent) with differentiated access to team and salary management. Includes a Misconduct Tracker and management of fired members.
 -   **Mirowatch (Activity Monitoring):** Comprehensive logging and real-time feed of all team member actions with filtering and statistics.
 -   **Partner Questionnaire System:** Onboarding for US team partners, including document uploads (base64 storage) and status workflow. Blocks app access until approval for "Partner" role.
--   **Miromap:** Admin-only Google Map display for visualizing various operational points (buildings, cleaners, sales, meetings, team members) with color-coded markers.
+-   **Miromap:** Google Map display for visualizing various operational points (buildings, cleaners, sales, meetings, team members) with color-coded markers. Accessible to any authenticated user with the MiroMap permission (not admin-only).
 -   **Address Autocomplete:** Google Places-powered address autocomplete integrated across all relevant forms.
 -   **Sales Follow-Up Log:** Call logging for sales reps with MP3 recording attachments, outcome tracking, follow-up scheduling, and statistics. Includes automated mileage calculation for walkthroughs using Google Maps Distance Matrix API.
 -   **Ops Call Log:** Call logging for operations with clients and partners, including MP3 attachments, categorization, and a comprehensive statistics dashboard.
@@ -61,6 +61,8 @@ I want iterative development and detailed explanations of your thought process. 
 -   **MiroScrape Save Enhancements:** Save dialog now includes State vs Business data sheet selection when creating new sheets. After saving, users are prompted to clean data with MiroClean — selecting "Yes" navigates directly to the Sheet Cleaner with data pre-loaded and ready for configuration.
 -   **Sheet Cleaner Table Import:** Sheet Cleaner accepts `?tableId=X` query param to import data from an existing table, skipping the CSV upload step. Backend endpoint: `POST /api/cleaner/import-from-table`.
 -   **Physical Sales Attachments:** Walkthroughs support file attachments (PDF, images, Word docs). Files stored in `uploads/walkthrough-attachments/` with metadata in `attachments` jsonb column. Upload, download, and delete endpoints available.
+-   **Setter Feedback System:** Appointment Setter Leaders and admins can leave feedback on individual bookings (via Sales Calendar booking detail dialog) and daily stats entries (via Appointment Setting page). Feedback is stored in `setter_feedback` table with `targetType` (booking/daily_stats) and `targetId`. Recipients receive real-time notifications via SSE. Unread feedback is highlighted with badges and colored backgrounds. Setters can view all their feedback history in a dedicated "My Feedback" tab on the Appointment Setting page. Clicking unread items marks them as read.
+-   **Setter Command Center:** Live dashboard page (`/sales/command-center`) showing today's team-wide KPIs (dials, bookings, deliverables, people spoken to, emails, DM names, callbacks, DMs) in card layout, per-member breakdown table sorted by bookings, and a chronological feed of today's bookings. Auto-refreshes every 30 seconds. Permission-gated by `setter_command_center` subsection under SALES.
 
 ## External Dependencies
 -   **Vite:** Frontend build tool.

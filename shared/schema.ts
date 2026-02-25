@@ -128,6 +128,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
   ],
   SALES: [
     { key: "appointment_setting", label: "Appointment Setting" },
+    { key: "setter_command_center", label: "Setter Command Center" },
     { key: "physical_sales", label: "Physical Sales" },
     { key: "sales_calendar", label: "Sales Calendar" },
     { key: "sales_team", label: "Sales Team" },
@@ -1175,3 +1176,18 @@ export const ringcentralSmsLogs = pgTable("ringcentral_sms_logs", {
 export const insertRingcentralSmsLogSchema = createInsertSchema(ringcentralSmsLogs).omit({ id: true, createdAt: true });
 export type RingcentralSmsLog = typeof ringcentralSmsLogs.$inferSelect;
 export type InsertRingcentralSmsLog = z.infer<typeof insertRingcentralSmsLogSchema>;
+
+export const setterFeedback = pgTable("setter_feedback", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  fromUserId: integer("from_user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  toUserId: integer("to_user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  targetType: text("target_type").notNull(),
+  targetId: integer("target_id").notNull(),
+  feedback: text("feedback").notNull(),
+  readAt: timestamp("read_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertSetterFeedbackSchema = createInsertSchema(setterFeedback).omit({ id: true, createdAt: true, readAt: true });
+export type SetterFeedback = typeof setterFeedback.$inferSelect;
+export type InsertSetterFeedback = z.infer<typeof insertSetterFeedbackSchema>;

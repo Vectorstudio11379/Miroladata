@@ -16,11 +16,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import {
   Calendar, ChevronLeft, ChevronRight, Plus, Building2, User, Phone, Mail,
-  Clock, MapPin, FileAudio, Upload, Trash2, Download, X, Pencil,
+  Clock, MapPin, FileAudio, Upload, Trash2, Download, X, Pencil, MessageSquare, Send,
 } from "lucide-react";
-import type { SalesBooking, SalesBookingRecording } from "@shared/schema";
+import type { SalesBooking, SalesBookingRecording, SetterFeedback } from "@shared/schema";
 
 type BookingWithRecordings = SalesBooking & { recordings?: SalesBookingRecording[] };
+type FeedbackWithUser = SetterFeedback & { fromUserName: string };
 
 export default function SalesCalendarPage() {
   const { user } = useAuth();
@@ -474,9 +475,46 @@ function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: 
   onEdit: (b: SalesBooking) => void;
   onDelete: (b: SalesBooking) => void;
 }) {
+  const { user } = useAuth();
   const { toast } = useToast();
+  const [feedbackText, setFeedbackText] = useState("");
+
   const { data: booking, isLoading } = useQuery<BookingWithRecordings>({
     queryKey: ["/api/sales/bookings", bookingId],
+  });
+
+  const isLeader = isAdmin || !!user?.isAppointmentSetterLeader;
+  const isMyBooking = booking?.createdById === user?.id;
+
+  const { data: feedbackList, isLoading: feedbackLoading } = useQuery<FeedbackWithUser[]>({
+    queryKey: ["/api/setter-feedback/by-target", "booking", bookingId],
+    enabled: !!bookingId,
+  });
+
+  const sendFeedbackMutation = useMutation({
+    mutationFn: async (text: string) => {
+      await apiRequest("POST", "/api/setter-feedback", {
+        targetType: "booking",
+        targetId: bookingId,
+        toUserId: booking?.createdById,
+        feedback: text,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/setter-feedback/by-target", "booking", bookingId] });
+      setFeedbackText("");
+      toast({ title: "Feedback sent" });
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
+  const markReadMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("PATCH", `/api/setter-feedback/${id}/read`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/setter-feedback/by-target", "booking", bookingId] });
+    },
   });
 
   const uploadMutation = useMutation({
@@ -627,6 +665,73 @@ function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: 
                         />
                       </div>
                     ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t pt-4" data-testid="section-booking-feedback">
+                <h3 className="text-sm font-semibold flex items-center gap-2 mb-3">
+                  <MessageSquare className="w-4 h-4 text-primary" />
+                  Feedback
+                  {feedbackList && feedbackList.length > 0 && (
+                    <Badge variant="secondary" data-testid="badge-feedback-count">{feedbackList.length}</Badge>
+                  )}
+                </h3>
+
+                {feedbackLoading ? (
+                  <Skeleton className="h-16 w-full" />
+                ) : feedbackList && feedbackList.length > 0 ? (
+                  <div className="space-y-2 mb-3">
+                    {feedbackList.map(fb => {
+                      const isUnread = isMyBooking && !fb.readAt;
+                      return (
+                        <div
+                          key={fb.id}
+                          className={`p-2.5 rounded text-sm ${isUnread ? "bg-primary/10 border border-primary/20" : "bg-muted/30"}`}
+                          onClick={() => { if (isUnread) markReadMutation.mutate(fb.id); }}
+                          data-testid={`feedback-item-${fb.id}`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
+                            <span className="font-medium text-xs" data-testid={`text-feedback-from-${fb.id}`}>
+                              {fb.fromUserName}
+                            </span>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {isUnread && (
+                                <Badge variant="default" className="text-[10px]" data-testid={`badge-unread-${fb.id}`}>New</Badge>
+                              )}
+                              <span className="text-xs text-muted-foreground" data-testid={`text-feedback-time-${fb.id}`}>
+                                {fb.createdAt ? new Date(fb.createdAt).toLocaleString() : ""}
+                              </span>
+                            </div>
+                          </div>
+                          <p data-testid={`text-feedback-message-${fb.id}`}>{fb.feedback}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground mb-3">No feedback yet</p>
+                )}
+
+                {isLeader && (
+                  <div className="flex items-start gap-2">
+                    <Textarea
+                      value={feedbackText}
+                      onChange={e => setFeedbackText(e.target.value)}
+                      placeholder="Write feedback for this booking..."
+                      rows={2}
+                      className="flex-1"
+                      data-testid="input-booking-feedback"
+                    />
+                    <Button
+                      size="sm"
+                      disabled={!feedbackText.trim() || sendFeedbackMutation.isPending}
+                      onClick={() => sendFeedbackMutation.mutate(feedbackText)}
+                      data-testid="button-send-booking-feedback"
+                    >
+                      <Send className="w-3.5 h-3.5 mr-1" />
+                      {sendFeedbackMutation.isPending ? "Sending..." : "Send"}
+                    </Button>
                   </div>
                 )}
               </div>
