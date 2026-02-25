@@ -24,11 +24,7 @@ function buildPermListFromMap(permMap: Record<string, string>) {
   for (const [key, level] of Object.entries(permMap)) {
     if (key.startsWith("virtual_")) {
       const rest = key.replace("virtual_", "");
-      if (!rest.includes("_sub_")) {
-        if (level !== "NONE") {
-          permList.push({ accessLevel: level, subsection: `${rest}_section` });
-        }
-      } else {
+      if (rest.includes("_sub_")) {
         const parts = rest.split("_sub_");
         const virtualType = parts[0];
         const subKey = parts[1];
@@ -37,12 +33,6 @@ function buildPermListFromMap(permMap: Record<string, string>) {
         }
       }
       continue;
-    }
-    if (key.startsWith("section_") && !key.includes("_sub_")) {
-      const sectionId = Number(key.replace("section_", ""));
-      if (level !== "NONE") {
-        permList.push({ sectionId, accessLevel: level });
-      }
     }
     if (key.includes("_sub_") && key.startsWith("section_")) {
       const parts = key.split("_sub_");
@@ -59,17 +49,12 @@ function buildPermListFromMap(permMap: Record<string, string>) {
 function initMapFromPerms(perms: Permission[], sections: Section[]) {
   const map: Record<string, string> = {};
   for (const p of perms) {
-    if (p.sectionId && !p.tableId && !p.subsection) {
-      map[`section_${p.sectionId}`] = p.accessLevel;
-    }
     if (p.sectionId && p.subsection) {
       map[`section_${p.sectionId}_sub_${p.subsection}`] = p.accessLevel;
     }
     if (!p.sectionId && !p.tableId && p.subsection) {
       for (const virtualType of ["tools", "admin"]) {
-        if (p.subsection === `${virtualType}_section`) {
-          map[`virtual_${virtualType}`] = p.accessLevel;
-        } else if (p.subsection.startsWith(`${virtualType}_`) && p.subsection !== `${virtualType}_section`) {
+        if (p.subsection.startsWith(`${virtualType}_`) && p.subsection !== `${virtualType}_section`) {
           const subKey = p.subsection.replace(`${virtualType}_`, "");
           map[`virtual_${virtualType}_sub_${subKey}`] = p.accessLevel;
         }
@@ -198,12 +183,9 @@ function PermissionEditor({ permMap, setPermMap, sections, myPerms }: {
     if (!access) return false;
     if (subKey) {
       const subLevel = access[subKey];
-      if (subLevel && subLevel !== "NONE") return true;
-      const sectionLevel = access["_section"];
-      return !!sectionLevel && sectionLevel !== "NONE";
+      return !!subLevel && subLevel !== "NONE";
     }
-    const sectionLevel = access["_section"];
-    return !!sectionLevel && sectionLevel !== "NONE";
+    return Object.entries(access).some(([k, v]) => k !== "_section" && v !== "NONE");
   };
 
   const getMyMaxLevel = (sectionType: string, subKey?: string): string => {
@@ -213,9 +195,9 @@ function PermissionEditor({ permMap, setPermMap, sections, myPerms }: {
     if (subKey) {
       const subLevel = access[subKey];
       if (subLevel && subLevel !== "NONE") return subLevel;
-      return access["_section"] || "NONE";
+      return "NONE";
     }
-    return access["_section"] || "NONE";
+    return "EDIT";
   };
 
   const getAllowedOptions = (sectionType: string, subKey?: string): string[] => {
@@ -233,17 +215,6 @@ function PermissionEditor({ permMap, setPermMap, sections, myPerms }: {
     return "Cleaning Ops";
   };
 
-  const handleSectionChange = (sectionId: number, sectionType: string, value: string) => {
-    setPermMap(prev => {
-      const next = { ...prev, [`section_${sectionId}`]: value };
-      return next;
-    });
-  };
-
-  const handleVirtualSectionChange = (virtualType: string, value: string) => {
-    setPermMap(prev => ({ ...prev, [`virtual_${virtualType}`]: value }));
-  };
-
   const virtualSections = [
     { type: "tools", label: "Tools", description: "Tools" },
     { type: "admin", label: "Admin", description: "Administration" },
@@ -254,10 +225,10 @@ function PermissionEditor({ permMap, setPermMap, sections, myPerms }: {
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
-        EDIT allows creating/modifying. VIEW is read-only. NONE hides the section.
+        EDIT allows creating/modifying. VIEW is read-only. NONE hides the item.
       </p>
       <p className="text-xs text-muted-foreground">
-        Expand a section to set access per subsection. Subsections without an explicit setting inherit the section level.
+        Set access for each item individually. A section appears in the sidebar once at least one item has access.
       </p>
       {!isUnrestricted && (
         <p className="text-xs text-amber-500">
@@ -268,72 +239,41 @@ function PermissionEditor({ permMap, setPermMap, sections, myPerms }: {
       {filteredSections?.map((section) => {
         const allSubs = SUBSECTIONS[section.sectionType] || [];
         const subs = allSubs.filter(sub => hasMyAccess(section.sectionType, sub.key));
-        const hasSubs = subs && subs.length > 0;
+        if (!subs || subs.length === 0) return null;
         const isOpen = expanded[`s_${section.id}`] || false;
-        const sectionLevel = permMap[`section_${section.id}`] || "NONE";
-        const sectionOptions = getAllowedOptions(section.sectionType);
 
         return (
           <div key={section.id} className="border rounded-lg overflow-hidden">
-            <div className="flex items-center justify-between gap-3 p-3 bg-muted/20">
-              <div className="flex items-center gap-2 min-w-0">
-                {hasSubs && (
-                  <button
-                    type="button"
-                    onClick={() => setExpanded(prev => ({ ...prev, [`s_${section.id}`]: !isOpen }))}
-                    className="p-0.5 rounded hover:bg-muted transition-colors"
-                    data-testid={`toggle-section-${section.id}`}
-                  >
-                    <ChevronRight className={`w-4 h-4 transition-transform ${isOpen ? "rotate-90" : ""}`} />
-                  </button>
-                )}
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">{section.name}</p>
-                  <p className="text-xs text-muted-foreground">{getSectionLabel(section.sectionType)}</p>
-                </div>
+            <div
+              className="flex items-center gap-2 p-3 bg-muted/20 cursor-pointer"
+              onClick={() => setExpanded(prev => ({ ...prev, [`s_${section.id}`]: !isOpen }))}
+              data-testid={`toggle-section-${section.id}`}
+            >
+              <ChevronRight className={`w-4 h-4 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+              <div className="min-w-0">
+                <p className="text-sm font-medium">{section.name}</p>
+                <p className="text-xs text-muted-foreground">{getSectionLabel(section.sectionType)}</p>
               </div>
-              <Select
-                value={sectionLevel}
-                onValueChange={(v) => handleSectionChange(section.id, section.sectionType, v)}
-              >
-                <SelectTrigger className="w-28" data-testid={`select-perm-section-${section.id}`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {sectionOptions.map(opt => (
-                    <SelectItem key={opt} value={opt}>{opt === "NONE" ? "None" : opt === "VIEW" ? "View" : "Edit"}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </div>
 
-            {hasSubs && isOpen && (
+            {isOpen && (
               <div className="border-t">
                 {subs.map((sub) => {
                   const subKey = `section_${section.id}_sub_${sub.key}`;
-                  const subLevel = permMap[subKey] || "";
-                  const inheritLabel = sectionLevel === "NONE" ? "None" : sectionLevel === "VIEW" ? "View" : "Edit";
+                  const subLevel = permMap[subKey] || "NONE";
                   const subOptions = getAllowedOptions(section.sectionType, sub.key);
 
                   return (
                     <div key={sub.key} className="flex items-center justify-between gap-3 px-3 py-2 pl-10 border-b last:border-b-0 bg-background">
                       <p className="text-sm text-muted-foreground">{sub.label}</p>
                       <Select
-                        value={subLevel || "INHERIT"}
-                        onValueChange={(v) => setPermMap(prev => {
-                          if (v === "INHERIT") {
-                            const next = { ...prev };
-                            delete next[subKey];
-                            return next;
-                          }
-                          return { ...prev, [subKey]: v };
-                        })}
+                        value={subLevel}
+                        onValueChange={(v) => setPermMap(prev => ({ ...prev, [subKey]: v }))}
                       >
                         <SelectTrigger className="w-28" data-testid={`select-perm-sub-${sub.key}`}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="INHERIT">Inherit ({inheritLabel})</SelectItem>
                           {subOptions.map(opt => (
                             <SelectItem key={opt} value={opt}>{opt === "NONE" ? "None" : opt === "VIEW" ? "View" : "Edit"}</SelectItem>
                           ))}
@@ -351,73 +291,42 @@ function PermissionEditor({ permMap, setPermMap, sections, myPerms }: {
       {virtualSections.filter(({ type }) => hasMyAccess(type.toUpperCase())).map(({ type, label, description }) => {
         const allSubs = SUBSECTIONS[type.toUpperCase()] || [];
         const subs = allSubs.filter(sub => hasMyAccess(type.toUpperCase(), sub.key));
-        const hasSubs = subs.length > 0;
+        if (subs.length === 0) return null;
         const expandKey = `v_${type}`;
         const isOpen = expanded[expandKey] || false;
-        const sectionLevel = permMap[`virtual_${type}`] || "NONE";
-        const sectionOptions = getAllowedOptions(type.toUpperCase());
 
         return (
           <div key={type} className="border rounded-lg overflow-hidden">
-            <div className="flex items-center justify-between gap-3 p-3 bg-muted/20">
-              <div className="flex items-center gap-2 min-w-0">
-                {hasSubs && (
-                  <button
-                    type="button"
-                    onClick={() => setExpanded(prev => ({ ...prev, [expandKey]: !isOpen }))}
-                    className="p-0.5 rounded hover:bg-muted transition-colors"
-                    data-testid={`toggle-virtual-${type}`}
-                  >
-                    <ChevronRight className={`w-4 h-4 transition-transform ${isOpen ? "rotate-90" : ""}`} />
-                  </button>
-                )}
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">{label}</p>
-                  <p className="text-xs text-muted-foreground">{description}</p>
-                </div>
+            <div
+              className="flex items-center gap-2 p-3 bg-muted/20 cursor-pointer"
+              onClick={() => setExpanded(prev => ({ ...prev, [expandKey]: !isOpen }))}
+              data-testid={`toggle-virtual-${type}`}
+            >
+              <ChevronRight className={`w-4 h-4 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+              <div className="min-w-0">
+                <p className="text-sm font-medium">{label}</p>
+                <p className="text-xs text-muted-foreground">{description}</p>
               </div>
-              <Select
-                value={sectionLevel}
-                onValueChange={(v) => handleVirtualSectionChange(type, v)}
-              >
-                <SelectTrigger className="w-28" data-testid={`select-perm-virtual-${type}`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {sectionOptions.map(opt => (
-                    <SelectItem key={opt} value={opt}>{opt === "NONE" ? "None" : opt === "VIEW" ? "View" : "Edit"}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </div>
 
-            {hasSubs && isOpen && (
+            {isOpen && (
               <div className="border-t">
                 {subs.map((sub) => {
                   const subKey = `virtual_${type}_sub_${sub.key}`;
-                  const subLevel = permMap[subKey] || "";
-                  const inheritLabel = sectionLevel === "NONE" ? "None" : sectionLevel === "VIEW" ? "View" : "Edit";
+                  const subLevel = permMap[subKey] || "NONE";
                   const subOptions = getAllowedOptions(type.toUpperCase(), sub.key);
 
                   return (
                     <div key={sub.key} className="flex items-center justify-between gap-3 px-3 py-2 pl-10 border-b last:border-b-0 bg-background">
                       <p className="text-sm text-muted-foreground">{sub.label}</p>
                       <Select
-                        value={subLevel || "INHERIT"}
-                        onValueChange={(v) => setPermMap(prev => {
-                          if (v === "INHERIT") {
-                            const next = { ...prev };
-                            delete next[subKey];
-                            return next;
-                          }
-                          return { ...prev, [subKey]: v };
-                        })}
+                        value={subLevel}
+                        onValueChange={(v) => setPermMap(prev => ({ ...prev, [subKey]: v }))}
                       >
                         <SelectTrigger className="w-28" data-testid={`select-perm-sub-virtual-${sub.key}`}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="INHERIT">Inherit ({inheritLabel})</SelectItem>
                           {subOptions.map(opt => (
                             <SelectItem key={opt} value={opt}>{opt === "NONE" ? "None" : opt === "VIEW" ? "View" : "Edit"}</SelectItem>
                           ))}
