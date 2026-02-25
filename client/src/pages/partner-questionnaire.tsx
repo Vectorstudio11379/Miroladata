@@ -164,15 +164,33 @@ export default function PartnerQuestionnaire() {
 
   const uploadMutation = useMutation({
     mutationFn: async ({ field, file }: { field: string; file: File }) => {
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await fetch(`/api/partner-questionnaire/upload/${field}`, {
-        method: "POST",
-        body: formData,
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Upload failed");
-      return res.json();
+      if (file.size > 10 * 1024 * 1024) {
+        throw new Error("File is too large. Maximum size is 10MB.");
+      }
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 120000);
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+        const res = await fetch(`/api/partner-questionnaire/upload/${field}`, {
+          method: "POST",
+          body: formData,
+          credentials: "include",
+          signal: controller.signal,
+        });
+        if (res.status === 401) throw new Error("Your session expired. Please log in again and retry.");
+        if (res.status === 413) throw new Error("File is too large. Maximum size is 10MB.");
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ message: "Upload failed" }));
+          throw new Error(err.message || "Upload failed");
+        }
+        return res.json();
+      } catch (err: any) {
+        if (err.name === "AbortError") throw new Error("Upload timed out. Please try a smaller file or check your connection.");
+        throw err;
+      } finally {
+        clearTimeout(timeout);
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/partner-questionnaire"] });
@@ -571,8 +589,8 @@ export default function PartnerQuestionnaire() {
                         }}
                         data-testid={`input-upload-${key}`}
                       />
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-neutral-700 hover:bg-neutral-600 text-white rounded-md transition-colors">
-                        <Upload className="h-3.5 w-3.5" /> {hasFile ? "Replace" : "Upload"}
+                      <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${uploadMutation.isPending ? "bg-neutral-600 text-neutral-400 cursor-wait" : "bg-neutral-700 hover:bg-neutral-600 text-white cursor-pointer"}`}>
+                        {uploadMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />} {uploadMutation.isPending ? "Uploading..." : hasFile ? "Replace" : "Upload"}
                       </span>
                     </label>
                   </div>

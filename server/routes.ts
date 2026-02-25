@@ -4601,9 +4601,15 @@ ${signature}`;
   });
 
   // Partner Questionnaire Routes
+  function stripBase64FromQuestionnaire(pq: any) {
+    if (!pq) return pq;
+    const { driverLicenseData, w9Data, insuranceData, ...rest } = pq;
+    return rest;
+  }
+
   app.get("/api/partner-questionnaire", requireAuth, async (req: Request, res: Response) => {
     const pq = await storage.getPartnerQuestionnaireByUserId(req.session.userId!);
-    res.json(pq || null);
+    res.json(pq ? stripBase64FromQuestionnaire(pq) : null);
   });
 
   app.post("/api/partner-questionnaire", requireAuth, async (req: Request, res: Response) => {
@@ -4612,14 +4618,14 @@ ${signature}`;
       if (existing) {
         const { status, adminNotes, reviewedAt, reviewedBy, ...updateData } = req.body;
         const updated = await storage.updatePartnerQuestionnaire(existing.id, updateData);
-        return res.json(updated);
+        return res.json(stripBase64FromQuestionnaire(updated));
       }
       const pq = await storage.createPartnerQuestionnaire({
         ...req.body,
         userId: req.session.userId!,
         status: "draft",
       });
-      res.json(pq);
+      res.json(stripBase64FromQuestionnaire(pq));
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -4635,15 +4641,17 @@ ${signature}`;
         submittedAt: new Date(),
         adminNotes: null,
       });
-      res.json(updated);
+      res.json(stripBase64FromQuestionnaire(updated));
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
   });
 
+  const ALLOWED_DOC_MIMES = ["application/pdf", "image/jpeg", "image/png"];
+
   const partnerDocUpload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 20 * 1024 * 1024 },
+    limits: { fileSize: 10 * 1024 * 1024 },
   });
 
   const docFieldMap: Record<string, { data: string; name: string; mime: string; file: string }> = {
@@ -4660,6 +4668,10 @@ ${signature}`;
       }
       if (!req.file) return res.status(400).json({ message: "No file uploaded" });
 
+      if (!ALLOWED_DOC_MIMES.includes(req.file.mimetype)) {
+        return res.status(400).json({ message: "Invalid file type. Please upload a PDF, JPEG, or PNG file." });
+      }
+
       let existing = await storage.getPartnerQuestionnaireByUserId(req.session.userId!);
       if (!existing) {
         existing = await storage.createPartnerQuestionnaire({ userId: req.session.userId!, status: "draft" });
@@ -4673,7 +4685,7 @@ ${signature}`;
         [cols.name]: req.file.originalname,
         [cols.mime]: req.file.mimetype,
       } as any);
-      res.json(updated);
+      res.json(stripBase64FromQuestionnaire(updated));
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -4725,7 +4737,7 @@ ${signature}`;
     const all = await storage.getPartnerQuestionnaires();
     const withUsers = await Promise.all(all.map(async (pq) => {
       const user = await storage.getUser(pq.userId);
-      return { ...pq, userName: user?.name || "Unknown", username: user?.username || "" };
+      return { ...stripBase64FromQuestionnaire(pq), userName: user?.name || "Unknown", username: user?.username || "" };
     }));
     res.json(withUsers);
   });
@@ -4734,7 +4746,7 @@ ${signature}`;
     const pq = await storage.getPartnerQuestionnaire(Number(req.params.id));
     if (!pq) return res.status(404).json({ message: "Not found" });
     const user = await storage.getUser(pq.userId);
-    res.json({ ...pq, userName: user?.name || "Unknown", username: user?.username || "" });
+    res.json({ ...stripBase64FromQuestionnaire(pq), userName: user?.name || "Unknown", username: user?.username || "" });
   });
 
   app.post("/api/admin/partner-questionnaires/:id/approve", requireAdminOrPartnerManager, async (req: Request, res: Response) => {
@@ -4759,7 +4771,7 @@ ${signature}`;
         adminNotes: null,
         partnerId: partner.id,
       });
-      res.json(updated);
+      res.json(stripBase64FromQuestionnaire(updated));
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
