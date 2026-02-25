@@ -44,6 +44,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Billing & Payments:** Stripe-powered automated billing system; Nigerian Payment Tracker with receipt uploads, categorization, and statistics.
 -   **Task Management:** Admin-assigned task system with priority, due dates, status tracking, and watcher notifications via SSE.
 -   **Zero-Booking Alert System:** Setter Leader sees a one-time serious GIF popup listing setters with zero bookings yesterday, followed by a persistent amber dashboard banner until today's first booking arrives. Individual setters with zero bookings yesterday see a motivational blue dashboard banner that auto-dismisses once they log their first booking today. Dashboard auto-refreshes every 60 seconds to pick up new bookings.
+-   **Setter Idle Alert System:** Server-side `setInterval` (every 2 minutes) checks if any active Nigerian appointment setter has gone 10+ minutes without logging a follow-up call. Alerts are de-duplicated (10-min cooldown per setter via in-memory Map). For each idle setter: creates a red `IDLE_ALERT` activity log entry in Mirowatch (category `NIGERIAN_FOLLOWUP`) and sends a notification to all admin users via `broadcastNotification` SSE.
 -   **Security & Performance:** Backend includes security middleware (helmet, express-rate-limit, hpp) and optimized scraping processes.
 
 ## External Dependencies

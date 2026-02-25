@@ -7549,6 +7549,90 @@ ${signature}`;
     next(err);
   });
 
+  // =================== SETTER IDLE ALERT SYSTEM ===================
+  const idleAlertTracker = new Map<number, number>();
+  const IDLE_THRESHOLD_MS = 10 * 60 * 1000;
+  const IDLE_CHECK_INTERVAL_MS = 2 * 60 * 1000;
+
+  setInterval(async () => {
+    try {
+      const setterMembers = await storage.getSalesAppointmentMembers();
+      const activeSetters = setterMembers.filter(m => !m.terminatedAt);
+      const now = Date.now();
+      const idleSetters: { userId: number; name: string; idleMinutes: number; lastCallAt: string | null }[] = [];
+
+      for (const setter of activeSetters) {
+        if (!setter.userId) continue;
+        const nigerianMember = await storage.getNigerianTeamMemberByUserId(setter.userId);
+        if (!nigerianMember || nigerianMember.firedAt) continue;
+
+        const calls = await storage.getNigerianFollowUpCalls({ createdById: setter.userId });
+        if (calls.length === 0) continue;
+
+        const lastCall = calls[0];
+        const lastCallTime = new Date(lastCall.createdAt).getTime();
+        const idleMs = now - lastCallTime;
+
+        if (idleMs < IDLE_THRESHOLD_MS) {
+          idleAlertTracker.delete(setter.userId);
+          continue;
+        }
+
+        const lastAlertTime = idleAlertTracker.get(setter.userId) || 0;
+        if (now - lastAlertTime < IDLE_THRESHOLD_MS) continue;
+
+        idleAlertTracker.set(setter.userId, now);
+
+        const user = await storage.getUser(setter.userId);
+        const setterName = user?.name || `User #${setter.userId}`;
+        const idleMinutes = Math.floor(idleMs / 60000);
+
+        await storage.createActivityLog({
+          userId: setter.userId,
+          userName: setterName,
+          action: "IDLE_ALERT",
+          category: "NIGERIAN_FOLLOWUP",
+          targetType: "setter",
+          targetId: String(setter.userId),
+          targetName: setterName,
+          details: { idleMinutes, lastCallTime: lastCall.createdAt },
+          ipAddress: null,
+          duration: null,
+        });
+
+        idleSetters.push({ userId: setter.userId, name: setterName, idleMinutes, lastCallAt: lastCall.createdAt });
+      }
+
+      if (idleSetters.length > 0) {
+        const allUsers = await storage.getAllUsers();
+        const admins = allUsers.filter(u => u.role === "admin");
+        for (const idle of idleSetters) {
+          for (const admin of admins) {
+            const n = await storage.createNotification({
+              userId: admin.id,
+              type: "idle_alert",
+              title: "Setter Idle Alert",
+              message: `${idle.name} has been idle for ${idle.idleMinutes}+ minutes — no follow-up calls logged.`,
+              link: "/mirowatch",
+            });
+            broadcastNotification(admin.id, {
+              id: n.id,
+              type: n.type,
+              title: n.title,
+              message: n.message,
+              link: n.link || undefined,
+            });
+          }
+          console.log(`[IDLE ALERT] ${idle.name} idle for ${idle.idleMinutes} minutes`);
+        }
+      }
+    } catch (err) {
+      console.error("[IDLE ALERT] Check failed:", err);
+    }
+  }, IDLE_CHECK_INTERVAL_MS);
+
+  console.log("[IDLE ALERT] Setter idle monitoring started (10-min threshold, 2-min checks)");
+
   return httpServer;
 }
 

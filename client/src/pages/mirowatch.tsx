@@ -55,6 +55,7 @@ const ACTION_COLORS: Record<string, string> = {
   BATCH_STATUS: "bg-slate-500/20 text-slate-400 border-slate-500/30",
   ADD_SHEET: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
   REMOVE_SHEET: "bg-orange-500/20 text-orange-400 border-orange-500/30",
+  IDLE_ALERT: "bg-red-600/20 text-red-500 border-red-600/30",
 };
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -64,6 +65,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   SALES: "Sales",
   TOOLS: "Tools",
   ADMIN: "Admin",
+  NIGERIAN_FOLLOWUP: "NG Follow-Up",
 };
 
 const TARGET_LABELS: Record<string, string> = {
@@ -125,6 +127,10 @@ function describeAction(log: ActivityLog): string {
   const name = log.targetName ? `"${log.targetName}"` : "";
 
   switch (log.action) {
+    case "IDLE_ALERT": {
+      const mins = log.details?.idleMinutes || 10;
+      return `has been idle for ${mins}+ minutes — no follow-up calls logged`;
+    }
     case "LOGIN": return "logged in";
     case "LOGOUT": return "logged out";
     case "FIRE": return `fired ${targetLabel} ${name}`.trim();
