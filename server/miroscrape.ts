@@ -32,6 +32,7 @@ interface NewPlaceReview {
   text?: { text: string };
   rating?: number;
   relativePublishTimeDescription?: string;
+  ownerResponse?: { text: string };
 }
 
 interface NewPlaceResult {
@@ -534,15 +535,38 @@ function extractDmName(html: string): string | null {
   return null;
 }
 
+function extractNameFromSignature(text: string): string | null {
+  const signaturePatterns = [
+    /(?:thank(?:s| you)[!.,]*\s*[-–—]\s*)([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\s*$/mi,
+    /(?:best|regards|cheers|sincerely|warm regards|kind regards|thanks again)[,!.]?\s*[-–—]?\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\s*$/mi,
+    /[-–—]\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,1}),?\s*(?:owner|founder|manager|gm|general manager|director|president|ceo)\s*$/mi,
+    /[-–—]\s*([A-Z][a-z]+)\s*$/m,
+  ];
+  for (const p of signaturePatterns) {
+    const m = text.match(p);
+    if (m && m[1] && m[1].length >= 2 && m[1].length <= 30 && !m[1].includes("http")) {
+      return m[1].trim();
+    }
+  }
+  return null;
+}
+
 function extractDmNameFromGoogleReviews(reviews: NewPlaceReview[] | undefined, legacyReviews: LegacyReview[] | undefined): string | null {
   if (reviews && reviews.length > 0) {
+    for (const review of reviews) {
+      if (review.ownerResponse?.text) {
+        const sig = extractNameFromSignature(review.ownerResponse.text);
+        if (sig) return sig;
+      }
+    }
+
     for (const review of reviews) {
       const text = review.text?.text || "";
       const ownerResponseMatch = text.match(/(?:response from the owner|owner's response|reply from)[:\s]*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})/i);
       if (ownerResponseMatch) return ownerResponseMatch[1].trim();
     }
+
     const ownerReview = reviews.find(r => {
-      const name = r.authorAttribution?.displayName || "";
       const text = (r.text?.text || "").toLowerCase();
       return text.includes("my business") || text.includes("our business") ||
              text.includes("i own") || text.includes("we own") ||
@@ -565,7 +589,10 @@ function extractDmNameFromGoogleReviews(reviews: NewPlaceReview[] | undefined, l
       const text = review.text || "";
       const ownerResponseMatch = text.match(/(?:response from the owner|owner's response|reply from)[:\s]*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})/i);
       if (ownerResponseMatch) return ownerResponseMatch[1].trim();
+      const sig = extractNameFromSignature(text);
+      if (sig) return sig;
     }
+
     const ownerReview = legacyReviews.find(r => {
       const text = (r.text || "").toLowerCase();
       return text.includes("my business") || text.includes("our business") ||
@@ -677,8 +704,8 @@ async function tryExtractFromWebsite(website: string): Promise<WebsiteExtract> {
 
     const needsEmailOrDm = !result.email || !result.dmName;
     if (needsEmailOrDm) {
-      const contactPaths = ["/contact", "/contact-us", "/about"];
-      const linkMatches = Array.from(html.matchAll(/href=["']([^"']*(?:contact|about|team)[^"']*)["']/gi));
+      const contactPaths = ["/contact", "/contact-us", "/about", "/about-us", "/team", "/our-team", "/staff", "/leadership", "/our-story", "/meet-the-team"];
+      const linkMatches = Array.from(html.matchAll(/href=["']([^"']*(?:contact|about|team|staff|leadership|owner|meet|our-story|management)[^"']*)["']/gi));
       const foundPaths = new Set<string>();
       for (const m of linkMatches) {
         try {
@@ -692,7 +719,7 @@ async function tryExtractFromWebsite(website: string): Promise<WebsiteExtract> {
         foundPaths.add(`${baseUrl}${p}`);
       }
 
-      const pagesToCheck = Array.from(foundPaths).slice(0, 2).filter(u => u !== baseUrl);
+      const pagesToCheck = Array.from(foundPaths).slice(0, 4).filter(u => u !== baseUrl);
       const pageResults = await Promise.allSettled(pagesToCheck.map(url => fetchPage(url)));
       for (const pr of pageResults) {
         if (pr.status !== "fulfilled" || !pr.value) continue;
@@ -806,7 +833,7 @@ interface AIEnrichmentResult {
   linkedin: string | null;
 }
 
-async function aiEnrichContact(website: string, businessName: string): Promise<AIEnrichmentResult> {
+async function aiEnrichContact(website: string, businessName: string, reviewContext?: string): Promise<AIEnrichmentResult> {
   const result: AIEnrichmentResult = { email: null, dmName: null, instagram: null, facebook: null, linkedin: null };
   if (!website || !isAIMLConfigured()) return result;
 
@@ -817,8 +844,8 @@ async function aiEnrichContact(website: string, businessName: string): Promise<A
 
     let combinedContent = stripHtmlToRelevantContent(html, 1500);
 
-    const contactPaths = ["/contact", "/contact-us", "/about"];
-    const linkMatches = Array.from(html.matchAll(/href=["']([^"']*(?:contact|about|team)[^"']*)["']/gi));
+    const contactPaths = ["/contact", "/contact-us", "/about", "/about-us", "/team", "/our-team", "/staff", "/leadership", "/our-story", "/meet-the-team"];
+    const linkMatches = Array.from(html.matchAll(/href=["']([^"']*(?:contact|about|team|staff|leadership|owner|meet|our-story|management)[^"']*)["']/gi));
     const foundPaths = new Set<string>();
     for (const m of linkMatches) {
       try {
@@ -832,19 +859,23 @@ async function aiEnrichContact(website: string, businessName: string): Promise<A
       foundPaths.add(`${baseUrl}${p}`);
     }
 
-    const pagesToCheck = Array.from(foundPaths).slice(0, 2).filter(u => u !== baseUrl);
+    const pagesToCheck = Array.from(foundPaths).slice(0, 4).filter(u => u !== baseUrl);
     const pageResults = await Promise.allSettled(pagesToCheck.map(url => fetchPage(url)));
     for (const pr of pageResults) {
       if (pr.status !== "fulfilled" || !pr.value) continue;
-      if (combinedContent.length >= 3000) break;
+      if (combinedContent.length >= 4000) break;
       const pageContent = stripHtmlToRelevantContent(pr.value, 800);
       if (pageContent.length >= 50) {
         combinedContent += `\n\n--- Page ---\n${pageContent}`;
       }
     }
 
-    if (combinedContent.length > 3500) {
-      combinedContent = combinedContent.substring(0, 3500);
+    if (reviewContext) {
+      combinedContent += `\n\n--- Google Review Owner Responses ---\n${reviewContext}`;
+    }
+
+    if (combinedContent.length > 5000) {
+      combinedContent = combinedContent.substring(0, 5000);
     }
 
     if (combinedContent.length < 50) return result;
@@ -854,9 +885,11 @@ async function aiEnrichContact(website: string, businessName: string): Promise<A
       [
         {
           role: "system",
-          content: `You are a data extraction specialist. Given raw text content from multiple pages of a business website (homepage + contact/about/team pages), extract contact information. Return ONLY valid JSON with these fields:
+          content: `You are a data extraction specialist. Given raw text content from multiple pages of a business website (homepage, contact, about, team, staff, leadership pages) and optionally Google review owner responses, extract contact information. Pay special attention to finding the decision maker (DM) name.
+
+Return ONLY valid JSON with these fields:
 - "email": the best business contact email (not generic noreply/support tickets), or null
-- "dmName": the first name of the owner, founder, CEO, president, or decision maker, or null
+- "dmName": the FIRST NAME ONLY of the owner, founder, CEO, president, general manager, managing partner, facility manager, director, or principal decision maker, or null. Check about/team/staff/leadership pages carefully. Also look for signatures in owner review responses (e.g. "Thanks! - John").
 - "instagram": Instagram handle (with @), or null
 - "facebook": Facebook page URL path (e.g. "facebook.com/pagename"), or null
 - "linkedin": LinkedIn URL path (e.g. "linkedin.com/company/name" or "linkedin.com/in/name"), or null
@@ -1189,7 +1222,23 @@ export async function runScrape(
           for (let i = 0; i < leadsNeedingEnrichment.length; i += aiBatchSize) {
             const batch = leadsNeedingEnrichment.slice(i, i + aiBatchSize);
             await Promise.allSettled(batch.map(async (lead) => {
-              const aiResult = await aiEnrichContact(lead.website!, lead.businessName);
+              let reviewCtx: string | undefined;
+              const reviews = lead._reviews || [];
+              const legacyReviews = lead._legacyReviews || [];
+              const ownerResponses: string[] = [];
+              for (const r of reviews) {
+                if (r.ownerResponse?.text) ownerResponses.push(r.ownerResponse.text);
+              }
+              for (const r of legacyReviews) {
+                if (r.text) {
+                  const respMatch = r.text.match(/(?:response from the owner|owner's response)[:\s]*([\s\S]+)/i);
+                  if (respMatch) ownerResponses.push(respMatch[1]);
+                }
+              }
+              if (ownerResponses.length > 0) {
+                reviewCtx = ownerResponses.slice(0, 5).join("\n---\n");
+              }
+              const aiResult = await aiEnrichContact(lead.website!, lead.businessName, reviewCtx);
               if (!lead.email && aiResult.email) lead.email = aiResult.email;
               if (!lead.dmName && aiResult.dmName) lead.dmName = aiResult.dmName;
               if (!lead.instagram && aiResult.instagram) lead.instagram = aiResult.instagram;
@@ -1201,6 +1250,65 @@ export async function runScrape(
           }
           console.log(`[Miroscrape] AI enrichment: ${enriched}/${leadsNeedingEnrichment.length} leads improved`);
         }
+      }
+
+      const leadsStillMissingDm = finalLeads.filter(l => !l.dmName && (l._reviews?.length || l._legacyReviews?.length || l.website));
+      if (leadsStillMissingDm.length > 0) {
+        onProgress?.({ phase: "dm_resolution", current: 0, total: leadsStillMissingDm.length, message: `Final DM resolution for ${leadsStillMissingDm.length} leads...` });
+        const dmBatchSize = 8;
+        let dmFound = 0;
+        for (let i = 0; i < leadsStillMissingDm.length; i += dmBatchSize) {
+          const batch = leadsStillMissingDm.slice(i, i + dmBatchSize);
+          await Promise.allSettled(batch.map(async (lead) => {
+            try {
+              let context = `Business: "${lead.businessName}"`;
+              if (lead.website) context += `\nWebsite: ${lead.website}`;
+              if (lead.address) context += `\nAddress: ${lead.address}`;
+
+              const reviewSnippets: string[] = [];
+              if (lead._reviews) {
+                for (const r of lead._reviews.slice(0, 5)) {
+                  if (r.ownerResponse?.text) reviewSnippets.push(`Owner response: ${r.ownerResponse.text.substring(0, 200)}`);
+                  if (r.authorAttribution?.displayName) reviewSnippets.push(`Reviewer: ${r.authorAttribution.displayName}`);
+                }
+              }
+              if (lead._legacyReviews) {
+                for (const r of lead._legacyReviews.slice(0, 5)) {
+                  if (r.author_name) reviewSnippets.push(`Reviewer: ${r.author_name}`);
+                  if (r.text) {
+                    const respMatch = r.text.match(/(?:response from the owner|owner's response)[:\s]*([\s\S]{1,200})/i);
+                    if (respMatch) reviewSnippets.push(`Owner response: ${respMatch[1]}`);
+                  }
+                }
+              }
+              if (reviewSnippets.length > 0) context += `\n\nGoogle Review Data:\n${reviewSnippets.join("\n")}`;
+
+              const resp = await openai.chat.completions.create({
+                model: "gpt-4o-mini",
+                messages: [
+                  {
+                    role: "system",
+                    content: `You find the first name of the decision maker (owner, founder, CEO, president, GM, director, manager) for a business. Analyze the provided info: business name, Google review owner responses (look for signatures like "Thanks! - John" or "- Mike, Owner"), reviewer names who claim ownership. Return ONLY a JSON object: {"dmName": "FirstName"} or {"dmName": null} if not found. Do not guess or fabricate.`
+                  },
+                  { role: "user", content: context }
+                ],
+                max_tokens: 50,
+                temperature: 0,
+                response_format: { type: "json_object" },
+              });
+              const parsed = JSON.parse(resp.choices[0]?.message?.content || "{}");
+              if (parsed.dmName && typeof parsed.dmName === "string") {
+                const fn = firstNameOnly(parsed.dmName);
+                if (fn) {
+                  lead.dmName = fn;
+                  dmFound++;
+                }
+              }
+            } catch {}
+          }));
+          onProgress?.({ phase: "dm_resolution", current: Math.min(i + dmBatchSize, leadsStillMissingDm.length), total: leadsStillMissingDm.length, message: `DM resolution... (${Math.min(i + dmBatchSize, leadsStillMissingDm.length)}/${leadsStillMissingDm.length})` });
+        }
+        console.log(`[Miroscrape] Final DM resolution: found ${dmFound}/${leadsStillMissingDm.length} DM names`);
       }
 
       onProgress?.({ phase: "scoring", current: 0, total: finalLeads.length, message: "Calculating lead quality scores..." });
