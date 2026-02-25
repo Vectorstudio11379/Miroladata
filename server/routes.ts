@@ -7,7 +7,7 @@ import multer from "multer";
 import Papa from "papaparse";
 import { screenRow, checkDuplicates } from "./rules-engine";
 import { checkWrongState, checkCleanerDuplicate, checkWrongBusinessType } from "./cleaner-engine";
-import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema, insertWalkthroughSchema, insertSalespersonProfileSchema, insertSowAreaSchema, insertSowTaskSchema } from "@shared/schema";
+import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema, insertWalkthroughSchema, insertSalespersonProfileSchema, insertSowAreaSchema, insertSowTaskSchema, ringcentralCallLogs } from "@shared/schema";
 import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
@@ -2728,6 +2728,37 @@ export async function registerRoutes(
     if (!(await checkSalesAccess(req.session.userId!, "EDIT", "appointment_setting"))) return res.status(403).json({ message: "No access" });
     await storage.deleteSalesAppointmentMember(Number(req.params.id));
     res.json({ success: true });
+  });
+
+  app.get("/api/sales/appointment/members/:memberId/calls", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const memberId = Number(req.params.memberId);
+      const calls = await db
+        .select()
+        .from(ringcentralCallLogs)
+        .where(eq(ringcentralCallLogs.linkedSetterId, memberId))
+        .orderBy(sql`${ringcentralCallLogs.startTime} DESC NULLS LAST`);
+      res.json(calls);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/recordings/:callLogId/audio", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const callLogId = Number(req.params.callLogId);
+      const [callLog] = await db.select().from(ringcentralCallLogs).where(eq(ringcentralCallLogs.id, callLogId));
+      if (!callLog) return res.status(404).json({ message: "Call log not found" });
+      if (!callLog.recordingUrl) return res.status(404).json({ message: "No recording available" });
+
+      const { downloadRecording } = await import("./ringcentral");
+      const audioBuffer = await downloadRecording(callLog.userId, callLog.recordingUrl);
+      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Content-Length", audioBuffer.length.toString());
+      res.send(audioBuffer);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
   });
 
   app.get("/api/sales/appointment/stats", requireAuth, async (req: Request, res: Response) => {
@@ -6744,7 +6775,7 @@ ${signature}`;
 }
 
 import { db } from "./db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { users } from "@shared/schema";
 
 async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string, role: string = "team_member") {

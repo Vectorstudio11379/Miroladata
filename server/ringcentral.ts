@@ -4,8 +4,12 @@ import {
   ringcentralTokens,
   ringcentralCallLogs,
   ringcentralSmsLogs,
+  salesAppointmentMembers,
   type RingcentralToken,
 } from "@shared/schema";
+import * as fs from "fs";
+import * as path from "path";
+import * as os from "os";
 
 const RC_SERVER = process.env.RINGCENTRAL_SERVER_URL || "https://platform.ringcentral.com";
 const RC_CLIENT_ID = process.env.RINGCENTRAL_CLIENT_ID || "";
@@ -214,6 +218,69 @@ export async function sendSms(
   return result;
 }
 
+function normalizePhone(phone: string | null | undefined): string {
+  if (!phone) return "";
+  return phone.replace(/\D/g, "").slice(-10);
+}
+
+async function findSetterByPhone(fromNumber: string | undefined, toNumber: string | undefined): Promise<number | null> {
+  const setters = await db.select().from(salesAppointmentMembers);
+  for (const setter of setters) {
+    if (!setter.phone) continue;
+    const setterNorm = normalizePhone(setter.phone);
+    if (!setterNorm) continue;
+    if (normalizePhone(fromNumber) === setterNorm || normalizePhone(toNumber) === setterNorm) {
+      return setter.id;
+    }
+  }
+  return null;
+}
+
+export async function downloadRecording(userId: number, recordingUrl: string): Promise<Buffer> {
+  const accessToken = await getValidToken(userId);
+  const response = await fetch(recordingUrl, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to download recording: ${response.status}`);
+  }
+  const arrayBuffer = await response.arrayBuffer();
+  return Buffer.from(arrayBuffer);
+}
+
+async function processCallTranscription(callLogId: number, userId: number, recordingUrl: string): Promise<void> {
+  try {
+    await db.update(ringcentralCallLogs).set({ aiProcessing: true }).where(eq(ringcentralCallLogs.id, callLogId));
+
+    const audioBuffer = await downloadRecording(userId, recordingUrl);
+    const tmpFile = path.join(os.tmpdir(), `rc_recording_${callLogId}.mp3`);
+    fs.writeFileSync(tmpFile, audioBuffer);
+
+    const { transcribeAudioFile, summarizeTranscription } = await import("./transcribe");
+    const transcription = await transcribeAudioFile(tmpFile);
+
+    let aiNotes = "";
+    let aiNextSteps = "";
+    if (transcription && transcription.trim().length > 20) {
+      const summary = await summarizeTranscription(transcription);
+      aiNotes = summary.aiNotes;
+      aiNextSteps = summary.aiNextSteps;
+    }
+
+    await db.update(ringcentralCallLogs).set({
+      transcription,
+      aiNotes,
+      aiNextSteps,
+      aiProcessing: false,
+    }).where(eq(ringcentralCallLogs.id, callLogId));
+
+    try { fs.unlinkSync(tmpFile); } catch {}
+  } catch (err) {
+    console.error(`Transcription failed for call log ${callLogId}:`, err);
+    await db.update(ringcentralCallLogs).set({ aiProcessing: false }).where(eq(ringcentralCallLogs.id, callLogId));
+  }
+}
+
 export async function syncCallLogs(userId: number, daysBack: number = 7): Promise<number> {
   const dateFrom = new Date();
   dateFrom.setDate(dateFrom.getDate() - daysBack);
@@ -246,20 +313,32 @@ export async function syncCallLogs(userId: number, daysBack: number = 7): Promis
     if (existing.length > 0) continue;
 
     try {
-      await db.insert(ringcentralCallLogs).values({
+      const fromNumber = record.from?.phoneNumber || record.from?.name || undefined;
+      const toNumber = record.to?.phoneNumber || record.to?.name || undefined;
+      const recordingUrl = record.recording?.contentUri || undefined;
+
+      const linkedSetterId = await findSetterByPhone(fromNumber, toNumber);
+
+      const [inserted] = await db.insert(ringcentralCallLogs).values({
         userId,
         rcCallId,
         direction: record.direction || "Unknown",
         callType: record.type || undefined,
-        fromNumber: record.from?.phoneNumber || record.from?.name || undefined,
-        toNumber: record.to?.phoneNumber || record.to?.name || undefined,
+        fromNumber,
+        toNumber,
         contactName: record.from?.name || record.to?.name || undefined,
         duration: record.duration || 0,
         result: record.result || undefined,
-        recordingUrl: record.recording?.contentUri || undefined,
+        recordingUrl,
         recordingId: record.recording?.id?.toString() || undefined,
         startTime: record.startTime ? new Date(record.startTime) : undefined,
-      });
+        linkedSetterId,
+      }).returning();
+
+      if (recordingUrl && inserted) {
+        processCallTranscription(inserted.id, userId, recordingUrl).catch(() => {});
+      }
+
       synced++;
     } catch (e) {
     }

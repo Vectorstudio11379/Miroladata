@@ -1111,8 +1111,13 @@ export const ringcentralCallLogs = pgTable("ringcentral_call_logs", {
   startTime: timestamp("start_time"),
   linkedAccountId: integer("linked_account_id").references(() => cleaningAccounts.id),
   linkedPartnerId: integer("linked_partner_id").references(() => partners.id),
+  linkedSetterId: integer("linked_setter_id").references(() => salesAppointmentMembers.id),
   linkedLeadSource: text("linked_lead_source"),
   notes: text("notes"),
+  transcription: text("transcription"),
+  aiNotes: text("ai_notes"),
+  aiNextSteps: text("ai_next_steps"),
+  aiProcessing: boolean("ai_processing").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
