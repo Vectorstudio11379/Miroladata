@@ -182,18 +182,17 @@ async function checkVirtualSectionAccess(userId: number, virtualType: string, su
       if (requiredLevel === "VIEW") return subPerm.accessLevel === "VIEW" || subPerm.accessLevel === "EDIT";
       return subPerm.accessLevel === "EDIT";
     }
-    const sectionFallback = userPerms.find(p => !p.sectionId && !p.tableId && p.subsection === `${prefix}_section`);
-    if (sectionFallback) {
-      if (sectionFallback.accessLevel === "NONE") return false;
-      if (requiredLevel === "VIEW") return sectionFallback.accessLevel === "VIEW" || sectionFallback.accessLevel === "EDIT";
-      return sectionFallback.accessLevel === "EDIT";
+    if (virtualType === "TOOLS" && requiredLevel === "VIEW") {
+      const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
+      if (nigerianMember?.isAppointmentSetterLeader) return true;
     }
+    return false;
   }
 
-  const sectionPerm = userPerms.find(p => !p.sectionId && !p.tableId && p.subsection === `${prefix}_section`);
-  if (sectionPerm) {
-    if (requiredLevel === "VIEW") return sectionPerm.accessLevel === "VIEW" || sectionPerm.accessLevel === "EDIT";
-    return sectionPerm.accessLevel === "EDIT";
+  const allSubPerms = userPerms.filter(p => !p.sectionId && !p.tableId && p.subsection?.startsWith(`${prefix}_`) && p.subsection !== `${prefix}_section`);
+  if (allSubPerms.some(p => p.accessLevel !== "NONE")) {
+    if (requiredLevel === "VIEW") return true;
+    return allSubPerms.some(p => p.accessLevel === "EDIT");
   }
 
   if (virtualType === "TOOLS" && requiredLevel === "VIEW") {
@@ -585,30 +584,24 @@ export async function registerRoutes(
     const allSections = await storage.getSections();
     const userPerms = await storage.getPermissionsByUser(user.id);
 
+    const { SUBSECTIONS } = await import("@shared/schema");
     const access: Record<string, Record<string, string>> = {};
     for (const section of allSections) {
-      const sectionPerm = userPerms.find(p => p.sectionId === section.id && !p.subsection && !p.tableId);
-      const sectionLevel = sectionPerm?.accessLevel || "NONE";
-
-      const { SUBSECTIONS } = await import("@shared/schema");
       const subs = SUBSECTIONS[section.sectionType] || [];
-      const subsMap: Record<string, string> = { _section: sectionLevel };
+      const subsMap: Record<string, string> = {};
       for (const sub of subs) {
         const subPerm = userPerms.find(p => p.sectionId === section.id && p.subsection === sub.key);
-        subsMap[sub.key] = subPerm ? subPerm.accessLevel : sectionLevel;
+        subsMap[sub.key] = subPerm ? subPerm.accessLevel : "NONE";
       }
       access[section.sectionType] = subsMap;
     }
 
-    const { SUBSECTIONS } = await import("@shared/schema");
     for (const virtualSection of ["TOOLS", "ADMIN"] as const) {
-      const sectionPerm = userPerms.find(p => !p.sectionId && !p.tableId && p.subsection === `${virtualSection.toLowerCase()}_section`);
-      const sectionLevel = sectionPerm?.accessLevel || "NONE";
       const subs = SUBSECTIONS[virtualSection] || [];
-      const subsMap: Record<string, string> = { _section: sectionLevel };
+      const subsMap: Record<string, string> = {};
       for (const sub of subs) {
         const subPerm = userPerms.find(p => !p.sectionId && !p.tableId && p.subsection === `${virtualSection.toLowerCase()}_${sub.key}`);
-        subsMap[sub.key] = subPerm ? subPerm.accessLevel : sectionLevel;
+        subsMap[sub.key] = subPerm ? subPerm.accessLevel : "NONE";
       }
       access[virtualSection] = subsMap;
     }
@@ -617,9 +610,7 @@ export async function registerRoutes(
     if (nigerianMember?.isAppointmentSetterLeader) {
       if (!access.TOOLS) access.TOOLS = {};
       const toolsAccess = access.TOOLS;
-      if (toolsAccess._section === "NONE" || !toolsAccess._section) toolsAccess._section = "VIEW";
-      const { SUBSECTIONS: SUBS } = await import("@shared/schema");
-      for (const sub of (SUBS.TOOLS || [])) {
+      for (const sub of (SUBSECTIONS.TOOLS || [])) {
         if (!toolsAccess[sub.key] || toolsAccess[sub.key] === "NONE") toolsAccess[sub.key] = "VIEW";
       }
     }
@@ -1373,33 +1364,17 @@ export async function registerRoutes(
         };
 
         permList = permList.filter((p: any) => {
-          if (p.sectionId && !p.subsection) {
-            const sectionKey = `section_${p.sectionId}`;
-            if (!hasAccess(sectionKey)) return false;
-            p.accessLevel = capLevel(p.accessLevel, getEffectiveLevel(sectionKey));
-            return true;
-          } else if (p.sectionId && p.subsection) {
-            const sectionKey = `section_${p.sectionId}`;
+          if (p.sectionId && p.subsection) {
             const subKey = `section_${p.sectionId}_sub_${p.subsection}`;
             const effectiveSub = getEffectiveLevel(subKey);
-            const effectiveSection = getEffectiveLevel(sectionKey);
-            const effective = effectiveSub !== "NONE" ? effectiveSub : effectiveSection;
-            if (effective === "NONE") return false;
-            p.accessLevel = capLevel(p.accessLevel, effective);
+            if (effectiveSub === "NONE") return false;
+            p.accessLevel = capLevel(p.accessLevel, effectiveSub);
             return true;
           } else if (!p.sectionId && p.subsection) {
             const virtualKey = `virtual_${p.subsection}`;
             const directLevel = getEffectiveLevel(virtualKey);
-            if (directLevel !== "NONE") {
-              p.accessLevel = capLevel(p.accessLevel, directLevel);
-              return true;
-            }
-            const parts = p.subsection.split("_");
-            const prefix = parts[0];
-            const sectionKey = `virtual_${prefix}_section`;
-            const sectionLevel = getEffectiveLevel(sectionKey);
-            if (sectionLevel === "NONE") return false;
-            p.accessLevel = capLevel(p.accessLevel, sectionLevel);
+            if (directLevel === "NONE") return false;
+            p.accessLevel = capLevel(p.accessLevel, directLevel);
             return true;
           }
           return false;
@@ -1632,7 +1607,7 @@ export async function registerRoutes(
       const memberRank = HIERARCHY_RANK[m.hierarchyLevel || "agent"] ?? 0;
       const isSelf = requesterNigerian && m.id === requesterNigerian.id;
       if (isSelf) return m;
-      if (memberRank >= requesterRank) {
+      if (memberRank > requesterRank) {
         return {
           ...m,
           salary: null,
@@ -1644,6 +1619,17 @@ export async function registerRoutes(
           position: null,
           notes: null,
           startDate: null,
+          birthday: null,
+        };
+      }
+      if (memberRank === requesterRank) {
+        return {
+          ...m,
+          salary: null,
+          address: null,
+          city: null,
+          state: null,
+          notes: null,
         };
       }
       return m;
@@ -1664,7 +1650,7 @@ export async function registerRoutes(
     const requesterRank = HIERARCHY_RANK[requesterLevel] ?? 0;
     const memberRank = HIERARCHY_RANK[member.hierarchyLevel || "agent"] ?? 0;
     const isSelf = requesterNigerian && member.id === requesterNigerian.id;
-    if (!isSelf && memberRank >= requesterRank) {
+    if (!isSelf && memberRank > requesterRank) {
       return res.json({
         ...member,
         salary: null,
@@ -1676,6 +1662,17 @@ export async function registerRoutes(
         position: null,
         notes: null,
         startDate: null,
+        birthday: null,
+      });
+    }
+    if (!isSelf && memberRank === requesterRank) {
+      return res.json({
+        ...member,
+        salary: null,
+        address: null,
+        city: null,
+        state: null,
+        notes: null,
       });
     }
     res.json(member);

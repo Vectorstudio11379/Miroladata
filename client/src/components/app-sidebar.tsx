@@ -69,9 +69,7 @@ export function AppSidebar() {
       const level = sAccess[subsection] || "NONE";
       return level !== "NONE";
     }
-    const sectionLevel = sAccess._section || "NONE";
-    if (sectionLevel !== "NONE") return true;
-    return Object.entries(sAccess).some(([k, v]) => k !== "_section" && v !== "NONE");
+    return Object.values(sAccess).some(v => v !== "NONE");
   };
 
   const { data: stats } = useQuery<{ pendingRequests?: number }>({
