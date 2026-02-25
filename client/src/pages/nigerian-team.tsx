@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { AddressAutocomplete } from "@/components/address-autocomplete";
-import { Globe, Plus, MapPin, Phone, Mail, Calendar, Pencil, Trash2, Flame, Key, Users, ChevronRight } from "lucide-react";
+import { Globe, Plus, MapPin, Phone, Mail, Calendar, Pencil, Trash2, Flame, Key, Users, ChevronRight, Crown, Loader2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import type { User, Section, Permission, NigerianTeamMember } from "@shared/schema";
 import { SUBSECTIONS } from "@shared/schema";
@@ -445,24 +445,17 @@ export default function NigerianTeamPage() {
     queryKey: ["/api/my-permissions"],
   });
 
-  const hasAccess = currentUser?.role === "admin" || (myPerms?.access?.ADMIN?.nigerian_team && myPerms.access.ADMIN.nigerian_team !== "NONE");
-
   const { data: nigerianTeamData, isLoading: loadingTeam } = useQuery<{ members: NigerianTeamMember[]; requesterHierarchy: string }>({
     queryKey: ["/api/nigerian-team"],
-    enabled: !!hasAccess,
   });
 
   const { data: exchangeRate } = useQuery<{ rate: number }>({
     queryKey: ["/api/exchange-rate/ngn-usd"],
-    enabled: !!hasAccess,
   });
 
   const { data: sections } = useQuery<Section[]>({
     queryKey: ["/api/sections"],
-    enabled: !!hasAccess,
   });
-
-  const firedMembersAccess = currentUser?.role === "admin" || (myPerms?.access?.ADMIN?.fired_members && myPerms.access.ADMIN.fired_members !== "NONE");
 
   const nigerianTeam = nigerianTeamData?.members;
   const requesterHierarchy = nigerianTeamData?.requesterHierarchy || "agent";
@@ -476,7 +469,6 @@ export default function NigerianTeamPage() {
   const activeMembers = nigerianTeam?.filter(m => m.status === "active") || [];
   const totalNairaSalary = activeMembers.reduce((sum, m) => sum + (m.salary || 0), 0);
   const ngnToUsd = exchangeRate?.rate || 0;
-  const canSeeFiredMembers = !!firedMembersAccess;
 
   const [showNigerianForm, setShowNigerianForm] = useState(false);
   const [editingNigerianId, setEditingNigerianId] = useState<number | null>(null);
@@ -612,22 +604,22 @@ export default function NigerianTeamPage() {
     },
   });
 
-  if (myPerms && !hasAccess) {
-    return (
-      <div className="p-6">
-        <Card>
-          <CardContent className="p-8 text-center">
-            <Globe className="w-10 h-10 mx-auto text-muted-foreground/40 mb-3" />
-            <p className="text-muted-foreground">You don't have permission to view the Nigerian Team.</p>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
+  const toggleSetterLeaderMutation = useMutation({
+    mutationFn: async ({ memberId, value }: { memberId: number; value: boolean }) => {
+      await apiRequest("PATCH", `/api/nigerian-team/${memberId}/appointment-setter-leader`, { isAppointmentSetterLeader: value });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
+      toast({ title: "Appointment Setter Leader updated" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
 
   if (loadingTeam) {
     return (
-      <div className="p-6 space-y-4">
+      <div className="space-y-4">
         <Skeleton className="h-8 w-64" />
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[1, 2, 3].map(i => (
@@ -639,7 +631,7 @@ export default function NigerianTeamPage() {
   }
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-nigerian-team-heading">
@@ -661,6 +653,58 @@ export default function NigerianTeamPage() {
           </Button>
         )}
       </div>
+
+      {isAdmin && (
+        <Card className="border-amber-500/40 bg-amber-500/5" data-testid="card-setter-leader-assignment">
+          <CardContent className="p-4 sm:p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-10 w-10 rounded-lg bg-amber-500/15 flex items-center justify-center shrink-0">
+                  <Crown className="w-5 h-5 text-amber-500" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-semibold text-sm">Appointment Setter Leader</h3>
+                  <p className="text-xs text-muted-foreground">Receives zero-booking alerts and login notifications</p>
+                </div>
+              </div>
+              <div className="sm:ml-auto flex items-center gap-3">
+                {(() => {
+                  const currentLeader = activeMembers.find(m => m.isAppointmentSetterLeader);
+                  return (
+                    <Select
+                      value={currentLeader ? String(currentLeader.id) : "none"}
+                      onValueChange={(val) => {
+                        if (val === "none") {
+                          if (currentLeader) {
+                            toggleSetterLeaderMutation.mutate({ memberId: currentLeader.id, value: false });
+                          }
+                        } else {
+                          toggleSetterLeaderMutation.mutate({ memberId: Number(val), value: true });
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="w-[220px]" data-testid="select-setter-leader">
+                        <SelectValue placeholder="Select a team member" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">No one assigned</SelectItem>
+                        {activeMembers.map(m => (
+                          <SelectItem key={m.id} value={String(m.id)} data-testid={`option-setter-leader-${m.id}`}>
+                            {m.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  );
+                })()}
+                {toggleSetterLeaderMutation.isPending && (
+                  <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
+                )}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {canSeeSalaryTotals && (
         <Card className="border-green-600/30" data-testid="card-salary-totals">
@@ -712,11 +756,19 @@ export default function NigerianTeamPage() {
                 </div>
               </div>
 
-              {member.hierarchyLevel && member.hierarchyLevel !== "agent" && (
-                <Badge variant="outline" className="border-green-600/50 text-green-700 dark:text-green-400" data-testid={`badge-nigerian-hierarchy-${member.id}`}>
-                  {member.hierarchyLevel}
-                </Badge>
-              )}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {member.hierarchyLevel && member.hierarchyLevel !== "agent" && (
+                  <Badge variant="outline" className="border-green-600/50 text-green-700 dark:text-green-400" data-testid={`badge-nigerian-hierarchy-${member.id}`}>
+                    {member.hierarchyLevel}
+                  </Badge>
+                )}
+                {member.isAppointmentSetterLeader && (
+                  <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 border-amber-500/30" data-testid={`badge-setter-leader-${member.id}`}>
+                    <Crown className="w-3 h-3 mr-1" />
+                    Setter Leader
+                  </Badge>
+                )}
+              </div>
 
               <div className="space-y-1 text-sm">
                 {member.phone && (

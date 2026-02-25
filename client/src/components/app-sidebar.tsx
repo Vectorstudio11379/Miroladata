@@ -30,7 +30,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo, Flame, Handshake
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo, Handshake
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -541,7 +541,7 @@ export function AppSidebar() {
             <SidebarGroupLabel>Admin</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
-                {canSee("ADMIN", "manage_team") && (
+                {(canSee("ADMIN", "manage_team") || canSee("ADMIN", "nigerian_team") || canSee("ADMIN", "fired_members")) && (
                 <SidebarMenuItem>
                   <SidebarMenuButton asChild data-active={location === "/admin/users"}>
                     <Link href="/admin/users">
@@ -552,26 +552,6 @@ export function AppSidebar() {
                           {stats?.pendingRequests}
                         </Badge>
                       )}
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-                )}
-                {canSee("ADMIN", "nigerian_team") && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton asChild data-active={location === "/admin/nigerian-team"}>
-                    <Link href="/admin/nigerian-team" data-testid="link-nigerian-team">
-                      <Globe className="w-4 h-4" />
-                      <span>Nigerian Team</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-                )}
-                {canSee("ADMIN", "fired_members") && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton asChild data-active={location === "/admin/fired-members"}>
-                    <Link href="/admin/fired-members" data-testid="link-fired-members">
-                      <Flame className="w-4 h-4" />
-                      <span>Fired Members</span>
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

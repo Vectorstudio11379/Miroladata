@@ -182,6 +182,12 @@ async function checkVirtualSectionAccess(userId: number, virtualType: string, su
       if (requiredLevel === "VIEW") return subPerm.accessLevel === "VIEW" || subPerm.accessLevel === "EDIT";
       return subPerm.accessLevel === "EDIT";
     }
+    const sectionFallback = userPerms.find(p => !p.sectionId && !p.tableId && p.subsection === `${prefix}_section`);
+    if (sectionFallback) {
+      if (sectionFallback.accessLevel === "NONE") return false;
+      if (requiredLevel === "VIEW") return sectionFallback.accessLevel === "VIEW" || sectionFallback.accessLevel === "EDIT";
+      return sectionFallback.accessLevel === "EDIT";
+    }
     return false;
   }
 
@@ -595,7 +601,7 @@ export async function registerRoutes(
       const subsMap: Record<string, string> = { _section: sectionLevel };
       for (const sub of subs) {
         const subPerm = userPerms.find(p => !p.sectionId && !p.tableId && p.subsection === `${virtualSection.toLowerCase()}_${sub.key}`);
-        subsMap[sub.key] = subPerm ? subPerm.accessLevel : "NONE";
+        subsMap[sub.key] = subPerm ? subPerm.accessLevel : sectionLevel;
       }
       access[virtualSection] = subsMap;
     }
@@ -765,13 +771,14 @@ export async function registerRoutes(
       }
 
       let setterLeaderAlerts: Array<{memberName: string; date: string}> | null = null;
-      if (user.isAppointmentSetterLeader && hasSales) {
+      const nigerianMember = user.id ? await storage.getNigerianTeamMemberByUserId(user.id) : null;
+      const isSetterLeader = user.isAppointmentSetterLeader || nigerianMember?.isAppointmentSetterLeader;
+      if (isSetterLeader && hasSales) {
         const yesterday = new Date(now.getTime() - 86400000);
         const yesterdayStr2 = yesterday.toISOString().slice(0, 10);
         const allStats = await storage.getSalesAppointmentDailyStats(yesterdayStr2, yesterdayStr2);
         const allMembers = await storage.getSalesAppointmentMembers();
         const activeMembers = allMembers.filter(m => !m.terminatedAt);
-        const membersWithStats = new Set(allStats.map(s => s.memberId));
         const zeroBookingMembers: Array<{memberName: string; date: string}> = [];
         for (const member of activeMembers) {
           const stat = allStats.find(s => s.memberId === member.id);
@@ -1426,6 +1433,25 @@ export async function registerRoutes(
       await db.update(users).set({ isAppointmentSetterLeader }).where(eq(users.id, userId));
       const updated = await storage.getUser(userId);
       res.json({ id: updated!.id, username: updated!.username, name: updated!.name, isAppointmentSetterLeader: updated!.isAppointmentSetterLeader });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/nigerian-team/:memberId/appointment-setter-leader", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const memberId = Number(req.params.memberId);
+      const member = await storage.getNigerianTeamMember(memberId);
+      if (!member) return res.status(404).json({ message: "Nigerian team member not found" });
+      const { isAppointmentSetterLeader } = req.body;
+      if (typeof isAppointmentSetterLeader !== "boolean") {
+        return res.status(400).json({ message: "isAppointmentSetterLeader must be a boolean" });
+      }
+      if (isAppointmentSetterLeader) {
+        await db.update(nigerianTeamMembers).set({ isAppointmentSetterLeader: false }).where(eq(nigerianTeamMembers.isAppointmentSetterLeader, true));
+      }
+      const [updated] = await db.update(nigerianTeamMembers).set({ isAppointmentSetterLeader }).where(eq(nigerianTeamMembers.id, memberId)).returning();
+      res.json({ id: updated.id, name: updated.name, isAppointmentSetterLeader: updated.isAppointmentSetterLeader });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -6953,7 +6979,7 @@ ${signature}`;
 
 import { db } from "./db";
 import { eq, sql, desc, and, or } from "drizzle-orm";
-import { users } from "@shared/schema";
+import { users, nigerianTeamMembers } from "@shared/schema";
 
 async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string, role: string = "team_member") {
   const [created] = await db.insert(users).values({

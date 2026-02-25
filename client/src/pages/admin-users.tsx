@@ -14,11 +14,13 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
 import { AddressAutocomplete } from "@/components/address-autocomplete";
-import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, Globe, Phone, Mail, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle, Handshake, Loader2, Copy, Crown } from "lucide-react";
+import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, Globe, Phone, Mail, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle, Handshake, Loader2, Copy } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/lib/auth";
 import type { User, Section, Permission, PartnerQuestionnaire } from "@shared/schema";
 import { SUBSECTIONS } from "@shared/schema";
+import NigerianTeamPage from "@/pages/nigerian-team";
+import FiredMembersPage from "@/pages/fired-members";
 
 type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
 
@@ -462,10 +464,31 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
   const { toast } = useToast();
   const { user: currentUser } = useAuth();
   const [activeTab, setActiveTab] = useState(defaultTab || "requests");
+  const [tabInitialized, setTabInitialized] = useState(!!defaultTab);
 
   const { data: myPerms } = useQuery<MyPermissions>({
     queryKey: ["/api/my-permissions"],
   });
+
+  const isAdmin = currentUser?.role === "admin";
+  const canManageTeam = isAdmin || (myPerms?.access?.ADMIN?.manage_team && myPerms.access.ADMIN.manage_team !== "NONE");
+  const canSeeNigerianTeam = isAdmin || (myPerms?.access?.ADMIN?.nigerian_team && myPerms.access.ADMIN.nigerian_team !== "NONE");
+  const canSeeFiredMembers = isAdmin || (myPerms?.access?.ADMIN?.fired_members && myPerms.access.ADMIN.fired_members !== "NONE");
+  const canSeePartners = isAdmin || (myPerms?.access?.ADMIN?.manage_partners && myPerms.access.ADMIN.manage_partners !== "NONE");
+
+  useEffect(() => {
+    if (tabInitialized || !myPerms) return;
+    const tabOrder = [
+      { key: "requests", allowed: canManageTeam },
+      { key: "team", allowed: canManageTeam },
+      { key: "nigerian", allowed: canSeeNigerianTeam },
+      { key: "fired", allowed: canSeeFiredMembers },
+      { key: "partners", allowed: canSeePartners },
+    ];
+    const first = tabOrder.find(t => t.allowed);
+    if (first) setActiveTab(first.key);
+    setTabInitialized(true);
+  }, [myPerms, tabInitialized, canManageTeam, canSeeNigerianTeam, canSeeFiredMembers, canSeePartners]);
 
   const { data: users, isLoading } = useQuery<User[]>({
     queryKey: ["/api/admin/users"],
@@ -552,18 +575,6 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
     },
   });
 
-  const toggleSetterLeaderMutation = useMutation({
-    mutationFn: async ({ userId, value }: { userId: number; value: boolean }) => {
-      await apiRequest("PATCH", `/api/admin/users/${userId}/appointment-setter-leader`, { isAppointmentSetterLeader: value });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
-      toast({ title: "Appointment Setter Leader updated" });
-    },
-    onError: (err: any) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
 
   const [permUserId, setPermUserId] = useState<number | null>(null);
   const [permMap, setPermMap] = useState<Record<string, string>>({});
@@ -706,7 +717,6 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
     },
   });
 
-  const isAdmin = currentUser?.role === "admin";
   const hasManageTeamEdit = myPerms?.access?.ADMIN?.manage_team === "EDIT";
   const canApproveRequests = isAdmin || hasManageTeamEdit;
   const canSeeCredentials = isAdmin || hasManageTeamEdit;
@@ -778,83 +788,48 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
         <p className="text-muted-foreground mt-1">Review account requests and manage team member permissions</p>
       </div>
 
-      {currentUser?.role === "admin" && (
-        <Card className="border-amber-500/40 bg-amber-500/5" data-testid="card-setter-leader-assignment">
-          <CardContent className="p-4 sm:p-5">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="h-10 w-10 rounded-lg bg-amber-500/15 flex items-center justify-center shrink-0">
-                  <Crown className="w-5 h-5 text-amber-500" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="font-semibold text-sm">Appointment Setter Leader</h3>
-                  <p className="text-xs text-muted-foreground">Receives zero-booking alerts and login notifications</p>
-                </div>
-              </div>
-              <div className="sm:ml-auto flex items-center gap-3">
-                {(() => {
-                  const currentLeader = users?.find(u => u.isAppointmentSetterLeader);
-                  const teamMembers = users?.filter(u => u.role !== "admin" && !u.firedAt) || [];
-                  return (
-                    <Select
-                      value={currentLeader ? String(currentLeader.id) : "none"}
-                      onValueChange={(val) => {
-                        if (val === "none") {
-                          if (currentLeader) {
-                            toggleSetterLeaderMutation.mutate({ userId: currentLeader.id, value: false });
-                          }
-                        } else {
-                          toggleSetterLeaderMutation.mutate({ userId: Number(val), value: true });
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="w-[220px]" data-testid="select-setter-leader">
-                        <SelectValue placeholder="Select a team member" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">No one assigned</SelectItem>
-                        {teamMembers.map(u => (
-                          <SelectItem key={u.id} value={String(u.id)} data-testid={`option-setter-leader-${u.id}`}>
-                            {u.name || u.username}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  );
-                })()}
-                {toggleSetterLeaderMutation.isPending && (
-                  <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
-                )}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="flex-wrap h-auto gap-1">
-          <TabsTrigger value="requests" className="gap-2" data-testid="tab-requests">
-            <UserPlus className="w-4 h-4" />
-            Requests
-            {pendingCount > 0 && (
-              <Badge variant="destructive" className="ml-1 h-5 w-5 p-0 flex items-center justify-center text-xs">
-                {pendingCount}
-              </Badge>
-            )}
-          </TabsTrigger>
-          <TabsTrigger value="team" className="gap-2" data-testid="tab-team">
-            <Users className="w-4 h-4" />
-            US Team Members
-          </TabsTrigger>
-          <TabsTrigger value="partners" className="gap-2" data-testid="tab-partners">
-            <FileText className="w-4 h-4" />
-            Partner Applications
-            {pendingPartnerCount > 0 && (
-              <Badge variant="destructive" className="ml-1 h-5 w-5 p-0 flex items-center justify-center text-xs">
-                {pendingPartnerCount}
-              </Badge>
-            )}
-          </TabsTrigger>
+          {canManageTeam && (
+            <TabsTrigger value="requests" className="gap-2" data-testid="tab-requests">
+              <UserPlus className="w-4 h-4" />
+              Requests
+              {pendingCount > 0 && (
+                <Badge variant="destructive" className="ml-1 h-5 w-5 p-0 flex items-center justify-center text-xs">
+                  {pendingCount}
+                </Badge>
+              )}
+            </TabsTrigger>
+          )}
+          {canManageTeam && (
+            <TabsTrigger value="team" className="gap-2" data-testid="tab-team">
+              <Users className="w-4 h-4" />
+              US Team Members
+            </TabsTrigger>
+          )}
+          {canSeeNigerianTeam && (
+            <TabsTrigger value="nigerian" className="gap-2" data-testid="tab-nigerian-team">
+              <Globe className="w-4 h-4" />
+              Nigerian Team
+            </TabsTrigger>
+          )}
+          {canSeeFiredMembers && (
+            <TabsTrigger value="fired" className="gap-2" data-testid="tab-fired-members">
+              <Flame className="w-4 h-4" />
+              Fired Members
+            </TabsTrigger>
+          )}
+          {canSeePartners && (
+            <TabsTrigger value="partners" className="gap-2" data-testid="tab-partners">
+              <FileText className="w-4 h-4" />
+              Partner Applications
+              {pendingPartnerCount > 0 && (
+                <Badge variant="destructive" className="ml-1 h-5 w-5 p-0 flex items-center justify-center text-xs">
+                  {pendingPartnerCount}
+                </Badge>
+              )}
+            </TabsTrigger>
+          )}
           {canSeeCredentials && (
             <TabsTrigger value="credentials" className="gap-2" data-testid="tab-credentials">
               <Key className="w-4 h-4" />
@@ -986,22 +961,6 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
                           <><User2 className="w-3 h-3 mr-1" />Team Member</>
                         )}
                       </Badge>
-                      {u.isAppointmentSetterLeader && (
-                        <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 border-amber-500/30" data-testid={`badge-setter-leader-${u.id}`}>
-                          <Crown className="w-3 h-3 mr-1" />
-                          Setter Leader
-                        </Badge>
-                      )}
-                      {currentUser?.role === "admin" && u.role !== "admin" && (
-                        <div className="flex items-center gap-1.5" data-testid={`toggle-setter-leader-${u.id}`}>
-                          <Switch
-                            checked={!!u.isAppointmentSetterLeader}
-                            onCheckedChange={(checked) => toggleSetterLeaderMutation.mutate({ userId: u.id, value: checked })}
-                            disabled={toggleSetterLeaderMutation.isPending}
-                          />
-                          <Label className="text-xs text-muted-foreground cursor-pointer">Setter Leader</Label>
-                        </div>
-                      )}
                       {u.role !== "admin" && (
                         <>
                           {(isAdmin || hasManageTeamEdit) && (
@@ -1192,6 +1151,18 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
             </div>
           </div>
         </TabsContent>
+
+        {canSeeNigerianTeam && (
+          <TabsContent value="nigerian" className="mt-4">
+            <NigerianTeamPage />
+          </TabsContent>
+        )}
+
+        {canSeeFiredMembers && (
+          <TabsContent value="fired" className="mt-4">
+            <FiredMembersPage />
+          </TabsContent>
+        )}
       </Tabs>
 
       <Dialog open={!!resetPasswordUserId} onOpenChange={(v) => { if (!v) { setResetPasswordUserId(null); setNewPassword(""); } }}>

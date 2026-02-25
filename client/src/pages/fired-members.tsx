@@ -25,20 +25,12 @@ export default function FiredMembersPage() {
   const { user: currentUser } = useAuth();
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
 
-  const { data: myPerms } = useQuery<{ isAdmin: boolean; access: Record<string, Record<string, string>> }>({
-    queryKey: ["/api/my-permissions"],
-  });
-
-  const hasAccess = currentUser?.role === "admin" || (myPerms?.access?.ADMIN?.fired_members && myPerms.access.ADMIN.fired_members !== "NONE");
-
   const { data: firedUsers, isLoading: loadingFired } = useQuery<FiredUser[]>({
     queryKey: ["/api/admin/fired-users"],
-    enabled: !!hasAccess,
   });
 
   const { data: firedNigerianTeam, isLoading: loadingNigerian } = useQuery<NigerianTeamMember[]>({
     queryKey: ["/api/nigerian-team/fired"],
-    enabled: !!hasAccess,
   });
 
   const reinstateMutation = useMutation({
@@ -89,22 +81,9 @@ export default function FiredMembersPage() {
   const hasNG = firedNigerianTeam && firedNigerianTeam.length > 0;
   const isEmpty = !isLoading && !hasUS && !hasNG;
 
-  if (myPerms && !hasAccess) {
-    return (
-      <div className="p-6">
-        <Card>
-          <CardContent className="p-8 text-center">
-            <Flame className="w-10 h-10 mx-auto text-muted-foreground/40 mb-3" />
-            <p className="text-muted-foreground">You don't have permission to view fired members.</p>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
   if (isLoading) {
     return (
-      <div className="p-6 space-y-6">
+      <div className="space-y-6">
         <div className="flex items-center gap-3">
           <Skeleton className="h-8 w-8 rounded-md" />
           <Skeleton className="h-8 w-48" />
@@ -119,7 +98,7 @@ export default function FiredMembersPage() {
   }
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-6">
       <div className="flex items-center gap-3">
         <div className="w-8 h-8 rounded-md bg-red-600/10 flex items-center justify-center">
           <Flame className="w-5 h-5 text-red-500" />

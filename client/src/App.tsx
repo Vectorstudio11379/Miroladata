@@ -41,8 +41,6 @@ import QualityChecksPage from "@/pages/quality-checks";
 import MiroChatPage from "@/pages/mirochat";
 import TasksPage from "@/pages/tasks";
 import RingCentralPage from "@/pages/ringcentral";
-import NigerianTeamPage from "@/pages/nigerian-team";
-import FiredMembersPage from "@/pages/fired-members";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function ChangeUsernameScreen() {
@@ -194,16 +192,16 @@ function AuthenticatedLayout() {
               <Route path="/mirowatch" component={MirowatchPage} />
               <Route path="/admin/users" component={AdminUsers} />
               <Route path="/admin/partner-applications">{() => <AdminUsers defaultTab="partners" />}</Route>
+              <Route path="/admin/nigerian-team">{() => <AdminUsers defaultTab="nigerian" />}</Route>
+              <Route path="/admin/fired-members">{() => <AdminUsers defaultTab="fired" />}</Route>
               <Route path="/miro-map" component={MiroMapPage} />
               <Route path="/ops/call-log" component={OpsCallLogPage} />
               <Route path="/ops/final-walkthroughs" component={FinalWalkthroughsPage} />
               <Route path="/ops/quality-checks" component={QualityChecksPage} />
               <Route path="/mirobrain" component={MiroBrainPage} />
               <Route path="/miroscrape" component={MiroscrapePage} />
-              <Route path="/admin/nigerian-team" component={NigerianTeamPage} />
               <Route path="/admin/misconduct" component={MisconductTrackerPage} />
               <Route path="/admin/payment-tracker" component={PaymentTrackerPage} />
-              <Route path="/admin/fired-members" component={FiredMembersPage} />
               <Route path="/chat" component={MiroChatPage} />
               <Route path="/tasks" component={TasksPage} />
               <Route path="/ringcentral" component={RingCentralPage} />

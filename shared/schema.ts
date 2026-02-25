@@ -587,6 +587,7 @@ export const nigerianTeamMembers = pgTable("nigerian_team_members", {
   hierarchyLevel: text("hierarchy_level").notNull().default("agent"),
   notes: text("notes"),
   onboardingCompleted: boolean("onboarding_completed").notNull().default(false),
+  isAppointmentSetterLeader: boolean("is_appointment_setter_leader").notNull().default(false),
   firedAt: timestamp("fired_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
