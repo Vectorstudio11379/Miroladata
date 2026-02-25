@@ -40,6 +40,10 @@ interface ScrapeProgress {
   current: number;
   total: number;
   message: string;
+  currentZip?: number;
+  totalZips?: number;
+  zip?: string;
+  zipsCompleted?: number;
 }
 
 interface ScrapeResult {
@@ -238,13 +242,36 @@ export default function MiroscrapePage() {
                 setActiveJobId(null);
                 queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
               } else if (data.phase === "zip_error") {
-                // don't stop — just note the error
-              } else if (data.phase === "multi_zip") {
-                setProgress({ phase: "multi_zip", current: data.currentZip, total: data.totalZips, message: data.message });
+                setProgress((prev) => ({
+                  ...prev!,
+                  ...data,
+                  current: data.zipsCompleted ?? data.current,
+                  total: data.totalZips ?? data.total,
+                }));
+              } else if (data.phase === "zip_complete" || data.phase === "zip_start") {
+                setProgress({
+                  ...data,
+                  current: data.zipsCompleted ?? data.current,
+                  total: data.totalZips ?? data.total,
+                });
               } else if (data.currentZip) {
-                setProgress({ ...data, message: `[Zip ${data.currentZip}/${data.totalZips}: ${data.zip}] ${data.message}` });
+                setProgress((prev) => ({
+                  phase: data.phase,
+                  current: data.zipsCompleted ?? prev?.current ?? 0,
+                  total: data.totalZips ?? prev?.total ?? 0,
+                  message: `[Zip ${data.currentZip}/${data.totalZips}: ${data.zip}] ${data.message}`,
+                  currentZip: data.currentZip,
+                  totalZips: data.totalZips,
+                  zip: data.zip,
+                  zipsCompleted: data.zipsCompleted ?? prev?.zipsCompleted,
+                }));
               } else {
-                setProgress(data);
+                setProgress((prev) => ({
+                  ...data,
+                  current: data.zipsCompleted ?? prev?.current ?? data.current,
+                  total: data.totalZips ?? prev?.total ?? data.total,
+                  zipsCompleted: data.zipsCompleted ?? prev?.zipsCompleted,
+                }));
               }
             } catch {}
           }
@@ -523,10 +550,15 @@ export default function MiroscrapePage() {
                   {progress.message}
                 </span>
                 {progress.total > 0 && (
-                  <span className="text-muted-foreground">{progress.current}/{progress.total}</span>
+                  <span className="font-medium text-foreground">{progress.current}/{progress.total} zips</span>
                 )}
               </div>
-              <Progress value={progressPercent} className="h-2" />
+              <Progress value={progressPercent} className="h-2.5" />
+              {searchMode === "multi" && progress.zipsCompleted != null && progress.total > 0 && (
+                <p className="text-xs text-muted-foreground text-right">
+                  {Math.round((progress.zipsCompleted / progress.total) * 100)}% complete
+                </p>
+              )}
             </div>
           )}
         </CardContent>

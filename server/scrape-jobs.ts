@@ -9,6 +9,7 @@ export interface ScrapeJobProgress {
   currentZip?: number;
   totalZips?: number;
   zip?: string;
+  zipsCompleted?: number;
 }
 
 export interface ScrapeJobResult {
@@ -182,6 +183,8 @@ export function subscribeToJob(
   };
 }
 
+const ZIP_CONCURRENCY = 3;
+
 export async function runJob(jobId: string): Promise<void> {
   const job = jobs.get(jobId);
   if (!job) return;
@@ -191,6 +194,7 @@ export async function runJob(jobId: string): Promise<void> {
   const allSessionIds: number[] = [];
   const allLeads: any[] = [];
   let duplicatesRemoved = 0;
+  let zipsCompleted = 0;
 
   try {
     const { runScrape, expandKeywords } = await import("./miroscrape");
@@ -198,10 +202,11 @@ export async function runJob(jobId: string): Promise<void> {
     emitProgress(jobId, {
       phase: "keywords",
       current: 0,
-      total: 1,
+      total: zipCodes.length,
       message: `Expanding AI keywords for "${businessType}" (one time only)...`,
       currentZip: 0,
       totalZips: zipCodes.length,
+      zipsCompleted: 0,
     });
 
     if (job.stopRequested) { finishJob(job, "stopped"); return; }
@@ -211,26 +216,26 @@ export async function runJob(jobId: string): Promise<void> {
 
     emitProgress(jobId, {
       phase: "keywords_ready",
-      current: 1,
-      total: 1,
-      message: `Keywords ready: ${cachedKeywords.join(", ")}. Starting ${zipCodes.length} zip codes...`,
+      current: 0,
+      total: zipCodes.length,
+      message: `Keywords ready: ${cachedKeywords.join(", ")}. Starting ${zipCodes.length} zip codes (${ZIP_CONCURRENCY} at a time)...`,
       currentZip: 0,
       totalZips: zipCodes.length,
+      zipsCompleted: 0,
     });
 
-    for (let i = 0; i < zipCodes.length; i++) {
-      if (job.stopRequested) { finishJob(job, "stopped"); return; }
-
-      const zip = zipCodes[i];
+    async function processZip(zip: string, index: number): Promise<void> {
+      if (job.stopRequested) return;
 
       emitProgress(jobId, {
-        phase: "multi_zip",
-        current: i + 1,
+        phase: "zip_start",
+        current: zipsCompleted,
         total: zipCodes.length,
-        message: `Starting zip code ${zip} (${i + 1} of ${zipCodes.length})...`,
-        currentZip: i + 1,
+        message: `Starting zip ${zip} (${index + 1} of ${zipCodes.length})...`,
+        currentZip: index + 1,
         totalZips: zipCodes.length,
         zip,
+        zipsCompleted,
       });
 
       const session = await storage.createScrapeSession({
@@ -248,39 +253,64 @@ export async function runJob(jobId: string): Promise<void> {
         await runScrape(session.id, state, zip, businessType, userId, (progress) => {
           emitProgress(jobId, {
             ...progress,
-            currentZip: i + 1,
+            currentZip: index + 1,
             totalZips: zipCodes.length,
             zip,
+            zipsCompleted,
           });
         }, cachedKeywords);
 
         const leads = await storage.getScrapedLeads(session.id);
         allLeads.push(...leads);
+
+        zipsCompleted++;
+        emitProgress(jobId, {
+          phase: "zip_complete",
+          current: zipsCompleted,
+          total: zipCodes.length,
+          message: `Completed zip ${zip} — ${zipsCompleted}/${zipCodes.length} done (${leads.length} leads found)`,
+          currentZip: index + 1,
+          totalZips: zipCodes.length,
+          zip,
+          zipsCompleted,
+        });
       } catch (zipErr: any) {
+        zipsCompleted++;
         const errMsg = `Error on zip ${zip}: ${zipErr.message}`;
         job.errors.push(errMsg);
         emitProgress(jobId, {
           phase: "zip_error",
-          current: i + 1,
+          current: zipsCompleted,
           total: zipCodes.length,
           message: errMsg,
-          currentZip: i + 1,
+          currentZip: index + 1,
           totalZips: zipCodes.length,
           zip,
+          zipsCompleted,
         });
         try { await storage.updateScrapeSession(session.id, { status: "failed" }); } catch {}
       }
+    }
+
+    for (let i = 0; i < zipCodes.length; i += ZIP_CONCURRENCY) {
+      if (job.stopRequested) { finishJob(job, "stopped"); return; }
+
+      const batch = zipCodes.slice(i, i + ZIP_CONCURRENCY);
+      await Promise.allSettled(
+        batch.map((zip, batchIdx) => processZip(zip, i + batchIdx))
+      );
     }
 
     if (job.stopRequested) { finishJob(job, "stopped"); return; }
 
     emitProgress(jobId, {
       phase: "deduplicating",
-      current: 0,
-      total: 1,
+      current: zipCodes.length,
+      total: zipCodes.length,
       message: "Deduplicating results across all zip codes...",
       currentZip: zipCodes.length,
       totalZips: zipCodes.length,
+      zipsCompleted: zipCodes.length,
     });
 
     const seen = new Set<string>();
@@ -324,6 +354,7 @@ export async function runJob(jobId: string): Promise<void> {
       message: `Completed! Found ${uniqueLeads.length} unique businesses across ${zipCodes.length} zip codes (${duplicatesRemoved} duplicates removed)`,
       currentZip: zipCodes.length,
       totalZips: zipCodes.length,
+      zipsCompleted: zipCodes.length,
     });
 
     finishJob(job, "completed");

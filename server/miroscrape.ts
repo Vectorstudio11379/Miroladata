@@ -674,10 +674,10 @@ async function tryExtractFromWebsite(website: string): Promise<WebsiteExtract> {
     result.facebook = socials.facebook;
     result.linkedin = socials.linkedin;
 
-    const needsMore = !result.email || !result.dmName || !result.instagram || !result.facebook || !result.linkedin;
-    if (needsMore) {
-      const contactPaths = ["/contact", "/contact-us", "/about", "/about-us", "/our-team", "/team"];
-      const linkMatches = Array.from(html.matchAll(/href=["']([^"']*(?:contact|about|team|staff|our-team|meet)[^"']*)["']/gi));
+    const needsEmailOrDm = !result.email || !result.dmName;
+    if (needsEmailOrDm) {
+      const contactPaths = ["/contact", "/contact-us", "/about"];
+      const linkMatches = Array.from(html.matchAll(/href=["']([^"']*(?:contact|about|team)[^"']*)["']/gi));
       const foundPaths = new Set<string>();
       for (const m of linkMatches) {
         try {
@@ -691,20 +691,17 @@ async function tryExtractFromWebsite(website: string): Promise<WebsiteExtract> {
         foundPaths.add(`${baseUrl}${p}`);
       }
 
-      const pagesToCheck = Array.from(foundPaths).slice(0, 3);
-      for (const pageUrl of pagesToCheck) {
-        if (pageUrl === baseUrl) continue;
-        const pageHtml = await fetchPage(pageUrl);
-        if (!pageHtml) continue;
-
+      const pagesToCheck = Array.from(foundPaths).slice(0, 2).filter(u => u !== baseUrl);
+      const pageResults = await Promise.allSettled(pagesToCheck.map(url => fetchPage(url)));
+      for (const pr of pageResults) {
+        if (pr.status !== "fulfilled" || !pr.value) continue;
+        const pageHtml = pr.value;
         if (!result.email) result.email = extractEmails(pageHtml);
         if (!result.dmName) result.dmName = extractDmName(pageHtml);
         const pageSocials = extractSocials(pageHtml);
         if (!result.instagram) result.instagram = pageSocials.instagram;
         if (!result.facebook) result.facebook = pageSocials.facebook;
         if (!result.linkedin) result.linkedin = pageSocials.linkedin;
-
-        if (result.email && result.dmName && result.instagram && result.facebook && result.linkedin) break;
       }
     }
 
@@ -819,8 +816,8 @@ async function aiEnrichContact(website: string, businessName: string): Promise<A
 
     let combinedContent = stripHtmlToRelevantContent(html, 1500);
 
-    const contactPaths = ["/contact", "/contact-us", "/about", "/about-us", "/team", "/staff", "/our-team"];
-    const linkMatches = Array.from(html.matchAll(/href=["']([^"']*(?:contact|about|team|staff|our-team|meet|leadership)[^"']*)["']/gi));
+    const contactPaths = ["/contact", "/contact-us", "/about"];
+    const linkMatches = Array.from(html.matchAll(/href=["']([^"']*(?:contact|about|team)[^"']*)["']/gi));
     const foundPaths = new Set<string>();
     for (const m of linkMatches) {
       try {
@@ -834,14 +831,14 @@ async function aiEnrichContact(website: string, businessName: string): Promise<A
       foundPaths.add(`${baseUrl}${p}`);
     }
 
-    const pagesToCheck = Array.from(foundPaths).slice(0, 3);
-    for (const pageUrl of pagesToCheck) {
-      if (pageUrl === baseUrl || combinedContent.length >= 3000) break;
-      const pageHtml = await fetchPage(pageUrl);
-      if (!pageHtml) continue;
-      const pageContent = stripHtmlToRelevantContent(pageHtml, 800);
+    const pagesToCheck = Array.from(foundPaths).slice(0, 2).filter(u => u !== baseUrl);
+    const pageResults = await Promise.allSettled(pagesToCheck.map(url => fetchPage(url)));
+    for (const pr of pageResults) {
+      if (pr.status !== "fulfilled" || !pr.value) continue;
+      if (combinedContent.length >= 3000) break;
+      const pageContent = stripHtmlToRelevantContent(pr.value, 800);
       if (pageContent.length >= 50) {
-        combinedContent += `\n\n--- Page: ${pageUrl} ---\n${pageContent}`;
+        combinedContent += `\n\n--- Page ---\n${pageContent}`;
       }
     }
 
@@ -955,10 +952,9 @@ export async function runScrape(
     const SEARCH_RADIUS = 24140;
     let useNewAPI: boolean | null = null;
 
-    for (let i = 0; i < keywords.length; i++) {
-      const keyword = keywords[i];
-      onProgress?.({ phase: "searching", current: i + 1, total: keywords.length, message: `Searching for "${keyword}"... (${seenPlaceIds.size} unique businesses found so far)` });
+    const KEYWORD_CONCURRENCY = 3;
 
+    async function searchKeyword(keyword: string, idx: number): Promise<void> {
       if (useNewAPI === null || useNewAPI === true) {
         const newResult = await searchPlacesNewAPI(keyword, zipCode, state, location, SEARCH_RADIUS);
         if (newResult.apiWorked) {
@@ -1005,7 +1001,7 @@ export async function runScrape(
             });
           }
           console.log(`[Miroscrape] Keyword "${keyword}": ${newResult.results.length} from new API, ${allLeads.length} total unique`);
-          continue;
+          return;
         } else {
           useNewAPI = false;
           console.log(`[Miroscrape] New Places API not available, trying legacy...`);
@@ -1014,7 +1010,7 @@ export async function runScrape(
 
       if (useNewAPI === false) {
         const legacyResult = await searchPlacesLegacyAPI(keyword, zipCode, state, location, SEARCH_RADIUS);
-        if (!legacyResult.apiWorked && i === 0) {
+        if (!legacyResult.apiWorked && idx === 0) {
           throw new Error(
             "Google Places API is not enabled for your API key. Please go to Google Cloud Console and enable the 'Places API (New)' and 'Geocoding API' for your project."
           );
@@ -1065,6 +1061,17 @@ export async function runScrape(
       }
     }
 
+    // First keyword runs alone to detect API type
+    onProgress?.({ phase: "searching", current: 1, total: keywords.length, message: `Searching for "${keywords[0]}"...` });
+    await searchKeyword(keywords[0], 0);
+
+    // Remaining keywords run in parallel batches
+    for (let i = 1; i < keywords.length; i += KEYWORD_CONCURRENCY) {
+      const batch = keywords.slice(i, i + KEYWORD_CONCURRENCY);
+      onProgress?.({ phase: "searching", current: Math.min(i + KEYWORD_CONCURRENCY, keywords.length), total: keywords.length, message: `Searching ${batch.length} keywords in parallel... (${seenPlaceIds.size} unique found)` });
+      await Promise.allSettled(batch.map((kw, bi) => searchKeyword(kw, i + bi)));
+    }
+
     let filteredLeads = allLeads.filter(lead => {
       if (lead.businessStatus === "CLOSED_PERMANENTLY") return false;
       return true;
@@ -1103,7 +1110,7 @@ export async function runScrape(
     if (isAIMLConfigured() && filteredLeads.length > 0) {
       onProgress?.({ phase: "ai_validation", current: 0, total: filteredLeads.length, message: `AI validating ${filteredLeads.length} leads...` });
 
-      const AI_BATCH_SIZE = 15;
+      const AI_BATCH_SIZE = 25;
       const validationResults: AIValidationResult[] = [];
 
       for (let i = 0; i < filteredLeads.length; i += AI_BATCH_SIZE) {
@@ -1141,7 +1148,7 @@ export async function runScrape(
     if (finalLeads.length > 0) {
       onProgress?.({ phase: "emails", current: 0, total: finalLeads.length, message: "Extracting contact info from websites, Google reviews & LinkedIn..." });
 
-      const emailBatchSize = 10;
+      const emailBatchSize = 20;
       for (let i = 0; i < finalLeads.length; i += emailBatchSize) {
         const batch = finalLeads.slice(i, i + emailBatchSize);
         await Promise.allSettled(batch.map(async (lead) => {
@@ -1176,7 +1183,7 @@ export async function runScrape(
         if (leadsNeedingEnrichment.length > 0) {
           onProgress?.({ phase: "ai_enrichment", current: 0, total: leadsNeedingEnrichment.length, message: `AI enriching ${leadsNeedingEnrichment.length} leads missing contact info...` });
 
-          const aiBatchSize = 5;
+          const aiBatchSize = 10;
           let enriched = 0;
           for (let i = 0; i < leadsNeedingEnrichment.length; i += aiBatchSize) {
             const batch = leadsNeedingEnrichment.slice(i, i + aiBatchSize);
