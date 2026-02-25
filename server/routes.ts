@@ -822,23 +822,52 @@ export async function registerRoutes(
       }
 
       let setterLeaderAlerts: Array<{memberName: string; date: string}> | null = null;
+      let leaderHasTodayBookings = false;
       const nigerianMember = user.id ? await storage.getNigerianTeamMemberByUserId(user.id) : null;
       const isSetterLeader = user.isAppointmentSetterLeader || nigerianMember?.isAppointmentSetterLeader;
       if (isSetterLeader && hasSales) {
         const yesterday = new Date(now.getTime() - 86400000);
         const yesterdayStr2 = yesterday.toISOString().slice(0, 10);
-        const allStats = await storage.getSalesAppointmentDailyStats(yesterdayStr2, yesterdayStr2);
-        const allMembers = await storage.getSalesAppointmentMembers();
+        const todayStr = now.toISOString().slice(0, 10);
+        const [allYesterdayStats, allTodayStats, allMembers] = await Promise.all([
+          storage.getSalesAppointmentDailyStats(yesterdayStr2, yesterdayStr2),
+          storage.getSalesAppointmentDailyStats(todayStr, todayStr),
+          storage.getSalesAppointmentMembers(),
+        ]);
         const activeMembers = allMembers.filter(m => !m.terminatedAt);
         const zeroBookingMembers: Array<{memberName: string; date: string}> = [];
         for (const member of activeMembers) {
-          const stat = allStats.find(s => s.memberId === member.id);
+          const stat = allYesterdayStats.find(s => s.memberId === member.id);
           if (!stat || stat.bookings === 0) {
             zeroBookingMembers.push({ memberName: member.name, date: yesterdayStr2 });
           }
         }
         if (zeroBookingMembers.length > 0) {
           setterLeaderAlerts = zeroBookingMembers;
+        }
+        const totalTodayBookings = allTodayStats.reduce((sum, s) => sum + (s.bookings || 0), 0);
+        leaderHasTodayBookings = totalTodayBookings > 0;
+      }
+
+      let setterZeroBookingAlert: { hadZeroYesterday: boolean; hasTodayBooking: boolean; memberName: string } | null = null;
+      if (!isSetterLeader) {
+        const allMembers = await storage.getSalesAppointmentMembers();
+        const mySetterProfile = allMembers.find(m => m.userId === user.id && !m.terminatedAt);
+        if (mySetterProfile) {
+          const yesterday = new Date(now.getTime() - 86400000);
+          const yesterdayStr2 = yesterday.toISOString().slice(0, 10);
+          const todayStr = now.toISOString().slice(0, 10);
+          const [yesterdayStats, todayStats] = await Promise.all([
+            storage.getSalesAppointmentDailyStats(yesterdayStr2, yesterdayStr2),
+            storage.getSalesAppointmentDailyStats(todayStr, todayStr),
+          ]);
+          const myStat = yesterdayStats.find(s => s.memberId === mySetterProfile.id);
+          const myTodayStat = todayStats.find(s => s.memberId === mySetterProfile.id);
+          const hadZeroYesterday = !myStat || myStat.bookings === 0;
+          const hasTodayBooking = (myTodayStat?.bookings || 0) > 0;
+          if (hadZeroYesterday) {
+            setterZeroBookingAlert = { hadZeroYesterday: true, hasTodayBooking, memberName: mySetterProfile.name };
+          }
         }
       }
 
@@ -875,6 +904,8 @@ export async function registerRoutes(
         dataPanel,
         alerts,
         setterLeaderAlerts,
+        leaderHasTodayBookings,
+        setterZeroBookingAlert,
       });
     } catch (err: any) {
       res.status(500).json({ message: err.message });

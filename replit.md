@@ -43,6 +43,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Telephony Integration:** RingCentral integration for click-to-call, SMS, call log sync, and automated transcription/summarization of call recordings.
 -   **Billing & Payments:** Stripe-powered automated billing system; Nigerian Payment Tracker with receipt uploads, categorization, and statistics.
 -   **Task Management:** Admin-assigned task system with priority, due dates, status tracking, and watcher notifications via SSE.
+-   **Zero-Booking Alert System:** Setter Leader sees a one-time serious GIF popup listing setters with zero bookings yesterday, followed by a persistent amber dashboard banner until today's first booking arrives. Individual setters with zero bookings yesterday see a motivational blue dashboard banner that auto-dismisses once they log their first booking today. Dashboard auto-refreshes every 60 seconds to pick up new bookings.
 -   **Security & Performance:** Backend includes security middleware (helmet, express-rate-limit, hpp) and optimized scraping processes.
 
 ## External Dependencies

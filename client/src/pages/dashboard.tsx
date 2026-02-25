@@ -14,7 +14,7 @@ import {
   Building2, AlertTriangle, Phone, Briefcase, FileSpreadsheet,
   Calendar, Quote, ArrowRight, MapPin, Users, BarChart3,
   AlertCircle, CheckCircle2, XCircle, Clock, TrendingUp,
-  Plus, Trophy, Map, ListTodo, Check, ThumbsDown,
+  Plus, Trophy, Map, ListTodo, Check, ThumbsDown, Flame, Target,
 } from "lucide-react";
 
 const MOTIVATIONAL_MESSAGES = [
@@ -48,6 +48,19 @@ const MOTIVATIONAL_MESSAGES = [
   "Be so good they can't ignore you.",
   "You don't have to be perfect to be amazing.",
   "Keep going. Everything you need will come to you at the perfect time.",
+];
+
+const SETTER_COMEBACK_MESSAGES = [
+  "Yesterday is done — today is YOUR day. Pick up the phone and make it happen!",
+  "Every great closer has off days. What separates the best? They bounce back harder.",
+  "Zero bookings yesterday means today's first one will feel even sweeter. Go get it!",
+  "The phone is your weapon. Today, you're going to war — and winning.",
+  "One great call can change your whole day. Stay locked in and make it count.",
+  "Champions aren't defined by their losses — they're defined by their comebacks.",
+  "Your next booking is just one conversation away. Stay hungry, stay focused.",
+  "Tough days build tough setters. Today you prove what you're made of.",
+  "Forget yesterday. Right now is the only moment that matters. Dial with purpose.",
+  "The best setters don't dwell — they DELIVER. Today is your redemption day.",
 ];
 
 type DashboardData = {
@@ -97,15 +110,25 @@ type DashboardData = {
   } | null;
   alerts: Array<{ type: string; message: string; link: string; severity: string }>;
   setterLeaderAlerts: Array<{ memberName: string; date: string }> | null;
+  leaderHasTodayBookings: boolean;
+  setterZeroBookingAlert: { hadZeroYesterday: boolean; hasTodayBooking: boolean; memberName: string } | null;
 };
 
 export default function Dashboard() {
   const { user } = useAuth();
-  const { data, isLoading } = useQuery<DashboardData>({ queryKey: ["/api/dashboard"] });
+  const { data, isLoading } = useQuery<DashboardData>({
+    queryKey: ["/api/dashboard"],
+    refetchInterval: 60000,
+  });
   const [showGifPopup, setShowGifPopup] = useState(false);
+  const [gifDismissed, setGifDismissed] = useState(() => sessionStorage.getItem("setterLeaderGifDismissed") === "true");
 
   const dailyMessage = useMemo(() => {
     return MOTIVATIONAL_MESSAGES[Math.floor(Math.random() * MOTIVATIONAL_MESSAGES.length)];
+  }, []);
+
+  const setterComebackMessage = useMemo(() => {
+    return SETTER_COMEBACK_MESSAGES[Math.floor(Math.random() * SETTER_COMEBACK_MESSAGES.length)];
   }, []);
 
   useEffect(() => {
@@ -127,16 +150,17 @@ export default function Dashboard() {
           if (!open) {
             sessionStorage.setItem("setterLeaderGifDismissed", "true");
             setShowGifPopup(false);
+            setGifDismissed(true);
           }
         }}>
           <DialogContent className="max-w-lg text-center">
             <div className="space-y-4 py-4">
               <img
-                src="https://media.giphy.com/media/l1J9u3TZfpmeDLkD6/giphy.gif"
-                alt="Disappointed"
+                src="https://media.giphy.com/media/vyTnNTrs3wqQ0UIvwE/giphy.gif"
+                alt="Unacceptable Performance"
                 className="w-full max-w-xs mx-auto rounded-lg"
               />
-              <h2 className="text-xl font-bold text-red-500">Team Performance Alert</h2>
+              <h2 className="text-xl font-bold text-red-500">Unacceptable Performance</h2>
               <p className="text-muted-foreground">
                 The following appointment setters had <span className="font-bold text-red-500">ZERO bookings</span> yesterday:
               </p>
@@ -148,11 +172,12 @@ export default function Dashboard() {
                   </p>
                 ))}
               </div>
-              <p className="text-sm text-muted-foreground italic">Time to step it up!</p>
+              <p className="text-sm text-muted-foreground font-medium">This cannot continue. Handle it today.</p>
               <Button
                 onClick={() => {
                   sessionStorage.setItem("setterLeaderGifDismissed", "true");
                   setShowGifPopup(false);
+                  setGifDismissed(true);
                 }}
                 className="w-full"
                 data-testid="button-dismiss-gif"
@@ -188,6 +213,49 @@ export default function Dashboard() {
           </div>
         </CardContent>
       </Card>
+
+      {data?.setterLeaderAlerts && data.setterLeaderAlerts.length > 0 && gifDismissed && !data.leaderHasTodayBookings && (
+        <Card className="border-amber-500/40 bg-gradient-to-r from-amber-500/10 via-orange-500/5 to-transparent" data-testid="card-leader-persistent-banner">
+          <CardContent className="p-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-lg bg-amber-500/15 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-amber-500" />
+              </div>
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-amber-400">
+                  Yesterday wasn't good enough — {data.setterLeaderAlerts.length} setter{data.setterLeaderAlerts.length > 1 ? "s" : ""} had zero bookings.
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Today must be better. This message will clear once the team gets a booking today.
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {data?.setterZeroBookingAlert?.hadZeroYesterday && !data.setterZeroBookingAlert.hasTodayBooking && (
+        <Card className="border-blue-500/40 bg-gradient-to-r from-blue-500/10 via-indigo-500/5 to-transparent" data-testid="card-setter-motivational-banner">
+          <CardContent className="p-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-lg bg-blue-500/15 flex items-center justify-center shrink-0">
+                <Target className="w-5 h-5 text-blue-400" />
+              </div>
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-blue-400">
+                  {setterComebackMessage}
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  This message will disappear once you log your first booking today.
+                </p>
+              </div>
+              <div className="w-8 h-8 rounded-full bg-blue-500/10 flex items-center justify-center shrink-0">
+                <Flame className="w-4 h-4 text-blue-400" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {isLoading ? (
         <div className="space-y-4">
@@ -266,28 +334,6 @@ export default function Dashboard() {
               <DataPanel data={data.dataPanel} />
             )}
           </div>
-
-          {data.setterLeaderAlerts && data.setterLeaderAlerts.length > 0 && (
-            <Card className="border-red-600/30 bg-gradient-to-r from-red-600/10 to-transparent" data-testid="card-setter-leader-alerts">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <ThumbsDown className="w-4 h-4 text-red-500" />
-                  Zero Bookings Yesterday
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-0">
-                <div className="space-y-2">
-                  {data.setterLeaderAlerts.map((alert, i) => (
-                    <div key={i} className="flex items-center gap-3 p-2 rounded-md bg-red-500/5" data-testid={`text-zero-booking-${i}`}>
-                      <div className="w-2 h-2 rounded-full shrink-0 bg-red-500" />
-                      <span className="text-sm flex-1 font-medium">{alert.memberName} had no bookings yesterday</span>
-                      <Badge variant="destructive" className="text-xs">Needs Attention</Badge>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          )}
 
           {data.alerts.length > 0 && (
             <Card data-testid="card-alerts">
