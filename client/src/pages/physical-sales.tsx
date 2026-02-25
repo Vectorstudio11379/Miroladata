@@ -123,10 +123,21 @@ function formatCurrency(val: number | null | undefined): string {
   return `$${val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
+
 export default function PhysicalSalesPage() {
   const { user } = useAuth();
   const { toast } = useToast();
   const isAdmin = user?.role === "admin";
+
+  const { data: myPerms } = useQuery<MyPermissions>({ queryKey: ["/api/my-permissions"] });
+  const canEdit = useMemo(() => {
+    if (!myPerms) return false;
+    if (myPerms.isAdmin) return true;
+    const salesAccess = myPerms.access["SALES"];
+    if (!salesAccess) return false;
+    return salesAccess["physical_sales"] === "EDIT";
+  }, [myPerms]);
 
   const [view, setView] = useState<"list" | "create" | "detail" | "edit">("list");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -216,6 +227,7 @@ export default function PhysicalSalesPage() {
         isLoading={detailLoading}
         error={detailError}
         isAdmin={isAdmin}
+        canEdit={canEdit}
         onBack={goBack}
         onEdit={() => openEdit(selectedId)}
         onDelete={() => detail && setDeleteTarget(detail)}
@@ -236,10 +248,12 @@ export default function PhysicalSalesPage() {
           <ShoppingBag className="w-6 h-6 text-primary" />
           <h1 className="text-2xl font-bold" data-testid="text-physical-sales-title">Physical Sales</h1>
         </div>
-        <Button onClick={() => setView("create")} data-testid="button-new-walkthrough">
-          <Plus className="w-4 h-4 mr-2" />
-          New Proposal
-        </Button>
+        {canEdit && (
+          <Button onClick={() => setView("create")} data-testid="button-new-walkthrough">
+            <Plus className="w-4 h-4 mr-2" />
+            New Proposal
+          </Button>
+        )}
       </div>
 
       <div className="flex flex-col sm:flex-row flex-wrap gap-3 items-stretch sm:items-end">
@@ -286,9 +300,11 @@ export default function PhysicalSalesPage() {
             <ShoppingBag className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
             <h3 className="text-lg font-medium mb-2">No Proposals Yet</h3>
             <p className="text-muted-foreground mb-4">Create your first proposal to start tracking sales visits.</p>
-            <Button onClick={() => setView("create")} data-testid="button-empty-new-walkthrough">
-              <Plus className="w-4 h-4 mr-2" /> New Proposal
-            </Button>
+            {canEdit && (
+              <Button onClick={() => setView("create")} data-testid="button-empty-new-walkthrough">
+                <Plus className="w-4 h-4 mr-2" /> New Proposal
+              </Button>
+            )}
           </CardContent>
         </Card>
       ) : (
@@ -662,11 +678,12 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
   );
 }
 
-function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, onDelete, onGenerateProposal, onGenerateEmail, proposalPending, emailPending, showEmailDraft, setShowEmailDraft }: {
+function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, onEdit, onDelete, onGenerateProposal, onGenerateEmail, proposalPending, emailPending, showEmailDraft, setShowEmailDraft }: {
   data?: WalkthroughWithAreas | null;
   isLoading: boolean;
   error: Error | null;
   isAdmin: boolean;
+  canEdit: boolean;
   onBack: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -762,14 +779,16 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
           <h1 className="text-2xl font-bold" data-testid="text-detail-title">{data.facilityName}</h1>
           <StatusBadge status={data.status} />
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={onEdit} data-testid="button-edit-detail">
-            <Pencil className="w-4 h-4 mr-1" /> Edit
-          </Button>
-          <Button variant="outline" size="sm" onClick={onDelete} data-testid="button-delete-detail">
-            <Trash2 className="w-4 h-4 mr-1" /> Delete
-          </Button>
-        </div>
+        {canEdit && (
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={onEdit} data-testid="button-edit-detail">
+              <Pencil className="w-4 h-4 mr-1" /> Edit
+            </Button>
+            <Button variant="outline" size="sm" onClick={onDelete} data-testid="button-delete-detail">
+              <Trash2 className="w-4 h-4 mr-1" /> Delete
+            </Button>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -850,10 +869,14 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
           <Card>
             <CardHeader><CardTitle className="text-base">Actions</CardTitle></CardHeader>
             <CardContent className="space-y-3">
-              <Button className="w-full justify-start" onClick={onGenerateProposal} disabled={proposalPending} data-testid="button-generate-proposal">
-                <FileText className="w-4 h-4 mr-2" />
-                {proposalPending ? "Generating..." : "Generate Proposal"}
-              </Button>
+              {canEdit ? (
+                <Button className="w-full justify-start" onClick={onGenerateProposal} disabled={proposalPending} data-testid="button-generate-proposal">
+                  <FileText className="w-4 h-4 mr-2" />
+                  {proposalPending ? "Generating..." : "Generate Proposal"}
+                </Button>
+              ) : (
+                <p className="text-xs text-muted-foreground">You need Edit access to generate proposals.</p>
+              )}
               {data.proposalPdfUrl && (
                 <a href={`/api/sales/walkthroughs/${data.id}/proposal-pdf`} target="_blank" rel="noopener noreferrer" className="block">
                   <Button variant="outline" className="w-full justify-start" data-testid="button-download-proposal">
@@ -861,10 +884,12 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
                   </Button>
                 </a>
               )}
-              <Button variant="outline" className="w-full justify-start" onClick={onGenerateEmail} disabled={emailPending} data-testid="button-generate-email">
-                <Send className="w-4 h-4 mr-2" />
-                {emailPending ? "Generating..." : "Generate Email Draft"}
-              </Button>
+              {canEdit ? (
+                <Button variant="outline" className="w-full justify-start" onClick={onGenerateEmail} disabled={emailPending} data-testid="button-generate-email">
+                  <Send className="w-4 h-4 mr-2" />
+                  {emailPending ? "Generating..." : "Generate Email Draft"}
+                </Button>
+              ) : null}
               {data.emailBody && (
                 <>
                   <Button variant="outline" className="w-full justify-start" onClick={() => setShowEmailDraft(true)} data-testid="button-view-email">

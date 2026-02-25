@@ -5793,6 +5793,36 @@ ${signature}`;
     }
   });
 
+  app.get("/api/mirobrain/sessions", requireVirtualAccess("TOOLS", "mirobrain", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const sessions = await storage.getMirobrainSessions(userId);
+      res.json(sessions);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/mirobrain/sessions/:sessionId", requireVirtualAccess("TOOLS", "mirobrain", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const messages = await storage.getMirobrainSessionMessages(userId, req.params.sessionId);
+      res.json(messages);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/mirobrain/sessions/:sessionId", requireVirtualAccess("TOOLS", "mirobrain", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      await storage.deleteMirobrainSession(userId, req.params.sessionId);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.post("/api/mirobrain/chat", requireVirtualAccess("TOOLS", "mirobrain", "VIEW"), async (req: Request, res: Response) => {
     try {
       const { message, history, sessionId, attachmentContext, attachmentFileNames } = req.body;

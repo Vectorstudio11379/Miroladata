@@ -1658,6 +1658,32 @@ export class DatabaseStorage implements IStorage {
     await db.delete(mirobrainConversations).where(eq(mirobrainConversations.userId, userId));
   }
 
+  async getMirobrainSessions(userId: number): Promise<Array<{ sessionId: string; title: string; lastMessageAt: string; messageCount: number }>> {
+    const rows = await db.execute(sql`
+      SELECT 
+        session_id,
+        MIN(CASE WHEN role = 'user' THEN content END) as first_user_message,
+        MAX(created_at) as last_message_at,
+        COUNT(*) as message_count
+      FROM mirobrain_conversations
+      WHERE user_id = ${userId}
+      GROUP BY session_id
+      ORDER BY MAX(created_at) DESC
+    `);
+    return (rows.rows as any[]).map(r => ({
+      sessionId: r.session_id,
+      title: r.first_user_message ? (r.first_user_message.length > 60 ? r.first_user_message.substring(0, 57) + "..." : r.first_user_message) : "New Chat",
+      lastMessageAt: r.last_message_at,
+      messageCount: Number(r.message_count),
+    }));
+  }
+
+  async deleteMirobrainSession(userId: number, sessionId: string): Promise<void> {
+    await db.delete(mirobrainConversations).where(
+      and(eq(mirobrainConversations.userId, userId), eq(mirobrainConversations.sessionId, sessionId))
+    );
+  }
+
   async getPartnerPackage(accountId: number): Promise<PartnerPackage | undefined> {
     const [pkg] = await db.select().from(partnerPackages).where(eq(partnerPackages.accountId, accountId));
     return pkg;
