@@ -121,6 +121,10 @@ export default function MiroscrapePage() {
   const [viewingSessionId, setViewingSessionId] = useState<number | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const scrapeStartRef = useRef<number | null>(null);
+  const [elapsedTime, setElapsedTime] = useState<number>(0);
+  const [estimatedRemaining, setEstimatedRemaining] = useState<number | null>(null);
   const tableScrollRef = useRef<HTMLDivElement>(null);
 
   const { data: sessions, isLoading: sessionsLoading } = useQuery<ScrapeSession[]>({
@@ -243,87 +247,88 @@ export default function MiroscrapePage() {
     }
   }, [searchState, searchZip, searchBusiness, toast]);
 
+  const cleanupPolling = useCallback(() => {
+    if (pollingRef.current) {
+      clearInterval(pollingRef.current);
+      pollingRef.current = null;
+    }
+  }, []);
+
   const connectToJobStream = useCallback((jobId: string) => {
     setActiveJobId(jobId);
     setIsSearching(true);
+    if (!scrapeStartRef.current) {
+      scrapeStartRef.current = Date.now();
+    }
+    setElapsedTime(0);
+    setEstimatedRemaining(null);
 
-    abortRef.current = new AbortController();
+    cleanupPolling();
 
-    fetch(`/api/miroscrape/jobs/${jobId}/stream`, {
-      signal: abortRef.current.signal,
-    }).then(async (res) => {
-      const reader = res.body?.getReader();
-      if (!reader) return;
+    const poll = async () => {
+      try {
+        const res = await fetch(`/api/miroscrape/jobs/${jobId}/status`);
+        if (!res.ok) return;
+        const data = await res.json();
 
-      const decoder = new TextDecoder();
-      let buffer = "";
+        const now = Date.now();
+        const elapsed = Math.floor((now - (scrapeStartRef.current || now)) / 1000);
+        setElapsedTime(elapsed);
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
-
-        for (const line of lines) {
-          if (line.startsWith("data: ")) {
-            try {
-              const data = JSON.parse(line.slice(6));
-              console.log("[SSE] Received:", data.phase, "zipsCompleted:", data.zipsCompleted, "totalZips:", data.totalZips, "msg:", data.message?.slice(0, 60));
-              if (data.phase === "complete") {
-                setCurrentResults(data.leads);
-                setCurrentSession(data.session);
-                setMultiStats(data.stats);
-                setMultiSessionIds(data.sessionIds || null);
-                setProgress(null);
-                setIsSearching(false);
-                setActiveJobId(null);
-                queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
-              } else if (data.phase === "stopped") {
-                setProgress(null);
-                setIsSearching(false);
-                setActiveJobId(null);
-                queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
-              } else if (data.phase === "error") {
-                setSearchError(data.message);
-                setProgress(null);
-                setIsSearching(false);
-                setActiveJobId(null);
-                queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
-              } else {
-                setProgress((prev) => {
-                  const zipsCompleted = data.zipsCompleted ?? prev?.zipsCompleted ?? 0;
-                  const totalZips = data.totalZips ?? prev?.total ?? 0;
-                  const msg = data.currentZip
-                    ? `[Zip ${data.currentZip}/${totalZips}: ${data.zip}] ${data.message}`
-                    : data.message;
-                  return {
-                    phase: data.phase,
-                    current: zipsCompleted,
-                    total: totalZips,
-                    message: msg,
-                    currentZip: data.currentZip ?? prev?.currentZip,
-                    totalZips: totalZips,
-                    zip: data.zip ?? prev?.zip,
-                    zipsCompleted: zipsCompleted,
-                  };
-                });
-              }
-            } catch {}
-          }
+        if (data.zipsCompleted > 0 && data.totalZips > 0 && data.zipsCompleted < data.totalZips) {
+          const timePerZip = elapsed / data.zipsCompleted;
+          const remaining = Math.ceil(timePerZip * (data.totalZips - data.zipsCompleted));
+          setEstimatedRemaining(remaining);
+        } else if (data.zipsCompleted >= data.totalZips && data.totalZips > 0) {
+          setEstimatedRemaining(0);
         }
-      }
-    }).catch((err) => {
-      if (err.name !== "AbortError") {
-        setSearchError(err.message);
-        setIsSearching(false);
-        setProgress(null);
-        setActiveJobId(null);
-        queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
-      }
-    });
-  }, []);
+
+        if (data.status === "completed" && data.result) {
+          setCurrentResults(data.result.leads);
+          setCurrentSession(data.result.session);
+          setMultiStats(data.result.stats);
+          setMultiSessionIds(data.result.sessionIds || null);
+          setProgress(null);
+          setIsSearching(false);
+          setActiveJobId(null);
+          setEstimatedRemaining(null);
+          scrapeStartRef.current = null;
+          cleanupPolling();
+          queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
+        } else if (data.status === "stopped") {
+          setProgress(null);
+          setIsSearching(false);
+          setActiveJobId(null);
+          setEstimatedRemaining(null);
+          scrapeStartRef.current = null;
+          cleanupPolling();
+          queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
+        } else if (data.status === "failed") {
+          setSearchError(data.errors?.[data.errors.length - 1] || "Scrape failed");
+          setProgress(null);
+          setIsSearching(false);
+          setActiveJobId(null);
+          setEstimatedRemaining(null);
+          scrapeStartRef.current = null;
+          cleanupPolling();
+          queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
+        } else {
+          setProgress({
+            phase: data.currentPhase,
+            current: data.zipsCompleted,
+            total: data.totalZips,
+            message: data.currentMessage,
+            currentZip: data.currentZipIndex,
+            totalZips: data.totalZips,
+            zipsCompleted: data.zipsCompleted,
+          });
+        }
+      } catch {}
+    };
+
+    poll();
+    pollingRef.current = setInterval(poll, 2000);
+  }, [cleanupPolling]);
 
   useEffect(() => {
     let cancelled = false;
@@ -348,20 +353,27 @@ export default function MiroscrapePage() {
     return () => { cancelled = true; };
   }, [connectToJobStream]);
 
+  useEffect(() => {
+    return () => { cleanupPolling(); };
+  }, [cleanupPolling]);
+
   const stopMultiSearch = useCallback(async () => {
     if (!activeJobId) return;
     try {
       await apiRequest("POST", `/api/miroscrape/jobs/${activeJobId}/stop`);
+      cleanupPolling();
       abortRef.current?.abort();
       setIsSearching(false);
       setProgress(null);
       setActiveJobId(null);
+      setEstimatedRemaining(null);
+      scrapeStartRef.current = null;
       queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
       toast({ title: "Search stopped", description: "Auto-curation has been stopped. Leads found so far are saved." });
     } catch {
       toast({ title: "Failed to stop", variant: "destructive" });
     }
-  }, [activeJobId, toast]);
+  }, [activeJobId, toast, cleanupPolling]);
 
   const startMultiSearch = useCallback(async () => {
     if (!searchState || !multiZips.trim() || !searchBusiness) {
@@ -381,6 +393,9 @@ export default function MiroscrapePage() {
       toast({ title: "Duplicate zip codes removed", description: `${duplicatesRemoved} duplicate${duplicatesRemoved > 1 ? "s" : ""} removed. Processing ${uniqueZips.length} unique zip codes.` });
     }
     setIsSearching(true);
+    scrapeStartRef.current = Date.now();
+    setElapsedTime(0);
+    setEstimatedRemaining(null);
     setProgress({ phase: "starting", current: 0, total: uniqueZips.length, message: `Starting multi-zip search across ${uniqueZips.length} zip codes...` });
     setSearchError(null);
     setCurrentResults(null);
@@ -442,6 +457,12 @@ export default function MiroscrapePage() {
 
   const displayLeads = viewingSessionId && viewData ? viewData.leads : currentResults;
   const displaySession = viewingSessionId && viewData ? viewData.session : currentSession;
+
+  const formatTime = (seconds: number): string => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+  };
 
   const progressPercent = progress
     ? progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : 0
@@ -584,7 +605,7 @@ export default function MiroscrapePage() {
           )}
 
           {progress && (
-            <div className="space-y-2" data-testid="scrape-progress">
+            <div className="space-y-3" data-testid="scrape-progress">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-muted-foreground flex items-center gap-2">
                   <Zap className="w-4 h-4 text-amber-500 animate-pulse" />
@@ -595,9 +616,26 @@ export default function MiroscrapePage() {
                 )}
               </div>
               <Progress value={progressPercent} className="h-2.5" />
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span data-testid="text-elapsed-time">
+                  Elapsed: {formatTime(elapsedTime)}
+                </span>
+                <span>
+                  {progressPercent}% complete
+                </span>
+                {estimatedRemaining !== null && estimatedRemaining > 0 ? (
+                  <span data-testid="text-estimated-remaining">
+                    ~{formatTime(estimatedRemaining)} remaining
+                  </span>
+                ) : estimatedRemaining === null && progress.zipsCompleted === 0 && progress.total > 0 ? (
+                  <span data-testid="text-estimated-remaining">
+                    Estimating time...
+                  </span>
+                ) : null}
+              </div>
               {searchMode === "multi" && progress.zipsCompleted != null && progress.total > 0 && (
                 <p className="text-xs text-muted-foreground text-right">
-                  {Math.round((progress.zipsCompleted / progress.total) * 100)}% complete
+                  {progress.zipsCompleted}/{progress.total} zip codes completed
                 </p>
               )}
             </div>

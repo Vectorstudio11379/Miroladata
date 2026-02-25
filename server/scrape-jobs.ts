@@ -49,6 +49,7 @@ export interface ScrapeJob {
   startedAt: Date;
   completedAt: Date | null;
   stopRequested: boolean;
+  zipsCompleted: number;
 }
 
 const jobs = new Map<string, ScrapeJob>();
@@ -113,6 +114,7 @@ export function createJob(
     startedAt: new Date(),
     completedAt: null,
     stopRequested: false,
+    zipsCompleted: 0,
   };
 
   jobs.set(jobId, job);
@@ -266,6 +268,7 @@ export async function runJob(jobId: string): Promise<void> {
         allLeads.push(...leads);
 
         zipsCompleted++;
+        job.zipsCompleted = zipsCompleted;
         emitProgress(jobId, {
           phase: "zip_complete",
           current: zipsCompleted,
@@ -278,6 +281,7 @@ export async function runJob(jobId: string): Promise<void> {
         });
       } catch (zipErr: any) {
         zipsCompleted++;
+        job.zipsCompleted = zipsCompleted;
         const errMsg = `Error on zip ${zip}: ${zipErr.message}`;
         job.errors.push(errMsg);
         emitProgress(jobId, {

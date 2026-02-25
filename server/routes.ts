@@ -5600,6 +5600,31 @@ ${signature}`;
     res.json(null);
   });
 
+  app.get("/api/miroscrape/jobs/:jobId/status", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    const { getJob } = await import("./scrape-jobs");
+    const job = getJob(req.params.jobId);
+    if (!job) return res.status(404).json({ message: "Job not found" });
+    if (job.userId !== req.session.userId!) return res.status(403).json({ message: "Forbidden" });
+
+    const response: any = {
+      status: job.status,
+      currentPhase: job.currentPhase,
+      currentMessage: job.currentMessage,
+      zipsCompleted: job.zipsCompleted,
+      totalZips: job.totalZips,
+      currentZipIndex: job.currentZipIndex,
+      startedAt: job.startedAt.toISOString(),
+      completedAt: job.completedAt?.toISOString() || null,
+      errors: job.errors,
+    };
+
+    if (job.status === "completed" && job.result) {
+      response.result = job.result;
+    }
+
+    res.json(response);
+  });
+
   app.get("/api/miroscrape/jobs/:jobId/stream", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
     const { getJob, subscribeToJob } = await import("./scrape-jobs");
     const job = getJob(req.params.jobId);
