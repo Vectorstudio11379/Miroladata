@@ -1025,8 +1025,12 @@ function AttachmentsSection({ walkthroughId, attachments }: { walkthroughId: num
         credentials: "include",
       });
       if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.message || "Upload failed");
+        const contentType = res.headers.get("content-type") || "";
+        if (contentType.includes("application/json")) {
+          const data = await res.json();
+          throw new Error(data.message || "Upload failed");
+        }
+        throw new Error(`Upload failed (${res.status})`);
       }
       return res.json();
     },

@@ -31,6 +31,7 @@ import PartnerQuestionnairePage from "@/pages/partner-questionnaire";
 import PartnerDashboard from "@/pages/partner-dashboard";
 import MiroMapPage from "@/pages/miro-map";
 import SalesFollowUpPage from "@/pages/sales-follow-up";
+import NigerianFollowUpPage from "@/pages/nigerian-follow-up";
 import OpsCallLogPage from "@/pages/ops-call-log";
 import FinalWalkthroughsPage from "@/pages/final-walkthroughs";
 import MiroBrainPage from "@/pages/mirobrain";
@@ -190,6 +191,7 @@ function AuthenticatedLayout() {
               <Route path="/sales/team" component={SalespeoplePage} />
               <Route path="/sales/calendar" component={SalesCalendarPage} />
               <Route path="/sales/follow-ups" component={SalesFollowUpPage} />
+              <Route path="/sales/ng-follow-ups" component={NigerianFollowUpPage} />
               <Route path="/sales/command-center" component={SetterCommandCenterPage} />
               <Route path="/mirowatch" component={MirowatchPage} />
               <Route path="/admin/users" component={AdminUsers} />

@@ -3250,10 +3250,6 @@ export async function registerRoutes(
     if (!(await checkSalesAccess(req.session.userId!, "VIEW", "physical_sales"))) return res.status(403).json({ message: "No access" });
     const walkthrough = await storage.getWalkthrough(Number(req.params.id));
     if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin" && walkthrough.salespersonUserId !== req.session.userId) {
-      return res.status(403).json({ message: "Access denied" });
-    }
     const areas = await storage.getSowAreasByWalkthrough(walkthrough.id);
     const areasWithTasks = await Promise.all(areas.map(async (area) => {
       const tasks = await storage.getSowTasksByArea(area.id);
@@ -3267,10 +3263,6 @@ export async function registerRoutes(
     try {
       const { areas, ...walkthroughData } = req.body;
       const data = { ...walkthroughData, salespersonUserId: walkthroughData.salespersonUserId || req.session.userId };
-      const user = await storage.getUser(req.session.userId!);
-      if (user?.role !== "admin" && data.salespersonUserId !== req.session.userId) {
-        return res.status(403).json({ message: "Can only create your own walkthroughs" });
-      }
       const parsed = insertWalkthroughSchema.safeParse(data);
       if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
       const walkthrough = await storage.createWalkthrough(parsed.data);
@@ -3328,10 +3320,6 @@ export async function registerRoutes(
     try {
       const walkthrough = await storage.getWalkthrough(Number(req.params.id));
       if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
-      const user = await storage.getUser(req.session.userId!);
-      if (user?.role !== "admin" && walkthrough.salespersonUserId !== req.session.userId) {
-        return res.status(403).json({ message: "Can only edit your own walkthroughs" });
-      }
       const { areas, ...updateData } = req.body;
       const allowedFields = ["facilityName", "facilityAddress", "facilityCity", "facilityState", "facilityZip",
         "pocName", "pocTitle", "pocPhone", "pocEmail", "facilitySchedule", "cleaningSchedule",
@@ -3399,10 +3387,6 @@ export async function registerRoutes(
     if (!(await checkSalesAccess(req.session.userId!, "EDIT", "physical_sales"))) return res.status(403).json({ message: "No access" });
     const walkthrough = await storage.getWalkthrough(Number(req.params.id));
     if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
-    const user = await storage.getUser(req.session.userId!);
-    if (user?.role !== "admin" && walkthrough.salespersonUserId !== req.session.userId) {
-      return res.status(403).json({ message: "Can only delete your own walkthroughs" });
-    }
     if (walkthrough.proposalPdfUrl) {
       const pdfPath = path.join(process.cwd(), "uploads", "proposals", walkthrough.proposalPdfUrl);
       if (fs.existsSync(pdfPath)) fs.unlinkSync(pdfPath);
@@ -3418,13 +3402,10 @@ export async function registerRoutes(
     try {
       const walkthrough = await storage.getWalkthrough(Number(req.params.id));
       if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
-      const user = await storage.getUser(req.session.userId!);
-      if (user?.role !== "admin" && walkthrough.salespersonUserId !== req.session.userId) {
-        return res.status(403).json({ message: "Access denied" });
-      }
 
       const profile = await storage.getSalespersonProfile(walkthrough.salespersonUserId);
-      const salespersonName = profile?.fullName || user?.name || "Sales Team";
+      const salesperson = await storage.getUser(walkthrough.salespersonUserId);
+      const salespersonName = profile?.fullName || salesperson?.name || "Sales Team";
       const signature = profile?.signatureBlock || `${salespersonName}\nMirola Cleaning Services`;
 
       const subject = `Cleaning Proposal – ${walkthrough.facilityName}`;
@@ -3465,10 +3446,6 @@ ${signature}`;
     try {
       const walkthrough = await storage.getWalkthrough(Number(req.params.id));
       if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
-      const user = await storage.getUser(req.session.userId!);
-      if (user?.role !== "admin" && walkthrough.salespersonUserId !== req.session.userId) {
-        return res.status(403).json({ message: "Access denied" });
-      }
 
       const areas = await storage.getSowAreasByWalkthrough(walkthrough.id);
       const areasWithTasks = await Promise.all(areas.map(async (area) => {
@@ -3587,10 +3564,6 @@ ${signature}`;
     try {
       const walkthrough = await storage.getWalkthrough(Number(req.params.id));
       if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
-      const user = await storage.getUser(req.session.userId!);
-      if (user?.role !== "admin" && walkthrough.salespersonUserId !== req.session.userId) {
-        return res.status(403).json({ message: "Can only add attachments to your own walkthroughs" });
-      }
       const files = req.files as Express.Multer.File[];
       if (!files || files.length === 0) return res.status(400).json({ message: "No files provided" });
       for (const f of files) {
@@ -3651,10 +3624,6 @@ ${signature}`;
     try {
       const walkthrough = await storage.getWalkthrough(Number(req.params.id));
       if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
-      const user = await storage.getUser(req.session.userId!);
-      if (user?.role !== "admin" && walkthrough.salespersonUserId !== req.session.userId) {
-        return res.status(403).json({ message: "Can only delete attachments from your own walkthroughs" });
-      }
       const attachments = (walkthrough.attachments as any[]) || [];
       const attachment = attachments.find((a: any) => a.filename === req.params.filename);
       if (!attachment) return res.status(404).json({ message: "Attachment not found" });
@@ -4969,6 +4938,175 @@ ${signature}`;
       res.status(500).json({ message: err.message });
     }
   });
+
+  // =================== NIGERIAN FOLLOW-UP LOG ===================
+
+  const nigerianRecordingsDir = path.join(process.cwd(), "uploads", "nigerian-followup-recordings");
+  if (!fs.existsSync(nigerianRecordingsDir)) fs.mkdirSync(nigerianRecordingsDir, { recursive: true });
+
+  async function isNigerianSetter(userId: number): Promise<boolean> {
+    const member = await storage.getNigerianTeamMemberByUserId(userId);
+    if (!member || member.firedAt) return false;
+    const setterMembers = await storage.getSalesAppointmentMembers();
+    return setterMembers.some(m => m.userId === userId && !m.terminatedAt);
+  }
+
+  async function processNigerianFollowUpTranscription(callId: number, recordingId: number, filePath: string) {
+    try {
+      await storage.updateNigerianFollowUpCall(callId, { aiProcessing: true });
+      const transcription = await transcribeAudioFile(filePath);
+      await storage.updateNigerianFollowUpRecording(recordingId, { transcription });
+      const allRecordings = await storage.getNigerianFollowUpRecordings(callId);
+      const allTranscriptions = allRecordings
+        .filter(r => r.transcription)
+        .map(r => r.transcription!)
+        .join("\n\n---\n\n");
+      if (allTranscriptions) {
+        const { aiNotes, aiNextSteps } = await summarizeTranscription(allTranscriptions);
+        await storage.updateNigerianFollowUpCall(callId, { aiNotes, aiNextSteps, aiProcessing: false });
+      } else {
+        await storage.updateNigerianFollowUpCall(callId, { aiProcessing: false });
+      }
+      console.log(`[AI] Transcription complete for Nigerian follow-up call ${callId}, recording ${recordingId}`);
+    } catch (err) {
+      console.error(`[AI] Transcription failed for Nigerian follow-up call ${callId}:`, err);
+      await storage.updateNigerianFollowUpCall(callId, { aiProcessing: false }).catch(() => {});
+    }
+  }
+
+  app.get("/api/nigerian-follow-ups", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      if (user.role === "admin") {
+        const calls = await storage.getNigerianFollowUpCalls();
+        const allUsers = await storage.getAllUsers();
+        const enriched = calls.map(c => ({
+          ...c,
+          createdByName: allUsers.find(u => u.id === c.createdById)?.name || "Unknown",
+        }));
+        return res.json(enriched);
+      }
+      const isSetter = await isNigerianSetter(user.id);
+      if (!isSetter) return res.status(403).json({ message: "Access restricted to Nigerian appointment setters" });
+      const calls = await storage.getNigerianFollowUpCalls({ createdById: user.id });
+      const enriched = calls.map(c => ({ ...c, createdByName: user.name }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/nigerian-follow-ups", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      if (user.role !== "admin") {
+        const isSetter = await isNigerianSetter(user.id);
+        if (!isSetter) return res.status(403).json({ message: "Access restricted to Nigerian appointment setters" });
+      }
+      const data = { ...req.body, createdById: req.session.userId };
+      const call = await storage.createNigerianFollowUpCall(data);
+      res.status(201).json(call);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/nigerian-follow-ups/:id", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const call = await storage.getNigerianFollowUpCall(Number(req.params.id));
+      if (!call) return res.status(404).json({ message: "Call not found" });
+      if (user.role !== "admin" && call.createdById !== user.id) return res.status(403).json({ message: "Can only edit your own calls" });
+      const updated = await storage.updateNigerianFollowUpCall(call.id, req.body);
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/nigerian-follow-ups/stats", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const filters: any = {};
+      if (user.role !== "admin") {
+        const isSetter = await isNigerianSetter(user.id);
+        if (!isSetter) return res.status(403).json({ message: "Access restricted" });
+        filters.createdById = user.id;
+      }
+      const calls = await storage.getNigerianFollowUpCalls(filters);
+      const now = new Date();
+      const startOfWeek = new Date(now);
+      startOfWeek.setDate(now.getDate() - now.getDay());
+      startOfWeek.setHours(0, 0, 0, 0);
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      const thisWeek = calls.filter(c => new Date(c.callDate) >= startOfWeek);
+      const thisMonth = calls.filter(c => new Date(c.callDate) >= startOfMonth);
+      const pendingFollowUps = calls.filter(c => c.followUpNeeded && c.nextFollowUpDate && new Date(c.nextFollowUpDate) >= now);
+      const outcomeBreakdown: Record<string, number> = {};
+      calls.forEach(c => {
+        const outcome = c.callOutcome || "unspecified";
+        outcomeBreakdown[outcome] = (outcomeBreakdown[outcome] || 0) + 1;
+      });
+      res.json({
+        totalCalls: calls.length,
+        callsThisWeek: thisWeek.length,
+        callsThisMonth: thisMonth.length,
+        pendingFollowUps: pendingFollowUps.length,
+        outcomeBreakdown,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/nigerian-follow-ups/:id/recordings", requireAuth, upload.single("file"), async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const call = await storage.getNigerianFollowUpCall(Number(req.params.id));
+      if (!call) return res.status(404).json({ message: "Call not found" });
+      if (user.role !== "admin" && call.createdById !== user.id) return res.status(403).json({ message: "Access denied" });
+      const file = req.file;
+      if (!file) return res.status(400).json({ message: "No file provided" });
+      const filename = `ng_followup_${call.id}_${Date.now()}_${file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+      const savedPath = path.join(nigerianRecordingsDir, filename);
+      fs.writeFileSync(savedPath, file.buffer);
+      const recording = await storage.createNigerianFollowUpRecording({ callId: call.id, filename, originalName: file.originalname });
+      processNigerianFollowUpTranscription(call.id, recording.id, savedPath);
+      res.status(201).json(recording);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/nigerian-follow-ups/:id/recordings", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const call = await storage.getNigerianFollowUpCall(Number(req.params.id));
+      if (!call) return res.status(404).json({ message: "Call not found" });
+      const recordings = await storage.getNigerianFollowUpRecordings(call.id);
+      res.json(recordings);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/nigerian-follow-ups/:id/recordings/:recordingId/audio", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const recording = await storage.getNigerianFollowUpRecording(Number(req.params.recordingId));
+      if (!recording) return res.status(404).json({ message: "Recording not found" });
+      const filePath = path.join(nigerianRecordingsDir, recording.filename);
+      if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
+      serveAudioFile(req, res, filePath, recording.originalName);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // =================== SALES MEETING HISTORY ===================
 
   app.get("/api/sales/meeting-history", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSalesAccess(req.session.userId!, "VIEW", "follow_up_log"))) return res.status(403).json({ message: "No access" });
@@ -7261,6 +7399,25 @@ ${signature}`;
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
+  });
+
+  app.use((err: any, _req: Request, res: Response, next: Function) => {
+    if (err && err.name === "MulterError") {
+      const messages: Record<string, string> = {
+        LIMIT_FILE_SIZE: "File is too large. Maximum size is 50MB.",
+        LIMIT_FILE_COUNT: "Too many files uploaded at once.",
+        LIMIT_UNEXPECTED_FILE: "Unexpected file field.",
+        LIMIT_PART_COUNT: "Too many parts in the upload.",
+        LIMIT_FIELD_KEY: "Field name is too long.",
+        LIMIT_FIELD_VALUE: "Field value is too long.",
+        LIMIT_FIELD_COUNT: "Too many fields.",
+      };
+      return res.status(400).json({ message: messages[err.code] || `Upload error: ${err.message}` });
+    }
+    if (err && err.type === "entity.too.large") {
+      return res.status(413).json({ message: "Request body is too large." });
+    }
+    next(err);
   });
 
   return httpServer;

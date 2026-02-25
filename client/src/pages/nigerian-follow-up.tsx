@@ -1,0 +1,668 @@
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/lib/auth";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  PhoneCall, Plus, Pencil, Trash2, Upload, FileAudio, X,
+  Sparkles, Loader2, Play, Pause,
+} from "lucide-react";
+import type { NigerianFollowUpCall, NigerianFollowUpRecording } from "@shared/schema";
+
+type EnrichedCall = NigerianFollowUpCall & {
+  createdByName: string;
+  recordings?: NigerianFollowUpRecording[];
+};
+
+type FollowUpStats = {
+  totalCalls: number;
+  callsThisWeek: number;
+  callsThisMonth: number;
+  pendingFollowUps: number;
+  outcomeBreakdown: Record<string, number>;
+};
+
+const OUTCOME_OPTIONS = [
+  { value: "callback", label: "Callback" },
+  { value: "interested", label: "Interested" },
+  { value: "not_interested", label: "Not Interested" },
+  { value: "voicemail", label: "Voicemail" },
+  { value: "no_answer", label: "No Answer" },
+  { value: "scheduled", label: "Meeting Scheduled" },
+  { value: "completed", label: "Completed" },
+  { value: "other", label: "Other" },
+];
+
+const OUTCOME_COLORS: Record<string, string> = {
+  callback: "bg-blue-500",
+  interested: "bg-green-500",
+  not_interested: "bg-red-500",
+  voicemail: "bg-yellow-500",
+  no_answer: "bg-gray-500",
+  scheduled: "bg-purple-500",
+  completed: "bg-emerald-500",
+  other: "bg-gray-400",
+};
+
+export default function NigerianFollowUpPage() {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const isAdmin = user?.role === "admin";
+  const [showForm, setShowForm] = useState(false);
+  const [editTarget, setEditTarget] = useState<EnrichedCall | null>(null);
+  const [detailCall, setDetailCall] = useState<EnrichedCall | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<EnrichedCall | null>(null);
+
+  const { data: stats, isLoading: statsLoading } = useQuery<FollowUpStats>({
+    queryKey: ["/api/nigerian-follow-ups/stats"],
+  });
+
+  const { data: calls, isLoading: callsLoading } = useQuery<EnrichedCall[]>({
+    queryKey: ["/api/nigerian-follow-ups"],
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/nigerian-follow-ups/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-follow-ups"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-follow-ups/stats"] });
+      toast({ title: "Call deleted" });
+      setDeleteTarget(null);
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
+  const openAdd = () => {
+    setEditTarget(null);
+    setShowForm(true);
+  };
+
+  const openEdit = (call: EnrichedCall) => {
+    setEditTarget(call);
+    setDetailCall(null);
+    setShowForm(true);
+  };
+
+  return (
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-3">
+          <PhoneCall className="w-6 h-6 text-primary" />
+          <h1 className="text-2xl font-bold" data-testid="text-ng-followup-title">NG Follow-Up Log</h1>
+        </div>
+        <Button onClick={openAdd} data-testid="button-add-ng-call">
+          <Plus className="w-4 h-4 mr-2" />
+          Log Call
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {statsLoading ? (
+          [1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24" />)
+        ) : (
+          <>
+            <Card data-testid="stat-ng-total-calls">
+              <CardContent className="pt-4 pb-4">
+                <p className="text-sm text-muted-foreground">Total Calls</p>
+                <p className="text-2xl font-bold">{stats?.totalCalls || 0}</p>
+              </CardContent>
+            </Card>
+            <Card data-testid="stat-ng-calls-this-week">
+              <CardContent className="pt-4 pb-4">
+                <p className="text-sm text-muted-foreground">This Week</p>
+                <p className="text-2xl font-bold">{stats?.callsThisWeek || 0}</p>
+              </CardContent>
+            </Card>
+            <Card data-testid="stat-ng-calls-this-month">
+              <CardContent className="pt-4 pb-4">
+                <p className="text-sm text-muted-foreground">This Month</p>
+                <p className="text-2xl font-bold">{stats?.callsThisMonth || 0}</p>
+              </CardContent>
+            </Card>
+            <Card data-testid="stat-ng-pending-followups">
+              <CardContent className="pt-4 pb-4">
+                <p className="text-sm text-muted-foreground">Pending Follow-Ups</p>
+                <p className="text-2xl font-bold">{stats?.pendingFollowUps || 0}</p>
+              </CardContent>
+            </Card>
+          </>
+        )}
+      </div>
+
+      <Card>
+        <CardContent className="p-0">
+          {callsLoading ? (
+            <div className="p-4 space-y-3">
+              {[1, 2, 3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
+            </div>
+          ) : !calls || calls.length === 0 ? (
+            <div className="py-12 text-center">
+              <PhoneCall className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
+              <h3 className="text-lg font-medium mb-2">No Follow-Up Calls Yet</h3>
+              <p className="text-muted-foreground mb-4">Start logging your follow-up calls to keep track of your outreach.</p>
+              <Button onClick={openAdd} data-testid="button-empty-add-ng-call">
+                <Plus className="w-4 h-4 mr-2" /> Log Call
+              </Button>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table data-testid="table-ng-follow-up-calls">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    {isAdmin && <TableHead>Setter</TableHead>}
+                    <TableHead>Contact Name</TableHead>
+                    <TableHead>Phone</TableHead>
+                    <TableHead>Spoke To</TableHead>
+                    <TableHead>Outcome</TableHead>
+                    <TableHead>Follow-Up</TableHead>
+                    <TableHead>Lead Source</TableHead>
+                    <TableHead className="w-[80px]">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {calls.map(call => (
+                    <TableRow
+                      key={call.id}
+                      className="cursor-pointer"
+                      onClick={() => setDetailCall(call)}
+                      data-testid={`row-ng-call-${call.id}`}
+                    >
+                      <TableCell data-testid={`text-ng-call-date-${call.id}`}>{call.callDate}</TableCell>
+                      {isAdmin && <TableCell className="text-sm">{call.createdByName}</TableCell>}
+                      <TableCell data-testid={`text-ng-contact-${call.id}`}>{call.contactName}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{call.contactPhone || "-"}</TableCell>
+                      <TableCell>{call.spokeTo || "-"}</TableCell>
+                      <TableCell>
+                        {call.callOutcome ? (
+                          <Badge className={`${OUTCOME_COLORS[call.callOutcome] || "bg-gray-400"} text-white`} data-testid={`badge-ng-outcome-${call.id}`}>
+                            {OUTCOME_OPTIONS.find(o => o.value === call.callOutcome)?.label || call.callOutcome}
+                          </Badge>
+                        ) : "-"}
+                      </TableCell>
+                      <TableCell>
+                        {call.followUpNeeded ? (
+                          <Badge variant="destructive" data-testid={`badge-ng-followup-${call.id}`}>
+                            {call.nextFollowUpDate || "Needed"}
+                          </Badge>
+                        ) : "-"}
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{call.leadSource || "-"}</TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={e => { e.stopPropagation(); openEdit(call); }}
+                            data-testid={`button-edit-ng-call-${call.id}`}
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={e => { e.stopPropagation(); setDeleteTarget(call); }}
+                            data-testid={`button-delete-ng-call-${call.id}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {showForm && (
+        <NGCallFormDialog
+          call={editTarget}
+          onClose={() => { setShowForm(false); setEditTarget(null); }}
+        />
+      )}
+
+      {detailCall && (
+        <NGCallDetailDialog
+          call={detailCall}
+          onClose={() => setDetailCall(null)}
+          onEdit={() => openEdit(detailCall)}
+        />
+      )}
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Call?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete this follow-up call and all attached recordings.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-cancel-delete-ng-call">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+              data-testid="button-confirm-delete-ng-call"
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function NGCallFormDialog({ call, onClose }: {
+  call: EnrichedCall | null;
+  onClose: () => void;
+}) {
+  const { toast } = useToast();
+  const isEdit = !!call;
+
+  const [form, setForm] = useState({
+    contactName: call?.contactName || "",
+    contactPhone: call?.contactPhone || "",
+    spokeTo: call?.spokeTo || "",
+    callDate: call?.callDate || new Date().toISOString().slice(0, 10),
+    callOutcome: call?.callOutcome || "",
+    callNotes: call?.callNotes || "",
+    followUpNeeded: call?.followUpNeeded ?? true,
+    nextFollowUpDate: call?.nextFollowUpDate || "",
+    leadSource: call?.leadSource || "",
+  });
+
+  const [stagedFiles, setStagedFiles] = useState<File[]>([]);
+  const [uploading, setUploading] = useState(false);
+
+  const update = (field: string, value: string | boolean) => setForm(p => ({ ...p, [field]: value }));
+
+  const addFiles = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "audio/*,.mp3,.m4a,.wav";
+    input.multiple = true;
+    input.onchange = (e) => {
+      const files = Array.from((e.target as HTMLInputElement).files || []);
+      if (files.length) setStagedFiles(prev => [...prev, ...files]);
+    };
+    input.click();
+  };
+
+  const removeStaged = (idx: number) => setStagedFiles(prev => prev.filter((_, i) => i !== idx));
+
+  const uploadFilesToCall = async (callId: number) => {
+    for (const file of stagedFiles) {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`/api/nigerian-follow-ups/${callId}/recordings`, {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const contentType = res.headers.get("content-type") || "";
+        if (contentType.includes("application/json")) {
+          const data = await res.json();
+          throw new Error(data.message || "Upload failed");
+        }
+        throw new Error(`Upload failed (${res.status})`);
+      }
+    }
+  };
+
+  const saveMutation = useMutation({
+    mutationFn: async (data: typeof form) => {
+      const body = {
+        ...data,
+        followUpNeeded: data.followUpNeeded,
+        nextFollowUpDate: data.followUpNeeded ? data.nextFollowUpDate || null : null,
+      };
+      let savedId: number;
+      if (isEdit) {
+        await apiRequest("PATCH", `/api/nigerian-follow-ups/${call!.id}`, body);
+        savedId = call!.id;
+      } else {
+        const res = await apiRequest("POST", "/api/nigerian-follow-ups", body);
+        const created = await res.json();
+        savedId = created.id;
+      }
+      if (stagedFiles.length > 0) {
+        setUploading(true);
+        await uploadFilesToCall(savedId);
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-follow-ups"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-follow-ups/stats"] });
+      toast({ title: isEdit ? "Call updated" : "Call logged" });
+      onClose();
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.callDate || !form.contactName) return;
+    saveMutation.mutate(form);
+  };
+
+  return (
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{isEdit ? "Edit Call" : "Log Follow-Up Call"}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Label>Contact Name *</Label>
+              <Input
+                value={form.contactName}
+                onChange={e => update("contactName", e.target.value)}
+                required
+                data-testid="input-ng-contact-name"
+              />
+            </div>
+            <div>
+              <Label>Contact Phone</Label>
+              <Input
+                value={form.contactPhone}
+                onChange={e => update("contactPhone", e.target.value)}
+                data-testid="input-ng-contact-phone"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Label>Spoke To</Label>
+              <Input
+                value={form.spokeTo}
+                onChange={e => update("spokeTo", e.target.value)}
+                placeholder="Person actually spoken to"
+                data-testid="input-ng-spoke-to"
+              />
+            </div>
+            <div>
+              <Label>Call Date *</Label>
+              <Input
+                type="date"
+                value={form.callDate}
+                onChange={e => update("callDate", e.target.value)}
+                required
+                data-testid="input-ng-call-date"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Label>Call Outcome</Label>
+              <Select value={form.callOutcome} onValueChange={v => update("callOutcome", v)}>
+                <SelectTrigger data-testid="select-ng-call-outcome">
+                  <SelectValue placeholder="Select outcome" />
+                </SelectTrigger>
+                <SelectContent>
+                  {OUTCOME_OPTIONS.map(o => (
+                    <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label>Lead Source</Label>
+              <Input
+                value={form.leadSource}
+                onChange={e => update("leadSource", e.target.value)}
+                placeholder="Where did this lead come from?"
+                data-testid="input-ng-lead-source"
+              />
+            </div>
+          </div>
+
+          <div>
+            <Label>Notes</Label>
+            <Textarea
+              value={form.callNotes}
+              onChange={e => update("callNotes", e.target.value)}
+              rows={3}
+              placeholder="Key points from the conversation..."
+              data-testid="input-ng-call-notes"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="ngFollowUpNeeded"
+              checked={form.followUpNeeded}
+              onCheckedChange={(checked) => update("followUpNeeded", !!checked)}
+              data-testid="checkbox-ng-followup-needed"
+            />
+            <Label htmlFor="ngFollowUpNeeded" className="cursor-pointer">Follow-up needed</Label>
+          </div>
+
+          {form.followUpNeeded && (
+            <div>
+              <Label>Next Follow-Up Date</Label>
+              <Input
+                type="date"
+                value={form.nextFollowUpDate}
+                onChange={e => update("nextFollowUpDate", e.target.value)}
+                data-testid="input-ng-next-followup-date"
+              />
+            </div>
+          )}
+
+          <div className="border-t pt-4">
+            <div className="flex items-center justify-between mb-2">
+              <Label className="flex items-center gap-1.5">
+                <FileAudio className="w-4 h-4 text-muted-foreground" />
+                Call Recordings
+              </Label>
+              <Button type="button" variant="outline" size="sm" onClick={addFiles} data-testid="button-ng-add-recording">
+                <Upload className="w-3 h-3 mr-1" /> Attach MP3
+              </Button>
+            </div>
+            {stagedFiles.length > 0 && (
+              <div className="space-y-1">
+                {stagedFiles.map((f, i) => (
+                  <div key={i} className="flex items-center justify-between text-sm bg-primary/5 border border-primary/20 rounded px-3 py-1.5" data-testid={`ng-staged-file-${i}`}>
+                    <span className="flex items-center gap-2 truncate">
+                      <FileAudio className="w-3.5 h-3.5 text-primary shrink-0" />
+                      {f.name}
+                      <Badge variant="outline" className="text-[10px] px-1.5 py-0">New</Badge>
+                    </span>
+                    <Button type="button" variant="ghost" size="icon" onClick={() => removeStaged(i)} data-testid={`button-ng-remove-staged-${i}`}>
+                      <X className="w-3 h-3" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {stagedFiles.length === 0 && (
+              <p className="text-xs text-muted-foreground">No recordings attached. Click "Attach MP3" to add call recordings.</p>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={onClose} data-testid="button-cancel-ng-call">Cancel</Button>
+            <Button
+              type="submit"
+              disabled={saveMutation.isPending || uploading || !form.callDate || !form.contactName}
+              data-testid="button-save-ng-call"
+            >
+              {uploading ? "Uploading..." : saveMutation.isPending ? "Saving..." : isEdit ? "Update Call" : "Log Call"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function NGCallDetailDialog({ call, onClose, onEdit }: {
+  call: EnrichedCall;
+  onClose: () => void;
+  onEdit: () => void;
+}) {
+  const [playingId, setPlayingId] = useState<number | null>(null);
+
+  const { data: recordings, isLoading: recLoading } = useQuery<NigerianFollowUpRecording[]>({
+    queryKey: ["/api/nigerian-follow-ups", call.id, "recordings"],
+    queryFn: async () => {
+      const res = await fetch(`/api/nigerian-follow-ups/${call.id}/recordings`, { credentials: "include" });
+      return res.json();
+    },
+  });
+
+  const { data: liveCall } = useQuery<EnrichedCall>({
+    queryKey: ["/api/nigerian-follow-ups", call.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/nigerian-follow-ups`, { credentials: "include" });
+      const all = await res.json();
+      return all.find((c: any) => c.id === call.id) || call;
+    },
+    initialData: call,
+    refetchInterval: (query) => {
+      const data = query.state.data as EnrichedCall | undefined;
+      return data?.aiProcessing ? 3000 : false;
+    },
+  });
+  const c = liveCall || call;
+
+  return (
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <PhoneCall className="w-5 h-5 text-primary" />
+            Call Details
+          </DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <p className="text-xs text-muted-foreground">Date</p>
+              <p className="text-sm font-medium" data-testid="ng-detail-call-date">{c.callDate}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Contact Name</p>
+              <p className="text-sm font-medium" data-testid="ng-detail-contact-name">{c.contactName}</p>
+            </div>
+            {c.contactPhone && (
+              <div>
+                <p className="text-xs text-muted-foreground">Phone</p>
+                <p className="text-sm font-medium">{c.contactPhone}</p>
+              </div>
+            )}
+            <div>
+              <p className="text-xs text-muted-foreground">Spoke To</p>
+              <p className="text-sm font-medium">{c.spokeTo || "-"}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Outcome</p>
+              {c.callOutcome ? (
+                <Badge className={`${OUTCOME_COLORS[c.callOutcome] || "bg-gray-400"} text-white`}>
+                  {OUTCOME_OPTIONS.find(o => o.value === c.callOutcome)?.label || c.callOutcome}
+                </Badge>
+              ) : <p className="text-sm">-</p>}
+            </div>
+            {c.leadSource && (
+              <div>
+                <p className="text-xs text-muted-foreground">Lead Source</p>
+                <p className="text-sm font-medium">{c.leadSource}</p>
+              </div>
+            )}
+            {c.followUpNeeded && (
+              <div>
+                <p className="text-xs text-muted-foreground">Next Follow-Up</p>
+                <Badge variant="destructive">{c.nextFollowUpDate || "Needed"}</Badge>
+              </div>
+            )}
+          </div>
+
+          {c.callNotes && (
+            <div>
+              <p className="text-xs text-muted-foreground mb-1">Notes</p>
+              <div className="text-sm bg-muted/50 rounded-lg p-3 whitespace-pre-wrap">{c.callNotes}</div>
+            </div>
+          )}
+
+          {c.aiProcessing && (
+            <div className="flex items-center gap-2 text-sm text-primary bg-primary/5 p-3 rounded-lg">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              AI is transcribing and analyzing the recording...
+            </div>
+          )}
+
+          {c.aiNotes && (
+            <div>
+              <p className="text-xs text-muted-foreground mb-1 flex items-center gap-1">
+                <Sparkles className="w-3 h-3" /> AI Summary
+              </p>
+              <div className="text-sm bg-primary/5 border border-primary/10 rounded-lg p-3 whitespace-pre-wrap">{c.aiNotes}</div>
+            </div>
+          )}
+
+          {c.aiNextSteps && (
+            <div>
+              <p className="text-xs text-muted-foreground mb-1 flex items-center gap-1">
+                <Sparkles className="w-3 h-3" /> AI Suggested Next Steps
+              </p>
+              <div className="text-sm bg-primary/5 border border-primary/10 rounded-lg p-3 whitespace-pre-wrap">{c.aiNextSteps}</div>
+            </div>
+          )}
+
+          <div>
+            <p className="text-xs text-muted-foreground mb-2">Recordings</p>
+            {recLoading ? (
+              <Skeleton className="h-10 w-full" />
+            ) : !recordings || recordings.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No recordings attached.</p>
+            ) : (
+              <div className="space-y-2">
+                {recordings.map(rec => (
+                  <div key={rec.id} className="flex items-center gap-2 bg-muted/50 rounded-lg p-2" data-testid={`ng-recording-${rec.id}`}>
+                    <FileAudio className="w-4 h-4 text-primary shrink-0" />
+                    <span className="text-sm truncate flex-1">{rec.originalName}</span>
+                    <audio
+                      src={`/api/nigerian-follow-ups/${call.id}/recordings/${rec.id}/audio`}
+                      controls
+                      className="h-8 max-w-[200px]"
+                      data-testid={`ng-audio-player-${rec.id}`}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t">
+            <Button variant="outline" onClick={onEdit} data-testid="button-ng-detail-edit">
+              <Pencil className="w-4 h-4 mr-1" /> Edit
+            </Button>
+            <Button variant="outline" onClick={onClose} data-testid="button-ng-detail-close">Close</Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

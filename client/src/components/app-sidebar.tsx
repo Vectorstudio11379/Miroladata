@@ -30,7 +30,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo, BarChart3
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, PhoneOutgoing, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo, BarChart3
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -79,6 +79,18 @@ export function AppSidebar() {
   const { data: chatUnread } = useQuery<{ total: number }>({
     queryKey: ["/api/chat/unread"],
     refetchInterval: 10000,
+  });
+
+  const { data: ngFollowUpAccess } = useQuery<boolean>({
+    queryKey: ["/api/nigerian-follow-ups/access"],
+    queryFn: async () => {
+      if (myPerms?.isAdmin) return true;
+      try {
+        const res = await fetch("/api/nigerian-follow-ups/stats", { credentials: "include" });
+        return res.ok;
+      } catch { return false; }
+    },
+    enabled: !!myPerms,
   });
 
   const { data: stateSheets } = useQuery<TableType[]>({
@@ -294,6 +306,16 @@ export function AppSidebar() {
                   <Link href="/sales/follow-ups" data-testid="link-follow-up-log">
                     <PhoneCall className="w-4 h-4" />
                     <span>Follow-Up Log</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+              {ngFollowUpAccess && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/sales/ng-follow-ups"}>
+                  <Link href="/sales/ng-follow-ups" data-testid="link-ng-follow-up-log">
+                    <PhoneOutgoing className="w-4 h-4" />
+                    <span>NG Follow-Up Log</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

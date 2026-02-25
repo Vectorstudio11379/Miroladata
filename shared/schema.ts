@@ -747,6 +747,39 @@ export const salesFollowUpRecordings = pgTable("sales_follow_up_recordings", {
 
 export type SalesFollowUpRecording = typeof salesFollowUpRecordings.$inferSelect;
 
+export const nigerianFollowUpCalls = pgTable("nigerian_follow_up_calls", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  createdById: integer("created_by_id").references(() => users.id).notNull(),
+  callDate: text("call_date").notNull(),
+  contactName: text("contact_name").notNull(),
+  contactPhone: text("contact_phone"),
+  spokeTo: text("spoke_to"),
+  callNotes: text("call_notes"),
+  callOutcome: text("call_outcome"),
+  followUpNeeded: boolean("follow_up_needed").default(true),
+  nextFollowUpDate: text("next_follow_up_date"),
+  leadSource: text("lead_source"),
+  aiNotes: text("ai_notes"),
+  aiNextSteps: text("ai_next_steps"),
+  aiProcessing: boolean("ai_processing").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertNigerianFollowUpCallSchema = createInsertSchema(nigerianFollowUpCalls).omit({ id: true, createdAt: true });
+export type NigerianFollowUpCall = typeof nigerianFollowUpCalls.$inferSelect;
+export type InsertNigerianFollowUpCall = z.infer<typeof insertNigerianFollowUpCallSchema>;
+
+export const nigerianFollowUpRecordings = pgTable("nigerian_follow_up_recordings", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  callId: integer("call_id").references(() => nigerianFollowUpCalls.id, { onDelete: "cascade" }).notNull(),
+  filename: text("filename").notNull(),
+  originalName: text("original_name").notNull(),
+  transcription: text("transcription"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type NigerianFollowUpRecording = typeof nigerianFollowUpRecordings.$inferSelect;
+
 export const opsCallLogs = pgTable("ops_call_logs", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   createdById: integer("created_by_id").references(() => users.id),

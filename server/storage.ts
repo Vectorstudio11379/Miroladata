@@ -39,6 +39,8 @@ import {
   salesFollowUpCalls, salesFollowUpRecordings, opsCallLogs, opsCallRecordings,
   type SalesFollowUpCall, type InsertSalesFollowUpCall, type SalesFollowUpRecording,
   type OpsCallLog, type InsertOpsCallLog, type OpsCallRecording,
+  nigerianFollowUpCalls, nigerianFollowUpRecordings,
+  type NigerianFollowUpCall, type InsertNigerianFollowUpCall, type NigerianFollowUpRecording,
   finalWalkthroughs,
   type FinalWalkthrough, type InsertFinalWalkthrough,
   partnerPackages,
@@ -266,6 +268,16 @@ export interface IStorage {
   getSalesFollowUpRecording(id: number): Promise<SalesFollowUpRecording | undefined>;
   updateSalesFollowUpRecording(id: number, data: Partial<SalesFollowUpRecording>): Promise<void>;
   deleteSalesFollowUpRecording(id: number): Promise<void>;
+
+  createNigerianFollowUpCall(data: InsertNigerianFollowUpCall): Promise<NigerianFollowUpCall>;
+  getNigerianFollowUpCalls(filters?: { createdById?: number }): Promise<NigerianFollowUpCall[]>;
+  getNigerianFollowUpCall(id: number): Promise<NigerianFollowUpCall | undefined>;
+  updateNigerianFollowUpCall(id: number, data: Partial<NigerianFollowUpCall>): Promise<NigerianFollowUpCall | undefined>;
+  deleteNigerianFollowUpCall(id: number): Promise<void>;
+  createNigerianFollowUpRecording(data: { callId: number; filename: string; originalName: string }): Promise<NigerianFollowUpRecording>;
+  getNigerianFollowUpRecordings(callId: number): Promise<NigerianFollowUpRecording[]>;
+  getNigerianFollowUpRecording(id: number): Promise<NigerianFollowUpRecording | undefined>;
+  updateNigerianFollowUpRecording(id: number, data: Partial<NigerianFollowUpRecording>): Promise<void>;
 
   createOpsCallLog(data: InsertOpsCallLog): Promise<OpsCallLog>;
   getOpsCallLogs(filters?: { contactType?: string; accountId?: number; partnerId?: number; callDirection?: string; createdById?: number }): Promise<OpsCallLog[]>;
@@ -1475,6 +1487,52 @@ export class DatabaseStorage implements IStorage {
 
   async deleteSalesFollowUpRecording(id: number): Promise<void> {
     await db.delete(salesFollowUpRecordings).where(eq(salesFollowUpRecordings.id, id));
+  }
+
+  async createNigerianFollowUpCall(data: InsertNigerianFollowUpCall): Promise<NigerianFollowUpCall> {
+    const [c] = await db.insert(nigerianFollowUpCalls).values(data).returning();
+    return c;
+  }
+
+  async getNigerianFollowUpCalls(filters?: { createdById?: number }): Promise<NigerianFollowUpCall[]> {
+    const conditions: any[] = [];
+    if (filters?.createdById) conditions.push(eq(nigerianFollowUpCalls.createdById, filters.createdById));
+    if (conditions.length > 0) {
+      return db.select().from(nigerianFollowUpCalls).where(and(...conditions)).orderBy(desc(nigerianFollowUpCalls.createdAt));
+    }
+    return db.select().from(nigerianFollowUpCalls).orderBy(desc(nigerianFollowUpCalls.createdAt));
+  }
+
+  async getNigerianFollowUpCall(id: number): Promise<NigerianFollowUpCall | undefined> {
+    const [c] = await db.select().from(nigerianFollowUpCalls).where(eq(nigerianFollowUpCalls.id, id));
+    return c;
+  }
+
+  async updateNigerianFollowUpCall(id: number, data: Partial<NigerianFollowUpCall>): Promise<NigerianFollowUpCall | undefined> {
+    const [c] = await db.update(nigerianFollowUpCalls).set(data).where(eq(nigerianFollowUpCalls.id, id)).returning();
+    return c;
+  }
+
+  async deleteNigerianFollowUpCall(id: number): Promise<void> {
+    await db.delete(nigerianFollowUpCalls).where(eq(nigerianFollowUpCalls.id, id));
+  }
+
+  async createNigerianFollowUpRecording(data: { callId: number; filename: string; originalName: string }): Promise<NigerianFollowUpRecording> {
+    const [r] = await db.insert(nigerianFollowUpRecordings).values(data).returning();
+    return r;
+  }
+
+  async getNigerianFollowUpRecordings(callId: number): Promise<NigerianFollowUpRecording[]> {
+    return db.select().from(nigerianFollowUpRecordings).where(eq(nigerianFollowUpRecordings.callId, callId)).orderBy(desc(nigerianFollowUpRecordings.createdAt));
+  }
+
+  async getNigerianFollowUpRecording(id: number): Promise<NigerianFollowUpRecording | undefined> {
+    const [r] = await db.select().from(nigerianFollowUpRecordings).where(eq(nigerianFollowUpRecordings.id, id));
+    return r;
+  }
+
+  async updateNigerianFollowUpRecording(id: number, data: Partial<NigerianFollowUpRecording>): Promise<void> {
+    await db.update(nigerianFollowUpRecordings).set(data).where(eq(nigerianFollowUpRecordings.id, id));
   }
 
   async createOpsCallLog(data: InsertOpsCallLog): Promise<OpsCallLog> {
