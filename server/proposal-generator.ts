@@ -15,6 +15,22 @@ const DARK_GRAY = rgb(0.25, 0.25, 0.25);
 const GRAY = rgb(0.45, 0.45, 0.45);
 const WHITE = rgb(1, 1, 1);
 
+function sanitizeText(text: string): string {
+  return text
+    .replace(/[\u2014\u2013]/g, "-")
+    .replace(/[\u2018\u2019\u201A]/g, "'")
+    .replace(/[\u201C\u201D\u201E]/g, '"')
+    .replace(/\u2026/g, "...")
+    .replace(/\u2022/g, "-")
+    .replace(/\u00A0/g, " ")
+    .replace(/\u2032/g, "'")
+    .replace(/\u2033/g, '"')
+    .replace(/\u2010\u2011/g, "-")
+    .replace(/\u00B7/g, "-")
+    .replace(/\u2019/g, "'")
+    .replace(/[^\x00-\xFF]/g, "");
+}
+
 const CADENCE_LABELS: Record<string, string> = {
   every: "Weekly",
   every_other: "Bi-Weekly",
@@ -44,7 +60,7 @@ function getTaskCadence(schedule: CleaningScheduleEntry[] | string | null | unde
 }
 
 function wrapText(text: string, font: PDFFont, fontSize: number, maxWidth: number): string[] {
-  const words = text.split(" ");
+  const words = sanitizeText(text).split(" ");
   const lines: string[] = [];
   let currentLine = "";
 
@@ -63,9 +79,10 @@ function wrapText(text: string, font: PDFFont, fontSize: number, maxWidth: numbe
 }
 
 function drawCenteredText(page: PDFPage, text: string, y: number, font: PDFFont, fontSize: number, color: any) {
-  const width = font.widthOfTextAtSize(text, fontSize);
+  const safe = sanitizeText(text);
+  const width = font.widthOfTextAtSize(safe, fontSize);
   const x = (PAGE_WIDTH - width) / 2;
-  page.drawText(text, { x, y, size: fontSize, font, color });
+  page.drawText(safe, { x, y, size: fontSize, font, color });
 }
 
 function drawWrapped(page: PDFPage, text: string, x: number, y: number, font: PDFFont, fontSize: number, color: any, maxWidth: number): number {
@@ -103,9 +120,10 @@ function ensureSpace(doc: PDFDocument, page: PDFPage, y: number, needed: number)
 }
 
 function drawSectionTitle(page: PDFPage, title: string, y: number, font: PDFFont): number {
-  const width = font.widthOfTextAtSize(title, 16);
+  const safe = sanitizeText(title);
+  const width = font.widthOfTextAtSize(safe, 16);
   const x = (PAGE_WIDTH - width) / 2;
-  page.drawText(title, { x, y, size: 16, font, color: RED });
+  page.drawText(safe, { x, y, size: 16, font, color: RED });
   return y - 30;
 }
 
@@ -178,9 +196,9 @@ export async function generateProposalPdf(
     }
 
     for (const [label, value] of overviewItems) {
-      page.drawText(label, { x: MARGIN_LEFT, y, size: 11, font: bold, color: DARK_GRAY });
+      page.drawText(sanitizeText(label), { x: MARGIN_LEFT, y, size: 11, font: bold, color: DARK_GRAY });
       y -= 18;
-      page.drawText(value, { x: MARGIN_LEFT, y, size: 12, font, color: BLACK });
+      page.drawText(sanitizeText(value), { x: MARGIN_LEFT, y, size: 12, font, color: BLACK });
       y -= 30;
     }
   }
@@ -220,7 +238,7 @@ export async function generateProposalPdf(
         y -= 10;
       }
 
-      page.drawText(area.areaName.toUpperCase() + ":", {
+      page.drawText(sanitizeText(area.areaName.toUpperCase() + ":"), {
         x: MARGIN_LEFT,
         y,
         size: 12,

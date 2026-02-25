@@ -107,6 +107,7 @@ function SchedulePicker({ schedule, onChange }: {
 
 const STATUS_MAP: Record<string, { label: string; color: string }> = {
   draft: { label: "Draft", color: "bg-gray-500" },
+  proposal_ready: { label: "Proposal Ready", color: "bg-purple-500" },
   proposal_generated: { label: "Proposal Generated", color: "bg-blue-500" },
   sent: { label: "Sent", color: "bg-yellow-500" },
   won: { label: "Won", color: "bg-green-500" },
@@ -274,6 +275,7 @@ export default function PhysicalSalesPage() {
           <SelectContent>
             <SelectItem value="all">All Statuses</SelectItem>
             <SelectItem value="draft">Draft</SelectItem>
+            <SelectItem value="proposal_ready">Proposal Ready</SelectItem>
             <SelectItem value="proposal_generated">Proposal Generated</SelectItem>
             <SelectItem value="sent">Sent</SelectItem>
             <SelectItem value="won">Won</SelectItem>
@@ -384,7 +386,6 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
     priceQuote: editData?.priceQuote?.toString() || "",
     quoteDetails: editData?.quoteDetails || "",
     meetingDate: editData?.meetingDate || "",
-    meetingTime: editData?.meetingTime || "",
     internalNotes: editData?.internalNotes || "",
     status: editData?.status || "draft",
     salespersonUserId: editData?.salespersonUserId?.toString() || (userId?.toString() || ""),
@@ -548,10 +549,6 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
                 <Label>Meeting Date</Label>
                 <Input type="date" value={form.meetingDate} onChange={e => updateForm("meetingDate", e.target.value)} data-testid="input-meeting-date" />
               </div>
-              <div className="space-y-2">
-                <Label>Meeting Time</Label>
-                <Input type="time" value={form.meetingTime} onChange={e => updateForm("meetingTime", e.target.value)} data-testid="input-meeting-time" />
-              </div>
             </div>
             <div className="space-y-2">
               <Label>Cleaning Schedule</Label>
@@ -648,6 +645,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="draft">Draft</SelectItem>
+                  <SelectItem value="proposal_ready">Proposal Ready</SelectItem>
                   <SelectItem value="proposal_generated">Proposal Generated</SelectItem>
                   <SelectItem value="sent">Sent</SelectItem>
                   <SelectItem value="won">Won</SelectItem>
@@ -805,7 +803,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
                     return `${s.day} (${cadenceLabel})`;
                   }).join(", ")} />
                 )}
-                {data.meetingDate && <DetailRow label="Meeting Date" value={`${data.meetingDate}${data.meetingTime ? ` at ${data.meetingTime}` : ""}`} icon={<Calendar className="w-3.5 h-3.5" />} />}
+                {data.meetingDate && <DetailRow label="Meeting Date" value={data.meetingDate} icon={<Calendar className="w-3.5 h-3.5" />} />}
                 {data.priceQuote != null && <DetailRow label="Price Quote" value={formatCurrency(data.priceQuote)} />}
                 {data.quoteDetails && <DetailRow label="Quote Details" value={data.quoteDetails} />}
               </dl>
@@ -936,7 +934,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
             </Card>
           )}
 
-          {data.status !== "won" && (data.status === "proposal_generated" || data.status === "sent") && (
+          {data.status !== "won" && (data.status === "proposal_ready" || data.status === "proposal_generated" || data.status === "sent") && (
             <Card>
               <CardContent className="py-4">
                 <Button variant="outline" className="w-full justify-start text-green-600 hover:text-green-700" onClick={() => setShowTransferDialog(true)} data-testid="button-mark-won">

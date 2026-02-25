@@ -3377,6 +3377,17 @@ export async function registerRoutes(
         }
       }
 
+      const mergedFacilityName = updates.facilityName ?? walkthrough.facilityName;
+      const mergedFacilityAddress = updates.facilityAddress ?? walkthrough.facilityAddress;
+      const mergedPriceQuote = updates.priceQuote ?? walkthrough.priceQuote;
+      const mergedPcaSummary = updates.pcaSummary ?? walkthrough.pcaSummary;
+      const currentStatus = updates.status ?? walkthrough.status;
+
+      if (currentStatus === "draft" && mergedFacilityName && mergedFacilityAddress && mergedPriceQuote !== null && mergedPriceQuote !== undefined && mergedPcaSummary) {
+        updates.status = "proposal_ready";
+        await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "status_changed", details: `Status auto-updated from draft to proposal_ready` });
+      }
+
       const updated = await storage.updateWalkthrough(Number(req.params.id), updates);
 
       if (areas && Array.isArray(areas)) {
@@ -5733,7 +5744,6 @@ ${signature}`;
               contactEmail: w.pocEmail || null,
               priceQuote: w.priceQuote || null,
               meetingDate: w.meetingDate || null,
-              meetingTime: w.meetingTime || null,
             },
           });
         }
