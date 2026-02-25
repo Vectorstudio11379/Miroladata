@@ -4930,7 +4930,9 @@ ${signature}`;
       res.write(`data: ${JSON.stringify({ sessionId: sid })}\n\n`);
 
       const { streamMiroBrainResponse } = await import("./mirobrain");
-      const stream = await streamMiroBrainResponse(message, conversationHistory, pastContext);
+      const stream = await streamMiroBrainResponse(message, conversationHistory, pastContext, (phase) => {
+        res.write(`data: ${JSON.stringify({ phase })}\n\n`);
+      });
 
       let fullResponse = "";
       for await (const chunk of stream) {

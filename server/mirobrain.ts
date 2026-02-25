@@ -1,6 +1,7 @@
 import { db } from "./db";
 import { sql } from "drizzle-orm";
 import { openai } from "./replit_integrations/audio/client";
+import { queryMultiModel, isAIMLConfigured, AIML_MODELS, streamAIML } from "./aiml-client";
 
 interface AppStats {
   totalLeads: number;
@@ -150,26 +151,8 @@ GUIDELINES:
 - You have memory of past conversations. Use this to build on previous advice, track what was discussed before, and show continuity. If the user references something from a previous conversation, use your memory to provide context-aware responses.
 - When you notice patterns across multiple conversations (e.g., recurring complaints, growing metrics), proactively mention these trends.`;
 
-export async function streamMiroBrainResponse(
-  userMessage: string,
-  conversationHistory: Array<{ role: "user" | "assistant"; content: string }>,
-  pastContext?: Array<{ role: string; content: string; createdAt?: Date | string }>,
-): Promise<AsyncIterable<string>> {
-  const stats = await gatherAppStats();
-
-  let memorySection = "";
-  if (pastContext && pastContext.length > 0) {
-    const recentPast = pastContext.filter(m => {
-      const isDuplicate = conversationHistory.some(h => h.content === m.content && h.role === m.role);
-      return !isDuplicate;
-    }).slice(-20);
-
-    if (recentPast.length > 0) {
-      memorySection = `\n\nPAST CONVERSATION MEMORY (use this to provide continuity and learn from previous interactions):\n${recentPast.map(m => `[${m.role}]: ${m.content.substring(0, 500)}${m.content.length > 500 ? "..." : ""}`).join("\n")}\n`;
-    }
-  }
-
-  const statsContext = `
+function buildStatsContext(stats: AppStats): string {
+  return `
 CURRENT APP DATA SNAPSHOT:
 - Data Management: ${stats.totalLeads} total leads (${stats.cleanLeads} clean, ${stats.flaggedLeads} flagged), organized in ${stats.totalSections} sections with ${stats.totalTables} tables
 - Cleaning Accounts: ${stats.totalAccounts} total (${stats.accountsWithSchedule} with schedules, ${stats.accountsWithoutSchedule} without schedules)
@@ -182,31 +165,133 @@ CURRENT APP DATA SNAPSHOT:
 - Final Walkthroughs (Videos): ${stats.totalFinalWalkthroughs} uploaded
 - Team: ${stats.totalTeamMembers} US team members, ${stats.totalNigerianTeam} Nigerian team members
 - Activity: ${stats.recentActivityCount} actions logged in the last 7 days`;
+}
+
+function buildMemorySection(
+  pastContext: Array<{ role: string; content: string; createdAt?: Date | string }> | undefined,
+  conversationHistory: Array<{ role: "user" | "assistant"; content: string }>
+): string {
+  if (!pastContext || pastContext.length === 0) return "";
+  const recentPast = pastContext.filter(m => {
+    const isDuplicate = conversationHistory.some(h => h.content === m.content && h.role === m.role);
+    return !isDuplicate;
+  }).slice(-20);
+  if (recentPast.length === 0) return "";
+  return `\n\nPAST CONVERSATION MEMORY (use this to provide continuity and learn from previous interactions):\n${recentPast.map(m => `[${m.role}]: ${m.content.substring(0, 500)}${m.content.length > 500 ? "..." : ""}`).join("\n")}\n`;
+}
+
+const COUNCIL_MODELS = [
+  { id: AIML_MODELS.GPT5, label: "GPT-5.2" },
+  { id: AIML_MODELS.CLAUDE, label: "Claude Sonnet 4.6" },
+  { id: AIML_MODELS.DEEPSEEK, label: "DeepSeek V3" },
+];
+
+export async function streamMiroBrainResponse(
+  userMessage: string,
+  conversationHistory: Array<{ role: "user" | "assistant"; content: string }>,
+  pastContext?: Array<{ role: string; content: string; createdAt?: Date | string }>,
+  onPhase?: (phase: string) => void,
+): Promise<AsyncIterable<string>> {
+  const stats = await gatherAppStats();
+  const statsContext = buildStatsContext(stats);
+  const memorySection = buildMemorySection(pastContext, conversationHistory);
 
   const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
     { role: "system", content: SYSTEM_PROMPT },
   ];
-
   for (const msg of conversationHistory) {
     messages.push({ role: msg.role, content: msg.content });
   }
-
   messages.push({
     role: "user",
     content: `${statsContext}${memorySection}\n\nUser Question: ${userMessage}`,
   });
 
-  const stream = await openai.chat.completions.create({
-    model: "gpt-5.2",
-    messages,
-    stream: true,
-    max_completion_tokens: 8192,
-  });
+  if (!isAIMLConfigured()) {
+    const stream = await openai.chat.completions.create({
+      model: "gpt-5.2",
+      messages,
+      stream: true,
+      max_completion_tokens: 8192,
+    });
+    return (async function* () {
+      for await (const chunk of stream) {
+        const content = chunk.choices?.[0]?.delta?.content;
+        if (content) yield content;
+      }
+    })();
+  }
 
-  return (async function* () {
-    for await (const chunk of stream) {
-      const content = chunk.choices?.[0]?.delta?.content;
-      if (content) yield content;
-    }
-  })();
+  onPhase?.("consulting");
+  const councilResults = await queryMultiModel(
+    COUNCIL_MODELS.map(m => m.id),
+    messages,
+    { maxTokens: 4096, timeout: 50000 }
+  );
+
+  const successfulResponses = councilResults
+    .map((r, i) => ({ ...r, label: COUNCIL_MODELS[i].label }))
+    .filter(r => r.response && !r.error);
+
+  const modelsUsed = successfulResponses.map(r => r.label);
+
+  if (successfulResponses.length === 0) {
+    const stream = await openai.chat.completions.create({
+      model: "gpt-5.2",
+      messages,
+      stream: true,
+      max_completion_tokens: 8192,
+    });
+    return (async function* () {
+      for await (const chunk of stream) {
+        const content = chunk.choices?.[0]?.delta?.content;
+        if (content) yield content;
+      }
+    })();
+  }
+
+  onPhase?.("synthesizing");
+
+  const synthesisPrompt = `You are MiroBrain, the AI business advisor for Mirola Enterprises. You consulted multiple AI advisors for a comprehensive answer. Below are their independent analyses of the same question.
+
+Your task: Synthesize the best insights from ALL advisors into ONE comprehensive, well-structured response. Combine unique perspectives, eliminate redundancy, and present the most actionable advice. Do NOT mention the individual advisors or that you consulted multiple sources — present this as your own unified expert analysis.
+
+${successfulResponses.map(r => `--- ${r.label} Analysis ---\n${r.response}\n`).join("\n")}
+
+--- Original Question ---
+${userMessage}
+
+Now provide your comprehensive synthesized response:`;
+
+  const synthesisMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+    { role: "system", content: SYSTEM_PROMPT },
+    { role: "user", content: synthesisPrompt },
+  ];
+
+  try {
+    const stream = await streamAIML(AIML_MODELS.GPT5, synthesisMessages, { maxTokens: 8192 });
+    const reader = stream.getReader();
+
+    return (async function* () {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) yield value;
+      }
+      yield `\n\n---\n*Powered by AI Council: ${modelsUsed.join(", ")}*`;
+    })();
+  } catch {
+    const stream = await openai.chat.completions.create({
+      model: "gpt-5.2",
+      messages,
+      stream: true,
+      max_completion_tokens: 8192,
+    });
+    return (async function* () {
+      for await (const chunk of stream) {
+        const content = chunk.choices?.[0]?.delta?.content;
+        if (content) yield content;
+      }
+    })();
+  }
 }

@@ -56,6 +56,7 @@ export default function MiroBrainPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
+  const [aiPhase, setAiPhase] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState(() => `session_${Date.now()}`);
   const [hasLoadedHistory, setHasLoadedHistory] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -143,7 +144,11 @@ export default function MiroBrainPage() {
             if (data === "[DONE]") continue;
             try {
               const parsed = JSON.parse(data);
+              if (parsed.phase) {
+                setAiPhase(parsed.phase);
+              }
               if (parsed.content) {
+                setAiPhase(null);
                 accumulated += parsed.content;
                 setMessages(prev => {
                   const updated = [...prev];
@@ -175,6 +180,7 @@ export default function MiroBrainPage() {
       });
     } finally {
       setIsStreaming(false);
+      setAiPhase(null);
       queryClient.invalidateQueries({ queryKey: ["/api/mirobrain/history"] });
     }
   };
@@ -359,7 +365,13 @@ export default function MiroBrainPage() {
                     {msg.content ? formatMarkdown(msg.content) : (
                       <div className="flex items-center gap-2 text-muted-foreground">
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Analyzing your data...</span>
+                        <span>
+                          {aiPhase === "consulting"
+                            ? "Consulting AI council (GPT-5.2, Claude, DeepSeek)..."
+                            : aiPhase === "synthesizing"
+                            ? "Synthesizing insights..."
+                            : "Analyzing your data..."}
+                        </span>
                       </div>
                     )}
                   </div>

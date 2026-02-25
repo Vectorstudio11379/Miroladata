@@ -1,6 +1,7 @@
 import { openai } from "./replit_integrations/audio/client";
 import { storage } from "./storage";
 import type { InsertScrapedLead } from "@shared/schema";
+import { queryAIML, AIML_MODELS, isAIMLConfigured } from "./aiml-client";
 
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY || "";
 
@@ -609,6 +610,152 @@ async function tryExtractFromWebsite(website: string): Promise<WebsiteExtract> {
   }
 }
 
+interface AIValidationResult {
+  businessName: string;
+  matches: boolean;
+  phoneValid: boolean;
+  confidence: "high" | "medium" | "low";
+}
+
+async function aiValidateLeads(
+  leads: { businessName: string; phone: string | null; businessType: string }[],
+  businessType: string
+): Promise<AIValidationResult[]> {
+  const batchData = leads.map((l, i) => ({
+    index: i,
+    name: l.businessName,
+    phone: l.phone || "N/A",
+  }));
+
+  const prompt = `You are a business data validation expert. Given a target business type and a list of businesses, determine for each:
+1. Does the business name match or relate to the target business type "${businessType}"? (e.g., "Planet Fitness" matches "gym", but "Planet Pizza" does not)
+2. Is the phone number format valid? (valid US formats: 10+ digits, with or without country code, dashes, parentheses)
+3. Confidence score: "high" if clearly matches, "medium" if possibly matches, "low" if clearly does NOT match the business type.
+
+Return a JSON object with key "results" containing an array of objects with these fields:
+- index (number)
+- matches (boolean)
+- phoneValid (boolean)
+- confidence ("high" | "medium" | "low")
+
+Businesses to validate:
+${JSON.stringify(batchData, null, 2)}`;
+
+  try {
+    const response = await queryAIML(
+      AIML_MODELS.DEEPSEEK,
+      [
+        { role: "system", content: "You validate business data. Return only valid JSON." },
+        { role: "user", content: prompt },
+      ],
+      { maxTokens: 2048, temperature: 0.1, responseFormat: { type: "json_object" }, timeout: 30000 }
+    );
+
+    const parsed = JSON.parse(response);
+    const results: AIValidationResult[] = (parsed.results || []).map((r: any, i: number) => ({
+      businessName: leads[r.index ?? i]?.businessName || "",
+      matches: r.matches ?? true,
+      phoneValid: r.phoneValid ?? true,
+      confidence: r.confidence || "medium",
+    }));
+    return results;
+  } catch (err: any) {
+    console.error("[Miroscrape] AI validation batch failed:", err.message);
+    return leads.map(l => ({
+      businessName: l.businessName,
+      matches: true,
+      phoneValid: true,
+      confidence: "medium" as const,
+    }));
+  }
+}
+
+function stripHtmlToRelevantContent(html: string, maxLength: number = 2000): string {
+  let text = html
+    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
+    .replace(/<nav[^>]*>[\s\S]*?<\/nav>/gi, "")
+    .replace(/<footer[^>]*>[\s\S]*?<\/footer>/gi, "")
+    .replace(/<header[^>]*>[\s\S]*?<\/header>/gi, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&[a-z]+;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (text.length > maxLength) {
+    text = text.substring(0, maxLength);
+  }
+  return text;
+}
+
+interface AIEnrichmentResult {
+  email: string | null;
+  dmName: string | null;
+  instagram: string | null;
+  facebook: string | null;
+  linkedin: string | null;
+}
+
+async function aiEnrichContact(website: string, businessName: string): Promise<AIEnrichmentResult> {
+  const result: AIEnrichmentResult = { email: null, dmName: null, instagram: null, facebook: null, linkedin: null };
+  if (!website || !isAIMLConfigured()) return result;
+
+  try {
+    const baseUrl = website.replace(/\/$/, "");
+    const html = await fetchPage(baseUrl);
+    if (!html) return result;
+
+    const relevantContent = stripHtmlToRelevantContent(html, 2000);
+    if (relevantContent.length < 50) return result;
+
+    const response = await queryAIML(
+      AIML_MODELS.GPT4O_MINI,
+      [
+        {
+          role: "system",
+          content: `You are a data extraction specialist. Given raw text content from a business website, extract contact information. Return ONLY valid JSON with these fields:
+- "email": the best business contact email (not generic noreply/support tickets), or null
+- "dmName": the first name of the owner, founder, CEO, president, or decision maker, or null
+- "instagram": Instagram handle (with @), or null
+- "facebook": Facebook page URL path (e.g. "facebook.com/pagename"), or null
+- "linkedin": LinkedIn URL path (e.g. "linkedin.com/company/name" or "linkedin.com/in/name"), or null
+
+Only include values you are confident about from the text. Do not guess or fabricate.`
+        },
+        {
+          role: "user",
+          content: `Business: "${businessName}"\nWebsite: ${baseUrl}\n\nPage content:\n${relevantContent}`
+        }
+      ],
+      { maxTokens: 256, temperature: 0.1, responseFormat: { type: "json_object" }, timeout: 15000 }
+    );
+
+    const parsed = JSON.parse(response);
+    if (parsed.email && typeof parsed.email === "string" && parsed.email.includes("@")) {
+      const lower = parsed.email.toLowerCase();
+      if (!JUNK_EMAIL_PATTERNS.some(p => lower.includes(p)) && !JUNK_EMAIL_EXTENSIONS.some(ext => lower.endsWith(ext))) {
+        result.email = parsed.email;
+      }
+    }
+    if (parsed.dmName && typeof parsed.dmName === "string") {
+      const firstName = firstNameOnly(parsed.dmName);
+      if (firstName) result.dmName = firstName;
+    }
+    if (parsed.instagram && typeof parsed.instagram === "string" && parsed.instagram.startsWith("@")) {
+      result.instagram = parsed.instagram;
+    }
+    if (parsed.facebook && typeof parsed.facebook === "string" && parsed.facebook.includes("facebook.com/")) {
+      result.facebook = parsed.facebook;
+    }
+    if (parsed.linkedin && typeof parsed.linkedin === "string" && parsed.linkedin.includes("linkedin.com/")) {
+      result.linkedin = parsed.linkedin;
+    }
+  } catch (err) {
+    console.log(`[Miroscrape] AI enrichment failed for ${businessName}:`, err instanceof Error ? err.message : err);
+  }
+
+  return result;
+}
+
 export interface ScrapeProgress {
   phase: string;
   current: number;
@@ -766,7 +913,39 @@ export async function runScrape(
     if (removedCount > 0) {
       console.log(`[Miroscrape] Filtered out ${removedCount} leads outside zip code ${zipCode} (${allLeads.length} → ${filteredLeads.length})`);
     }
-    const finalLeads = filteredLeads;
+
+    let finalLeads = filteredLeads;
+
+    if (isAIMLConfigured() && filteredLeads.length > 0) {
+      onProgress?.({ phase: "ai_validation", current: 0, total: filteredLeads.length, message: `AI validating ${filteredLeads.length} leads...` });
+
+      const AI_BATCH_SIZE = 15;
+      const validationResults: AIValidationResult[] = [];
+
+      for (let i = 0; i < filteredLeads.length; i += AI_BATCH_SIZE) {
+        const batch = filteredLeads.slice(i, i + AI_BATCH_SIZE);
+        const batchInput = batch.map(l => ({
+          businessName: l.businessName,
+          phone: l.phone,
+          businessType,
+        }));
+        const results = await aiValidateLeads(batchInput, businessType);
+        validationResults.push(...results);
+        onProgress?.({ phase: "ai_validation", current: Math.min(i + AI_BATCH_SIZE, filteredLeads.length), total: filteredLeads.length, message: `AI validating leads... (${Math.min(i + AI_BATCH_SIZE, filteredLeads.length)}/${filteredLeads.length})` });
+      }
+
+      const beforeCount = filteredLeads.length;
+      finalLeads = filteredLeads.filter((_, idx) => {
+        const validation = validationResults[idx];
+        if (!validation) return true;
+        if (validation.confidence === "low" && !validation.matches) return false;
+        return true;
+      });
+      const aiRemovedCount = beforeCount - finalLeads.length;
+      if (aiRemovedCount > 0) {
+        console.log(`[Miroscrape] AI validation filtered out ${aiRemovedCount} irrelevant leads (${beforeCount} → ${finalLeads.length})`);
+      }
+    }
 
     if (finalLeads.length > 0) {
       onProgress?.({ phase: "emails", current: 0, total: finalLeads.length, message: "Extracting contact info from websites, Google reviews & LinkedIn..." });
@@ -796,6 +975,33 @@ export async function runScrape(
           }
         }));
         onProgress?.({ phase: "emails", current: Math.min(i + emailBatchSize, finalLeads.length), total: finalLeads.length, message: `Extracting contact info... (${Math.min(i + emailBatchSize, finalLeads.length)}/${finalLeads.length})` });
+      }
+
+      if (isAIMLConfigured()) {
+        const leadsNeedingEnrichment = finalLeads.filter(lead =>
+          lead.website && (!lead.email || !lead.dmName)
+        );
+
+        if (leadsNeedingEnrichment.length > 0) {
+          onProgress?.({ phase: "ai_enrichment", current: 0, total: leadsNeedingEnrichment.length, message: `AI enriching ${leadsNeedingEnrichment.length} leads missing contact info...` });
+
+          const aiBatchSize = 5;
+          let enriched = 0;
+          for (let i = 0; i < leadsNeedingEnrichment.length; i += aiBatchSize) {
+            const batch = leadsNeedingEnrichment.slice(i, i + aiBatchSize);
+            await Promise.allSettled(batch.map(async (lead) => {
+              const aiResult = await aiEnrichContact(lead.website!, lead.businessName);
+              if (!lead.email && aiResult.email) lead.email = aiResult.email;
+              if (!lead.dmName && aiResult.dmName) lead.dmName = aiResult.dmName;
+              if (!lead.instagram && aiResult.instagram) lead.instagram = aiResult.instagram;
+              if (!lead.facebook && aiResult.facebook) lead.facebook = aiResult.facebook;
+              if (!lead.linkedin && aiResult.linkedin) lead.linkedin = aiResult.linkedin;
+              if (aiResult.email || aiResult.dmName) enriched++;
+            }));
+            onProgress?.({ phase: "ai_enrichment", current: Math.min(i + aiBatchSize, leadsNeedingEnrichment.length), total: leadsNeedingEnrichment.length, message: `AI enriching contacts... (${Math.min(i + aiBatchSize, leadsNeedingEnrichment.length)}/${leadsNeedingEnrichment.length})` });
+          }
+          console.log(`[Miroscrape] AI enrichment: ${enriched}/${leadsNeedingEnrichment.length} leads improved`);
+        }
       }
 
       onProgress?.({ phase: "saving", current: 0, total: 1, message: "Saving results..." });
