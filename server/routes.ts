@@ -3007,6 +3007,21 @@ export async function registerRoutes(
     const parsed = insertSalesAppointmentMemberSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
     const member = await storage.createSalesAppointmentMember(parsed.data);
+
+    if (member.phone) {
+      try {
+        const unlinked = await db.select().from(ringcentralCallLogs).where(sql`${ringcentralCallLogs.linkedSetterId} IS NULL`);
+        for (const call of unlinked) {
+          const setterId = await rcModule.findSetterByPhone(call.fromNumber || undefined, call.toNumber || undefined);
+          if (setterId) {
+            await db.update(ringcentralCallLogs).set({ linkedSetterId: setterId }).where(eq(ringcentralCallLogs.id, call.id));
+          }
+        }
+      } catch (err) {
+        console.error("[RC LINK] Re-link after setter create failed:", err);
+      }
+    }
+
     res.status(201).json(member);
   });
 
@@ -3014,6 +3029,21 @@ export async function registerRoutes(
     if (!(await checkSalesAccess(req.session.userId!, "EDIT", "appointment_setting"))) return res.status(403).json({ message: "No access" });
     const member = await storage.updateSalesAppointmentMember(Number(req.params.id), req.body);
     if (!member) return res.status(404).json({ message: "Member not found" });
+
+    if (req.body.phone) {
+      try {
+        const unlinked = await db.select().from(ringcentralCallLogs).where(sql`${ringcentralCallLogs.linkedSetterId} IS NULL`);
+        for (const call of unlinked) {
+          const setterId = await rcModule.findSetterByPhone(call.fromNumber || undefined, call.toNumber || undefined);
+          if (setterId) {
+            await db.update(ringcentralCallLogs).set({ linkedSetterId: setterId }).where(eq(ringcentralCallLogs.id, call.id));
+          }
+        }
+      } catch (err) {
+        console.error("[RC LINK] Re-link after setter update failed:", err);
+      }
+    }
+
     res.json(member);
   });
 
@@ -7632,6 +7662,31 @@ ${signature}`;
   }, IDLE_CHECK_INTERVAL_MS);
 
   console.log("[IDLE ALERT] Setter idle monitoring started (10-min threshold, 2-min checks)");
+
+  // =================== RINGCENTRAL AUTO-SYNC ===================
+  const RC_SYNC_INTERVAL_MS = 5 * 60 * 1000;
+
+  setInterval(async () => {
+    try {
+      const connectedUserIds = await rcModule.getConnectedUserIds();
+      if (connectedUserIds.length === 0) return;
+
+      for (const userId of connectedUserIds) {
+        try {
+          const synced = await rcModule.syncCallLogs(userId, 7);
+          if (synced > 0) {
+            console.log(`[RC SYNC] Synced ${synced} calls for user ${userId}`);
+          }
+        } catch (err: any) {
+          console.error(`[RC SYNC] Failed for user ${userId}:`, err.message);
+        }
+      }
+    } catch (err) {
+      console.error("[RC SYNC] Auto-sync check failed:", err);
+    }
+  }, RC_SYNC_INTERVAL_MS);
+
+  console.log("[RC SYNC] Auto-sync started (5-min interval)");
 
   return httpServer;
 }

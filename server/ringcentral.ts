@@ -125,6 +125,11 @@ async function refreshToken(token: RingcentralToken): Promise<RingcentralToken> 
   return updated;
 }
 
+export async function getConnectedUserIds(): Promise<number[]> {
+  const tokens = await db.select({ userId: ringcentralTokens.userId }).from(ringcentralTokens);
+  return tokens.map(t => t.userId);
+}
+
 export async function getValidToken(userId: number): Promise<string> {
   const [token] = await db
     .select()
@@ -223,7 +228,7 @@ function normalizePhone(phone: string | null | undefined): string {
   return phone.replace(/\D/g, "").slice(-10);
 }
 
-async function findSetterByPhone(fromNumber: string | undefined, toNumber: string | undefined): Promise<number | null> {
+export async function findSetterByPhone(fromNumber: string | undefined, toNumber: string | undefined): Promise<number | null> {
   const setters = await db.select().from(salesAppointmentMembers);
   for (const setter of setters) {
     if (!setter.phone) continue;

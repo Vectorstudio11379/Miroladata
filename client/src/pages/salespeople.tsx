@@ -16,7 +16,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useToast } from "@/hooks/use-toast";
 import {
   Users, Plus, Pencil, Trash2, Phone, Mail, MapPin, DollarSign, User, XCircle, CalendarCheck, Briefcase,
-  PhoneIncoming, PhoneOutgoing, Clock, ChevronDown, ChevronRight, Sparkles, Loader2, PhoneCall, Mic
+  PhoneIncoming, PhoneOutgoing, Clock, ChevronDown, ChevronRight, Sparkles, Loader2, PhoneCall, Mic, RefreshCw
 } from "lucide-react";
 import type { SalespersonProfile, SalesAppointmentMember, RingcentralCallLog } from "@shared/schema";
 
@@ -40,6 +40,19 @@ export default function SalespeoplePage() {
 
   const { data: setters = [], isLoading: settersLoading } = useQuery<SalesAppointmentMember[]>({
     queryKey: ["/api/sales/appointment/members"],
+  });
+
+  const syncCallsMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/ringcentral/sync-calls", { daysBack: 14 });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/members"] });
+      toast({ title: "Calls synced from RingCentral" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Sync failed", description: err.message, variant: "destructive" });
+    },
   });
 
   const deleteRepMutation = useMutation({
@@ -99,10 +112,28 @@ export default function SalespeoplePage() {
       ) : (
         <>
           <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              <CalendarCheck className="w-5 h-5 text-primary" />
-              <h2 className="text-lg font-semibold" data-testid="text-setters-section">Appointment Setters</h2>
-              <Badge variant="secondary" data-testid="badge-setter-count">{activeSetters.length}</Badge>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CalendarCheck className="w-5 h-5 text-primary" />
+                <h2 className="text-lg font-semibold" data-testid="text-setters-section">Appointment Setters</h2>
+                <Badge variant="secondary" data-testid="badge-setter-count">{activeSetters.length}</Badge>
+              </div>
+              {isAdmin && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => syncCallsMutation.mutate()}
+                  disabled={syncCallsMutation.isPending}
+                  data-testid="button-sync-calls"
+                >
+                  {syncCallsMutation.isPending ? (
+                    <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                  )}
+                  Sync Calls
+                </Button>
+              )}
             </div>
             {activeSetters.length === 0 ? (
               <Card>
