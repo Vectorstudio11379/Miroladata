@@ -270,6 +270,7 @@ export default function MiroscrapePage() {
           if (line.startsWith("data: ")) {
             try {
               const data = JSON.parse(line.slice(6));
+              console.log("[SSE] Received:", data.phase, "zipsCompleted:", data.zipsCompleted, "totalZips:", data.totalZips, "msg:", data.message?.slice(0, 60));
               if (data.phase === "complete") {
                 setCurrentResults(data.leads);
                 setCurrentSession(data.session);

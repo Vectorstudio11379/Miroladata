@@ -5612,46 +5612,58 @@ ${signature}`;
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders();
 
+    if (res.socket) {
+      res.socket.setNoDelay(true);
+      res.socket.setTimeout(0);
+    }
+
     let closed = false;
 
     const keepAlive = setInterval(() => {
       if (closed) return;
       try {
         res.write(": keepalive\n\n");
-        if (typeof (res as any).flush === "function") (res as any).flush();
       } catch {}
     }, 15000);
 
     const flushWrite = (data: string) => {
-      res.write(data);
-      if (typeof (res as any).flush === "function") (res as any).flush();
+      try {
+        const written = res.write(data);
+        if (!written && res.socket) {
+          res.socket.uncork();
+        }
+      } catch {}
     };
 
-    const unsubscribe = subscribeToJob(job.jobId, 0, (event) => {
+    let unsubscribeFn: (() => void) | null = null;
+
+    const callback = (event: any) => {
       if (closed) return;
       try {
         if (event.phase === "complete" && job.result) {
           flushWrite(`data: ${JSON.stringify({ ...event, leads: job.result.leads, sessionIds: job.result.sessionIds, stats: job.result.stats, session: job.result.session })}\n\n`);
           closed = true;
           clearInterval(keepAlive);
-          unsubscribe();
+          unsubscribeFn?.();
           res.end();
         } else if (event.phase === "error" || event.phase === "stopped") {
           flushWrite(`data: ${JSON.stringify(event)}\n\n`);
           closed = true;
           clearInterval(keepAlive);
-          unsubscribe();
+          unsubscribeFn?.();
           res.end();
         } else {
           flushWrite(`data: ${JSON.stringify(event)}\n\n`);
         }
       } catch {}
-    });
+    };
+
+    unsubscribeFn = subscribeToJob(job.jobId, 0, callback);
 
     req.on("close", () => {
       closed = true;
       clearInterval(keepAlive);
-      unsubscribe();
+      unsubscribeFn?.();
     });
   });
 
