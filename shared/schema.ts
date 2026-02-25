@@ -899,6 +899,18 @@ export const mirobrainUsageLogs = pgTable("mirobrain_usage_logs", {
 export const insertMirobrainUsageLogSchema = createInsertSchema(mirobrainUsageLogs).omit({ id: true, createdAt: true });
 export type MirobrainUsageLog = typeof mirobrainUsageLogs.$inferSelect;
 
+export const mirobrainKnowledge = pgTable("mirobrain_knowledge", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  userName: text("user_name").notNull(),
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  fileType: text("file_type").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type MirobrainKnowledge = typeof mirobrainKnowledge.$inferSelect;
+
 export const scrapeSessions = pgTable("scrape_sessions", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   userId: integer("user_id").references(() => users.id).notNull(),

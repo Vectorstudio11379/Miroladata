@@ -11,7 +11,13 @@ import {
   Brain, Send, Sparkles, Loader2, BarChart3, Users, Building2,
   TrendingUp, AlertTriangle, Lightbulb, RotateCcw, History, Trash2,
   Paperclip, X, FileAudio, FileVideo, FileText, File,
+  BookOpen, ChevronDown, ChevronUp,
 } from "lucide-react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel,
+  AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 
 type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
 
@@ -78,6 +84,25 @@ export default function MiroBrainPage() {
     return level === "EDIT";
   }, [myPerms]);
 
+  const [showKnowledge, setShowKnowledge] = useState(false);
+
+  const { data: knowledgeEntries, refetch: refetchKnowledge } = useQuery<Array<{
+    id: number; title: string; userName: string; fileType: string; createdAt: string; content: string;
+  }>>({
+    queryKey: ["/api/mirobrain/knowledge"],
+    enabled: canTeach,
+  });
+
+  const deleteKnowledgeMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/mirobrain/knowledge/${id}`);
+    },
+    onSuccess: () => {
+      refetchKnowledge();
+      toast({ title: "Knowledge removed", description: "The entry has been deleted from the knowledge base." });
+    },
+  });
+
   const { data: stats, isLoading: statsLoading } = useQuery<AppStats>({
     queryKey: ["/api/mirobrain/stats"],
   });
@@ -135,7 +160,8 @@ export default function MiroBrainPage() {
       }
       const data = await res.json();
       setAttachments(prev => [...prev, data]);
-      toast({ title: "File processed", description: `"${data.filename}" is ready — the AI will use its content with your next message` });
+      refetchKnowledge();
+      toast({ title: "File processed", description: `"${data.filename}" has been added to the knowledge base and is ready for your next message` });
     } catch (err: any) {
       toast({ title: "Upload failed", description: err.message, variant: "destructive" });
     } finally {
@@ -347,6 +373,64 @@ export default function MiroBrainPage() {
           )}
         </div>
       </div>
+
+      {canTeach && knowledgeEntries && knowledgeEntries.length > 0 && (
+        <div className="border border-border rounded-lg">
+          <button
+            className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-muted/30 transition-colors"
+            onClick={() => setShowKnowledge(!showKnowledge)}
+            data-testid="button-toggle-knowledge"
+          >
+            <div className="flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-purple-400" />
+              <span className="text-sm font-medium">Knowledge Base</span>
+              <Badge variant="secondary" className="text-xs">{knowledgeEntries.length}</Badge>
+            </div>
+            {showKnowledge ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
+          </button>
+          {showKnowledge && (
+            <div className="border-t border-border divide-y divide-border max-h-[300px] overflow-auto">
+              {knowledgeEntries.map(entry => (
+                <div key={entry.id} className="px-4 py-2.5 flex items-center justify-between gap-3" data-testid={`knowledge-entry-${entry.id}`}>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <FileText className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium truncate">{entry.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {entry.fileType.toUpperCase()} — uploaded by {entry.userName} on {new Date(entry.createdAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                  </div>
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground hover:text-destructive" data-testid={`button-delete-knowledge-${entry.id}`}>
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Remove Knowledge Entry</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          This will permanently remove "{entry.title}" from the knowledge base. MiroBrain will no longer reference this content in any conversations.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                          onClick={() => deleteKnowledgeMutation.mutate(entry.id)}
+                          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        >
+                          Remove
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {stats && !statsLoading && messages.length === 0 && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 py-4">

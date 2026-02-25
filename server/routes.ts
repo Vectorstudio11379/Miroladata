@@ -7,7 +7,7 @@ import multer from "multer";
 import Papa from "papaparse";
 import { screenRow, checkDuplicates } from "./rules-engine";
 import { checkWrongState, checkCleanerDuplicate, checkWrongBusinessType } from "./cleaner-engine";
-import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema, insertWalkthroughSchema, insertSalespersonProfileSchema, insertSowAreaSchema, insertSowTaskSchema, ringcentralCallLogs, mirobrainUsageLogs } from "@shared/schema";
+import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema, insertWalkthroughSchema, insertSalespersonProfileSchema, insertSowAreaSchema, insertSowTaskSchema, ringcentralCallLogs, mirobrainUsageLogs, mirobrainKnowledge } from "@shared/schema";
 import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
@@ -5319,12 +5319,43 @@ ${signature}`;
 
       try { fs.unlinkSync(filePath); } catch {}
 
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      try {
+        await db.insert(mirobrainKnowledge).values({
+          userId,
+          userName: user?.name || user?.username || "Unknown",
+          title: req.file.originalname,
+          content: extractedText,
+          fileType: ext.replace(".", ""),
+        });
+      } catch {}
+
       res.json({
         filename: req.file.originalname,
         type: ext.replace(".", ""),
         size: req.file.size,
         extractedText,
       });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/mirobrain/knowledge", requireVirtualAccess("TOOLS", "mirobrain_teach", "EDIT"), async (_req: Request, res: Response) => {
+    try {
+      const entries = await db.select().from(mirobrainKnowledge).orderBy(desc(mirobrainKnowledge.createdAt));
+      res.json(entries);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/mirobrain/knowledge/:id", requireVirtualAccess("TOOLS", "mirobrain_teach", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const id = parseInt(req.params.id);
+      await db.delete(mirobrainKnowledge).where(eq(mirobrainKnowledge.id, id));
+      res.json({ success: true });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

@@ -232,193 +232,186 @@ export default function MirowatchPage() {
         </TabsList>
 
         <TabsContent value="activity" className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2">
-              <Activity className="w-4 h-4 text-primary" />
-              <span className="text-sm text-muted-foreground">Actions Today</span>
-            </div>
-            <p className="text-2xl font-bold mt-1" data-testid="text-today-actions">{stats?.todayTotal ?? "—"}</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2">
-              <Users className="w-4 h-4 text-primary" />
-              <span className="text-sm text-muted-foreground">Most Active</span>
-            </div>
-            <p className="text-lg font-bold mt-1 truncate" data-testid="text-most-active">
-              {stats?.byUser?.[0]?.userName || "—"}
-            </p>
-            {stats?.byUser?.[0] && (
-              <p className="text-xs text-muted-foreground">{stats.byUser[0].count} actions</p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-primary" />
-              <span className="text-sm text-muted-foreground">Total Logged</span>
-            </div>
-            <p className="text-2xl font-bold mt-1" data-testid="text-total-logged">{logsData?.total ?? "—"}</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2">
-              <Shield className="w-4 h-4 text-primary" />
-              <span className="text-sm text-muted-foreground">Active Users</span>
-            </div>
-            <p className="text-2xl font-bold mt-1" data-testid="text-active-users">{stats?.byUser?.length ?? "—"}</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {stats && stats.byCategory && stats.byCategory.length > 0 && (
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
-          {stats.byCategory.map(c => (
-            <Card key={c.category} className="cursor-pointer hover:border-primary/50 transition-colors"
-              onClick={() => { setFilterCategory(c.category === filterCategory ? "all" : c.category); setPage(1); }}>
-              <CardContent className="p-3 text-center">
-                <p className="text-xs text-muted-foreground">{CATEGORY_LABELS[c.category] || c.category}</p>
-                <p className="text-lg font-bold">{c.count}</p>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-primary" />
+                  <span className="text-sm text-muted-foreground">Actions Today</span>
+                </div>
+                <p className="text-2xl font-bold mt-1" data-testid="text-today-actions">{stats?.todayTotal ?? "—"}</p>
               </CardContent>
             </Card>
-          ))}
-        </div>
-      )}
-
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex items-center gap-2">
-            <Filter className="w-4 h-4 text-muted-foreground" />
-            <CardTitle className="text-sm font-medium">Filters</CardTitle>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-wrap gap-3">
-            <div className="w-full sm:w-48">
-              <Select value={filterUser} onValueChange={(v) => { setFilterUser(v); setPage(1); }}>
-                <SelectTrigger data-testid="select-filter-user">
-                  <SelectValue placeholder="All Users" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Users</SelectItem>
-                  {allUsers?.map(u => (
-                    <SelectItem key={u.id} value={String(u.id)}>{u.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="w-full sm:w-44">
-              <Select value={filterAction} onValueChange={(v) => { setFilterAction(v); setPage(1); }}>
-                <SelectTrigger data-testid="select-filter-action">
-                  <SelectValue placeholder="All Actions" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Actions</SelectItem>
-                  {uniqueActions.map(a => (
-                    <SelectItem key={a} value={a}>{a}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="w-full sm:w-44">
-              <Select value={filterCategory} onValueChange={(v) => { setFilterCategory(v); setPage(1); }}>
-                <SelectTrigger data-testid="select-filter-category">
-                  <SelectValue placeholder="All Categories" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Categories</SelectItem>
-                  {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
-                    <SelectItem key={k} value={k}>{v}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="w-full sm:flex-1 sm:min-w-48">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search by name or user..."
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  className="pl-9"
-                  data-testid="input-search"
-                />
-              </div>
-            </div>
-
-            {(filterUser !== "all" || filterAction !== "all" || filterCategory !== "all" || search) && (
-              <Button variant="ghost" size="sm" onClick={() => {
-                setFilterUser("all");
-                setFilterAction("all");
-                setFilterCategory("all");
-                setSearchInput("");
-                setSearch("");
-                setPage(1);
-              }} data-testid="button-clear-filters">
-                Clear
-              </Button>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent className="p-0">
-          {loadingLogs ? (
-            <div className="p-4 sm:p-6 space-y-3">
-              {[...Array(8)].map((_, i) => (
-                <div key={i} className="flex items-center gap-3">
-                  <Skeleton className="w-8 h-8 rounded-full" />
-                  <div className="flex-1 space-y-1">
-                    <Skeleton className="h-4 w-3/4" />
-                    <Skeleton className="h-3 w-1/2" />
-                  </div>
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex items-center gap-2">
+                  <Users className="w-4 h-4 text-primary" />
+                  <span className="text-sm text-muted-foreground">Most Active</span>
                 </div>
-              ))}
-            </div>
-          ) : logsData?.logs.length === 0 ? (
-            <div className="p-12 text-center text-muted-foreground">
-              <Eye className="w-12 h-12 mx-auto mb-3 opacity-30" />
-              <p className="text-lg font-medium">No activity recorded yet</p>
-              <p className="text-sm">Actions will appear here as team members use the system</p>
-            </div>
-          ) : (
-            <div className="divide-y">
-              {logsData?.logs.map((log) => (
-                <LogEntry key={log.id} log={log} />
+                <p className="text-lg font-bold mt-1 truncate" data-testid="text-most-active">
+                  {stats?.byUser?.[0]?.userName || "—"}
+                </p>
+                {stats?.byUser?.[0] && (
+                  <p className="text-xs text-muted-foreground">{stats.byUser[0].count} actions</p>
+                )}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 text-primary" />
+                  <span className="text-sm text-muted-foreground">Total Logged</span>
+                </div>
+                <p className="text-2xl font-bold mt-1" data-testid="text-total-logged">{logsData?.total ?? "—"}</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-primary" />
+                  <span className="text-sm text-muted-foreground">Active Users</span>
+                </div>
+                <p className="text-2xl font-bold mt-1" data-testid="text-active-users">{stats?.byUser?.length ?? "—"}</p>
+              </CardContent>
+            </Card>
+          </div>
+
+          {stats && stats.byCategory && stats.byCategory.length > 0 && (
+            <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
+              {stats.byCategory.map(c => (
+                <Card key={c.category} className="cursor-pointer hover:border-primary/50 transition-colors"
+                  onClick={() => { setFilterCategory(c.category === filterCategory ? "all" : c.category); setPage(1); }}>
+                  <CardContent className="p-3 text-center">
+                    <p className="text-xs text-muted-foreground">{CATEGORY_LABELS[c.category] || c.category}</p>
+                    <p className="text-lg font-bold">{c.count}</p>
+                  </CardContent>
+                </Card>
               ))}
             </div>
           )}
-        </CardContent>
-      </Card>
 
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
-            Showing {((page - 1) * limit) + 1}–{Math.min(page * limit, logsData?.total || 0)} of {logsData?.total || 0}
-          </p>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(p => p - 1)} data-testid="button-prev-page">
-              <ChevronLeft className="w-4 h-4" />
-            </Button>
-            <span className="text-sm px-2">Page {page} of {totalPages}</span>
-            <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)} data-testid="button-next-page">
-              <ChevronRight className="w-4 h-4" />
-            </Button>
-          </div>
-        </div>
-      )}
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center gap-2">
+                <Filter className="w-4 h-4 text-muted-foreground" />
+                <CardTitle className="text-sm font-medium">Filters</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="flex flex-wrap gap-3">
+                <div className="w-full sm:w-48">
+                  <Select value={filterUser} onValueChange={(v) => { setFilterUser(v); setPage(1); }}>
+                    <SelectTrigger data-testid="select-filter-user">
+                      <SelectValue placeholder="All Users" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Users</SelectItem>
+                      {allUsers?.map(u => (
+                        <SelectItem key={u.id} value={String(u.id)}>{u.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="w-full sm:w-44">
+                  <Select value={filterAction} onValueChange={(v) => { setFilterAction(v); setPage(1); }}>
+                    <SelectTrigger data-testid="select-filter-action">
+                      <SelectValue placeholder="All Actions" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Actions</SelectItem>
+                      {uniqueActions.map(a => (
+                        <SelectItem key={a} value={a}>{a}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="w-full sm:w-44">
+                  <Select value={filterCategory} onValueChange={(v) => { setFilterCategory(v); setPage(1); }}>
+                    <SelectTrigger data-testid="select-filter-category">
+                      <SelectValue placeholder="All Categories" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Categories</SelectItem>
+                      {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
+                        <SelectItem key={k} value={k}>{v}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="w-full sm:flex-1 sm:min-w-48">
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Input
+                      placeholder="Search by name or user..."
+                      value={searchInput}
+                      onChange={(e) => setSearchInput(e.target.value)}
+                      className="pl-9"
+                      data-testid="input-search"
+                    />
+                  </div>
+                </div>
+                {(filterUser !== "all" || filterAction !== "all" || filterCategory !== "all" || search) && (
+                  <Button variant="ghost" size="sm" onClick={() => {
+                    setFilterUser("all");
+                    setFilterAction("all");
+                    setFilterCategory("all");
+                    setSearchInput("");
+                    setSearch("");
+                    setPage(1);
+                  }} data-testid="button-clear-filters">
+                    Clear
+                  </Button>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-0">
+              {loadingLogs ? (
+                <div className="p-4 sm:p-6 space-y-3">
+                  {[...Array(8)].map((_, i) => (
+                    <div key={i} className="flex items-center gap-3">
+                      <Skeleton className="w-8 h-8 rounded-full" />
+                      <div className="flex-1 space-y-1">
+                        <Skeleton className="h-4 w-3/4" />
+                        <Skeleton className="h-3 w-1/2" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : logsData?.logs.length === 0 ? (
+                <div className="p-12 text-center text-muted-foreground">
+                  <Eye className="w-12 h-12 mx-auto mb-3 opacity-30" />
+                  <p className="text-lg font-medium">No activity recorded yet</p>
+                  <p className="text-sm">Actions will appear here as team members use the system</p>
+                </div>
+              ) : (
+                <div className="divide-y">
+                  {logsData?.logs.map((log) => (
+                    <LogEntry key={log.id} log={log} />
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-muted-foreground">
+                Showing {((page - 1) * limit) + 1}–{Math.min(page * limit, logsData?.total || 0)} of {logsData?.total || 0}
+              </p>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(p => p - 1)} data-testid="button-prev-page">
+                  <ChevronLeft className="w-4 h-4" />
+                </Button>
+                <span className="text-sm px-2">Page {page} of {totalPages}</span>
+                <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)} data-testid="button-next-page">
+                  <ChevronRight className="w-4 h-4" />
+                </Button>
+              </div>
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="mirobrain" className="space-y-6">

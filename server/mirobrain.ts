@@ -1,7 +1,8 @@
 import { db } from "./db";
-import { sql } from "drizzle-orm";
+import { sql, desc } from "drizzle-orm";
 import { openai } from "./replit_integrations/audio/client";
 import { queryMultiModel, isAIMLConfigured, AIML_MODELS, streamAIML } from "./aiml-client";
+import { mirobrainKnowledge } from "@shared/schema";
 
 interface AppStats {
   totalLeads: number;
@@ -180,6 +181,25 @@ function buildMemorySection(
   return `\n\nPAST CONVERSATION MEMORY (use this to provide continuity and learn from previous interactions):\n${recentPast.map(m => `[${m.role}]: ${m.content.substring(0, 500)}${m.content.length > 500 ? "..." : ""}`).join("\n")}\n`;
 }
 
+async function gatherKnowledgeBase(): Promise<string> {
+  try {
+    const entries = await db.select().from(mirobrainKnowledge).orderBy(desc(mirobrainKnowledge.createdAt));
+    if (entries.length === 0) return "";
+    const MAX_TOTAL_CHARS = 30000;
+    let totalChars = 0;
+    const sections: string[] = [];
+    for (const entry of entries) {
+      const truncated = entry.content.length > 5000 ? entry.content.substring(0, 5000) + "..." : entry.content;
+      if (totalChars + truncated.length > MAX_TOTAL_CHARS) break;
+      sections.push(`[${entry.title} — uploaded by ${entry.userName} on ${new Date(entry.createdAt).toLocaleDateString()}]\n${truncated}`);
+      totalChars += truncated.length;
+    }
+    return `\n\nKNOWLEDGE BASE (reference material uploaded by teachers — use this to inform your responses):\n${sections.join("\n\n")}`;
+  } catch {
+    return "";
+  }
+}
+
 const COUNCIL_MODELS = [
   { id: AIML_MODELS.GPT5, label: "GPT-5.2" },
   { id: AIML_MODELS.CLAUDE, label: "Claude Sonnet 4.6" },
@@ -192,7 +212,10 @@ export async function streamMiroBrainResponse(
   pastContext?: Array<{ role: string; content: string; createdAt?: Date | string }>,
   onPhase?: (phase: string) => void,
 ): Promise<AsyncIterable<string>> {
-  const stats = await gatherAppStats();
+  const [stats, knowledgeContext] = await Promise.all([
+    gatherAppStats(),
+    gatherKnowledgeBase(),
+  ]);
   const statsContext = buildStatsContext(stats);
   const memorySection = buildMemorySection(pastContext, conversationHistory);
 
@@ -204,7 +227,7 @@ export async function streamMiroBrainResponse(
   }
   messages.push({
     role: "user",
-    content: `${statsContext}${memorySection}\n\nUser Question: ${userMessage}`,
+    content: `${statsContext}${knowledgeContext}${memorySection}\n\nUser Question: ${userMessage}`,
   });
 
   if (!isAIMLConfigured()) {
