@@ -188,13 +188,20 @@ async function checkVirtualSectionAccess(userId: number, virtualType: string, su
       if (requiredLevel === "VIEW") return sectionFallback.accessLevel === "VIEW" || sectionFallback.accessLevel === "EDIT";
       return sectionFallback.accessLevel === "EDIT";
     }
-    return false;
   }
 
   const sectionPerm = userPerms.find(p => !p.sectionId && !p.tableId && p.subsection === `${prefix}_section`);
-  if (!sectionPerm) return false;
-  if (requiredLevel === "VIEW") return sectionPerm.accessLevel === "VIEW" || sectionPerm.accessLevel === "EDIT";
-  return sectionPerm.accessLevel === "EDIT";
+  if (sectionPerm) {
+    if (requiredLevel === "VIEW") return sectionPerm.accessLevel === "VIEW" || sectionPerm.accessLevel === "EDIT";
+    return sectionPerm.accessLevel === "EDIT";
+  }
+
+  if (virtualType === "TOOLS" && requiredLevel === "VIEW") {
+    const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
+    if (nigerianMember?.isAppointmentSetterLeader) return true;
+  }
+
+  return false;
 }
 
 function requireVirtualAccess(virtualType: string, subsectionKey: string | null, requiredLevel: "VIEW" | "EDIT") {
@@ -604,6 +611,17 @@ export async function registerRoutes(
         subsMap[sub.key] = subPerm ? subPerm.accessLevel : sectionLevel;
       }
       access[virtualSection] = subsMap;
+    }
+
+    const nigerianMember = await storage.getNigerianTeamMemberByUserId(user.id);
+    if (nigerianMember?.isAppointmentSetterLeader) {
+      if (!access.TOOLS) access.TOOLS = {};
+      const toolsAccess = access.TOOLS;
+      if (toolsAccess._section === "NONE" || !toolsAccess._section) toolsAccess._section = "VIEW";
+      const { SUBSECTIONS: SUBS } = await import("@shared/schema");
+      for (const sub of (SUBS.TOOLS || [])) {
+        if (!toolsAccess[sub.key] || toolsAccess[sub.key] === "NONE") toolsAccess[sub.key] = "VIEW";
+      }
     }
 
     res.json({ isAdmin: false, access });
