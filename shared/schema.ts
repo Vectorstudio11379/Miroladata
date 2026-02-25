@@ -138,6 +138,10 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "mirowatch", label: "Mirowatch" },
     { key: "mirobrain", label: "MiroBrain" },
     { key: "miroscrape", label: "Miroscrape" },
+    { key: "miromap", label: "MiroMap" },
+    { key: "ringcentral", label: "RingCentral" },
+    { key: "mirochat", label: "MiroChat" },
+    { key: "tasks", label: "Tasks" },
   ],
   ADMIN: [
     { key: "manage_team", label: "Manage Team" },

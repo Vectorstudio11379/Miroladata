@@ -480,7 +480,7 @@ export function AppSidebar() {
                 </SidebarMenuButton>
               </SidebarMenuItem>
               )}
-              {user?.role === "admin" && (
+              {canSee("TOOLS", "miromap") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location === "/miro-map"}>
                   <Link href="/miro-map" data-testid="link-miro-map">
@@ -490,6 +490,7 @@ export function AppSidebar() {
                 </SidebarMenuButton>
               </SidebarMenuItem>
               )}
+              {canSee("TOOLS", "mirochat") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location === "/chat"}>
                   <Link href="/chat" data-testid="link-mirochat">
@@ -503,6 +504,7 @@ export function AppSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
@@ -510,6 +512,7 @@ export function AppSidebar() {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
+              {canSee("TOOLS", "tasks") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location === "/tasks"}>
                   <Link href="/tasks" data-testid="link-tasks">
@@ -518,6 +521,7 @@ export function AppSidebar() {
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              )}
               {canSee("TOOLS", "ringcentral") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild data-active={location.startsWith("/ringcentral")}>

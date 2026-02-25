@@ -5138,12 +5138,17 @@ ${signature}`;
 
   app.post("/api/mirobrain/chat", requireVirtualAccess("TOOLS", "mirobrain", "VIEW"), async (req: Request, res: Response) => {
     try {
-      const { message, history, sessionId } = req.body;
+      const { message, history, sessionId, attachmentContext } = req.body;
       if (!message || typeof message !== "string") return res.status(400).json({ message: "Message is required" });
       const userId = req.session.userId!;
       const sid = sessionId || `session_${Date.now()}`;
 
       const conversationHistory = Array.isArray(history) ? history : [];
+
+      let enrichedMessage = message;
+      if (attachmentContext && typeof attachmentContext === "string" && attachmentContext.trim()) {
+        enrichedMessage = `${message}\n\n---\nATTACHED REFERENCE MATERIAL:\n${attachmentContext}\n---`;
+      }
 
       const pastMessages = await storage.getMirobrainHistory(userId, 40);
       const pastContext = [...pastMessages].reverse();
@@ -5157,7 +5162,7 @@ ${signature}`;
       res.write(`data: ${JSON.stringify({ sessionId: sid })}\n\n`);
 
       const { streamMiroBrainResponse } = await import("./mirobrain");
-      const stream = await streamMiroBrainResponse(message, conversationHistory, pastContext, (phase) => {
+      const stream = await streamMiroBrainResponse(enrichedMessage, conversationHistory, pastContext, (phase) => {
         res.write(`data: ${JSON.stringify({ phase })}\n\n`);
       });
 
@@ -5178,6 +5183,70 @@ ${signature}`;
         res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
         res.end();
       }
+    }
+  });
+
+  const miroBrainUploadsDir = path.join(process.cwd(), "uploads", "mirobrain-attachments");
+  if (!fs.existsSync(miroBrainUploadsDir)) fs.mkdirSync(miroBrainUploadsDir, { recursive: true });
+  const miroBrainUpload = multer({
+    dest: miroBrainUploadsDir,
+    limits: { fileSize: 50 * 1024 * 1024 },
+    fileFilter: (_req, file, cb) => {
+      const allowed = [".mp3", ".mp4", ".wav", ".m4a", ".pdf", ".txt", ".doc", ".docx", ".csv"];
+      const ext = path.extname(file.originalname).toLowerCase();
+      cb(null, allowed.includes(ext));
+    },
+  });
+
+  app.post("/api/mirobrain/upload", requireVirtualAccess("TOOLS", "mirobrain", "VIEW"), miroBrainUpload.single("file"), async (req: Request, res: Response) => {
+    try {
+      if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+
+      const ext = path.extname(req.file.originalname).toLowerCase();
+      const filePath = req.file.path;
+      let extractedText = "";
+
+      if ([".mp3", ".mp4", ".wav", ".m4a"].includes(ext)) {
+        try {
+          const transcription = await transcribeAudioFile(filePath);
+          extractedText = `[Audio/Video Transcription of "${req.file.originalname}"]\n\n${transcription}`;
+        } catch (err: any) {
+          extractedText = `[Failed to transcribe "${req.file.originalname}": ${err.message}]`;
+        }
+      } else if (ext === ".txt" || ext === ".csv") {
+        extractedText = `[Content of "${req.file.originalname}"]\n\n${fs.readFileSync(filePath, "utf-8")}`;
+      } else if (ext === ".pdf") {
+        const raw = fs.readFileSync(filePath);
+        let text = "";
+        const str = raw.toString("utf-8");
+        const streamMatches = str.match(/stream\r?\n([\s\S]*?)endstream/g);
+        if (streamMatches) {
+          for (const m of streamMatches) {
+            const inner = m.replace(/^stream\r?\n/, "").replace(/endstream$/, "");
+            const cleaned = inner.replace(/[^\x20-\x7E\n\r\t]/g, " ").replace(/\s+/g, " ").trim();
+            if (cleaned.length > 20) text += cleaned + "\n";
+          }
+        }
+        if (text.trim().length < 50) {
+          const fallback = str.replace(/[^\x20-\x7E\n\r\t]/g, " ").replace(/\s{3,}/g, "\n").trim();
+          const lines = fallback.split("\n").filter(l => l.trim().length > 10 && !/^[%\/\[\]<>{}()]+$/.test(l.trim()));
+          text = lines.join("\n");
+        }
+        extractedText = `[Content of "${req.file.originalname}"]\n\n${text || "[Could not extract text from PDF - the file may be image-based]"}`;
+      } else {
+        extractedText = `[Content of "${req.file.originalname}"]\n\n${fs.readFileSync(filePath, "utf-8")}`;
+      }
+
+      try { fs.unlinkSync(filePath); } catch {}
+
+      res.json({
+        filename: req.file.originalname,
+        type: ext.replace(".", ""),
+        size: req.file.size,
+        extractedText,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
     }
   });
 

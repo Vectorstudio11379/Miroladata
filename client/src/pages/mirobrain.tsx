@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   Brain, Send, Sparkles, Loader2, BarChart3, Users, Building2,
   TrendingUp, AlertTriangle, Lightbulb, RotateCcw, History, Trash2,
+  Paperclip, X, FileAudio, FileVideo, FileText, File,
 } from "lucide-react";
 
 interface ChatMessage {
@@ -58,6 +59,9 @@ export default function MiroBrainPage() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [aiPhase, setAiPhase] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState(() => `session_${Date.now()}`);
+  const [attachments, setAttachments] = useState<{ filename: string; type: string; extractedText: string }[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [hasLoadedHistory, setHasLoadedHistory] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -99,13 +103,60 @@ export default function MiroBrainPage() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/mirobrain/upload", {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.message || "Upload failed");
+      }
+      const data = await res.json();
+      setAttachments(prev => [...prev, data]);
+      toast({ title: "File processed", description: `"${data.filename}" is ready — the AI will use its content with your next message` });
+    } catch (err: any) {
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const removeAttachment = (idx: number) => {
+    setAttachments(prev => prev.filter((_, i) => i !== idx));
+  };
+
+  const getFileIcon = (type: string) => {
+    if (["mp3", "wav", "m4a"].includes(type)) return FileAudio;
+    if (["mp4"].includes(type)) return FileVideo;
+    if (["pdf", "txt", "doc", "docx", "csv"].includes(type)) return FileText;
+    return File;
+  };
+
   const sendMessage = async (text: string) => {
     if (!text.trim() || isStreaming) return;
-    const userMsg: ChatMessage = { role: "user", content: text.trim() };
+    const attachmentNames = attachments.map(a => a.filename);
+    const displayText = attachmentNames.length > 0
+      ? `${text.trim()}\n\n📎 Attached: ${attachmentNames.join(", ")}`
+      : text.trim();
+    const userMsg: ChatMessage = { role: "user", content: displayText };
     const newMessages = [...messages, userMsg];
     setMessages(newMessages);
     setInput("");
     setIsStreaming(true);
+
+    const attachmentContext = attachments.map(a => a.extractedText).join("\n\n");
+    const currentAttachments = [...attachments];
+    setAttachments([]);
 
     const assistantMsg: ChatMessage = { role: "assistant", content: "" };
     setMessages([...newMessages, assistantMsg]);
@@ -118,6 +169,7 @@ export default function MiroBrainPage() {
           message: text.trim(),
           history: messages.filter(m => m.content),
           sessionId,
+          attachmentContext: attachmentContext || undefined,
         }),
       });
 
@@ -386,13 +438,52 @@ export default function MiroBrainPage() {
       </div>
 
       <div className="border-t border-border pt-4 pb-2">
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap gap-2 mb-2">
+            {attachments.map((att, idx) => {
+              const Icon = getFileIcon(att.type);
+              return (
+                <Badge key={idx} variant="secondary" className="gap-1.5 pr-1 py-1" data-testid={`badge-attachment-${idx}`}>
+                  <Icon className="w-3 h-3" />
+                  <span className="text-xs max-w-[150px] truncate">{att.filename}</span>
+                  <button
+                    onClick={() => removeAttachment(idx)}
+                    className="ml-1 hover:bg-muted rounded p-0.5"
+                    data-testid={`button-remove-attachment-${idx}`}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </Badge>
+              );
+            })}
+          </div>
+        )}
         <div className="flex gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            className="hidden"
+            accept=".mp3,.mp4,.wav,.m4a,.pdf,.txt,.doc,.docx,.csv"
+            onChange={handleFileUpload}
+            data-testid="input-file-upload"
+          />
+          <Button
+            variant="outline"
+            size="icon"
+            className="shrink-0 h-[44px] w-[44px]"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isStreaming || uploading}
+            title="Attach a file (MP3, MP4, PDF, TXT)"
+            data-testid="button-attach-file"
+          >
+            {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
+          </Button>
           <Textarea
             ref={textareaRef}
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask MiroBrain anything about your business..."
+            placeholder={attachments.length > 0 ? "Ask about the attached files..." : "Ask MiroBrain anything about your business..."}
             className="resize-none min-h-[44px] max-h-32"
             rows={1}
             disabled={isStreaming}
@@ -408,7 +499,7 @@ export default function MiroBrainPage() {
           </Button>
         </div>
         <p className="text-xs text-muted-foreground mt-2 text-center">
-          MiroBrain analyzes your live app data to provide personalized insights and suggestions
+          MiroBrain analyzes your live app data to provide personalized insights and suggestions. Attach MP3, MP4, PDF, or text files for the AI to learn from.
         </p>
       </div>
     </div>
