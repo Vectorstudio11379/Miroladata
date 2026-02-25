@@ -5550,94 +5550,105 @@ ${signature}`;
     const cleanZips = [...new Set(zipCodes.map((z: string) => z.trim()).filter((z: string) => z.length > 0))];
     if (cleanZips.length === 0) return res.status(400).json({ message: "No valid zip codes provided" });
 
+    const { createJob, runJob, getActiveJobForUser } = await import("./scrape-jobs");
+
+    const existingJob = getActiveJobForUser(req.session.userId!);
+    if (existingJob) {
+      return res.status(409).json({ message: "A scrape job is already running", jobId: existingJob.jobId });
+    }
+
+    const job = createJob(req.session.userId!, state, cleanZips, businessType);
+
+    runJob(job.jobId).catch((err) => {
+      console.error("[ScrapeJob] Unhandled error in job:", err);
+    });
+
+    res.json({ jobId: job.jobId, totalZips: cleanZips.length });
+  });
+
+  app.get("/api/miroscrape/jobs/active", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    const { getActiveJobForUser, getRecentJobForUser } = await import("./scrape-jobs");
+    const activeJob = getActiveJobForUser(req.session.userId!);
+    if (activeJob) {
+      return res.json({
+        jobId: activeJob.jobId,
+        status: activeJob.status,
+        currentZipIndex: activeJob.currentZipIndex,
+        totalZips: activeJob.totalZips,
+        currentPhase: activeJob.currentPhase,
+        currentMessage: activeJob.currentMessage,
+        businessType: activeJob.businessType,
+        state: activeJob.state,
+        startedAt: activeJob.startedAt.toISOString(),
+      });
+    }
+    const recentJob = getRecentJobForUser(req.session.userId!);
+    if (recentJob && recentJob.status !== "running") {
+      return res.json({
+        jobId: recentJob.jobId,
+        status: recentJob.status,
+        currentZipIndex: recentJob.currentZipIndex,
+        totalZips: recentJob.totalZips,
+        currentPhase: recentJob.currentPhase,
+        currentMessage: recentJob.currentMessage,
+        businessType: recentJob.businessType,
+        state: recentJob.state,
+        startedAt: recentJob.startedAt.toISOString(),
+        result: recentJob.result,
+      });
+    }
+    res.json(null);
+  });
+
+  app.get("/api/miroscrape/jobs/:jobId/stream", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    const { getJob, subscribeToJob } = await import("./scrape-jobs");
+    const job = getJob(req.params.jobId);
+    if (!job) return res.status(404).json({ message: "Job not found" });
+    if (job.userId !== req.session.userId!) return res.status(403).json({ message: "Forbidden" });
+
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders();
 
-    const allSessionIds: number[] = [];
-    const allLeads: any[] = [];
-    let duplicatesRemoved = 0;
+    let closed = false;
 
-    try {
-      const { runScrape, expandKeywords } = await import("./miroscrape");
-
-      res.write(`data: ${JSON.stringify({ phase: "keywords", current: 0, total: 1, message: `Expanding AI keywords for "${businessType}" (one time only)...` })}\n\n`);
-      const feedback = await storage.getKeywordFeedback(businessType);
-      const cachedKeywords = await expandKeywords(businessType, feedback);
-      res.write(`data: ${JSON.stringify({ phase: "keywords_ready", current: 1, total: 1, message: `Keywords ready: ${cachedKeywords.join(", ")}. Starting ${cleanZips.length} zip codes...` })}\n\n`);
-
-      for (let i = 0; i < cleanZips.length; i++) {
-        const zip = cleanZips[i];
-        res.write(`data: ${JSON.stringify({ phase: "multi_zip", currentZip: i + 1, totalZips: cleanZips.length, zip, message: `Starting zip code ${zip} (${i + 1} of ${cleanZips.length})...` })}\n\n`);
-
-        const session = await storage.createScrapeSession({
-          userId: req.session.userId!,
-          state,
-          zipCode: zip,
-          businessType,
-          expandedKeywords: cachedKeywords,
-          totalResults: 0,
-          status: "running",
-        });
-        allSessionIds.push(session.id);
-
-        try {
-          await runScrape(session.id, state, zip, businessType, req.session.userId!, (progress) => {
-            res.write(`data: ${JSON.stringify({ ...progress, currentZip: i + 1, totalZips: cleanZips.length, zip })}\n\n`);
-          }, cachedKeywords);
-
-          const leads = await storage.getScrapedLeads(session.id);
-          allLeads.push(...leads);
-        } catch (zipErr: any) {
-          res.write(`data: ${JSON.stringify({ phase: "zip_error", currentZip: i + 1, totalZips: cleanZips.length, zip, message: `Error on zip ${zip}: ${zipErr.message}` })}\n\n`);
-          try { await storage.updateScrapeSession(session.id, { status: "failed" }); } catch {}
-        }
-      }
-
-      res.write(`data: ${JSON.stringify({ phase: "deduplicating", current: 0, total: 1, message: "Deduplicating results across all zip codes..." })}\n\n`);
-
-      const seen = new Set<string>();
-      const uniqueLeads: any[] = [];
-      for (const lead of allLeads) {
-        const key = `${(lead.businessName || "").toLowerCase().trim()}|${(lead.phone || "").replace(/\D/g, "")}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          uniqueLeads.push(lead);
-        } else {
-          duplicatesRemoved++;
-        }
-      }
-
-      res.write(`data: ${JSON.stringify({
-        phase: "complete",
-        leads: uniqueLeads,
-        sessionIds: allSessionIds,
-        stats: {
-          totalZips: cleanZips.length,
-          totalFound: allLeads.length,
-          duplicatesRemoved,
-          uniqueResults: uniqueLeads.length,
-        },
-        session: {
-          id: allSessionIds[0],
-          state,
-          zipCode: cleanZips.join(", "),
-          businessType,
-          totalResults: uniqueLeads.length,
-          status: "completed",
-          createdAt: new Date().toISOString(),
-        },
-      })}\n\n`);
-      res.end();
-    } catch (err: any) {
+    const unsubscribe = subscribeToJob(job.jobId, 0, (event) => {
+      if (closed) return;
       try {
-        res.write(`data: ${JSON.stringify({ phase: "error", message: err.message })}\n\n`);
-        res.end();
-      } catch {
-        res.status(500).json({ message: err.message });
-      }
-    }
+        if (event.phase === "complete" && job.result) {
+          res.write(`data: ${JSON.stringify({ ...event, leads: job.result.leads, sessionIds: job.result.sessionIds, stats: job.result.stats, session: job.result.session })}\n\n`);
+          if (typeof (res as any).flush === "function") (res as any).flush();
+          closed = true;
+          unsubscribe();
+          res.end();
+        } else if (event.phase === "error" || event.phase === "stopped") {
+          res.write(`data: ${JSON.stringify(event)}\n\n`);
+          if (typeof (res as any).flush === "function") (res as any).flush();
+          closed = true;
+          unsubscribe();
+          res.end();
+        } else {
+          res.write(`data: ${JSON.stringify(event)}\n\n`);
+          if (typeof (res as any).flush === "function") (res as any).flush();
+        }
+      } catch {}
+    });
+
+    req.on("close", () => {
+      closed = true;
+      unsubscribe();
+    });
+  });
+
+  app.post("/api/miroscrape/jobs/:jobId/stop", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    const { getJob, stopJob } = await import("./scrape-jobs");
+    const job = getJob(req.params.jobId);
+    if (!job) return res.status(404).json({ message: "Job not found" });
+    if (job.userId !== req.session.userId!) return res.status(403).json({ message: "Forbidden" });
+    const stopped = stopJob(job.jobId);
+    res.json({ stopped });
   });
 
   app.get("/api/miroscrape/sessions", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {

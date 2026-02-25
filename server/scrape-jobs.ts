@@ -1,0 +1,382 @@
+import { storage } from "./storage";
+import { EventEmitter } from "events";
+
+export interface ScrapeJobProgress {
+  phase: string;
+  current: number;
+  total: number;
+  message: string;
+  currentZip?: number;
+  totalZips?: number;
+  zip?: string;
+}
+
+export interface ScrapeJobResult {
+  leads: any[];
+  sessionIds: number[];
+  stats: {
+    totalZips: number;
+    totalFound: number;
+    duplicatesRemoved: number;
+    uniqueResults: number;
+  };
+  session: {
+    id: number;
+    state: string;
+    zipCode: string;
+    businessType: string;
+    totalResults: number;
+    status: string;
+    createdAt: string;
+  };
+}
+
+export interface ScrapeJob {
+  jobId: string;
+  userId: number;
+  state: string;
+  zipCodes: string[];
+  businessType: string;
+  status: "running" | "completed" | "failed" | "stopped";
+  currentZipIndex: number;
+  totalZips: number;
+  currentPhase: string;
+  currentMessage: string;
+  events: ScrapeJobProgress[];
+  errors: string[];
+  result: ScrapeJobResult | null;
+  startedAt: Date;
+  completedAt: Date | null;
+  stopRequested: boolean;
+}
+
+const jobs = new Map<string, ScrapeJob>();
+const jobEmitters = new Map<string, EventEmitter>();
+
+let jobCounter = 0;
+
+function generateJobId(): string {
+  jobCounter++;
+  return `scrape_${Date.now()}_${jobCounter}`;
+}
+
+function getEmitter(jobId: string): EventEmitter {
+  let emitter = jobEmitters.get(jobId);
+  if (!emitter) {
+    emitter = new EventEmitter();
+    emitter.setMaxListeners(20);
+    jobEmitters.set(jobId, emitter);
+  }
+  return emitter;
+}
+
+function emitProgress(jobId: string, event: ScrapeJobProgress) {
+  const job = jobs.get(jobId);
+  if (!job) return;
+  job.events.push(event);
+  if (job.events.length > 100) {
+    job.events = job.events.slice(-50);
+  }
+  job.currentPhase = event.phase;
+  job.currentMessage = event.message;
+  if (event.currentZip !== undefined) job.currentZipIndex = event.currentZip;
+  getEmitter(jobId).emit("progress", event);
+}
+
+export function createJob(
+  userId: number,
+  state: string,
+  zipCodes: string[],
+  businessType: string
+): ScrapeJob {
+  const jobId = generateJobId();
+  const job: ScrapeJob = {
+    jobId,
+    userId,
+    state,
+    zipCodes,
+    businessType,
+    status: "running",
+    currentZipIndex: 0,
+    totalZips: zipCodes.length,
+    currentPhase: "starting",
+    currentMessage: `Starting multi-zip search across ${zipCodes.length} zip codes...`,
+    events: [],
+    errors: [],
+    result: null,
+    startedAt: new Date(),
+    completedAt: null,
+    stopRequested: false,
+  };
+
+  jobs.set(jobId, job);
+
+  emitProgress(jobId, {
+    phase: "starting",
+    current: 0,
+    total: zipCodes.length,
+    message: `Starting multi-zip search across ${zipCodes.length} zip codes...`,
+    currentZip: 0,
+    totalZips: zipCodes.length,
+  });
+
+  return job;
+}
+
+export function getJob(jobId: string): ScrapeJob | undefined {
+  return jobs.get(jobId);
+}
+
+export function getActiveJobForUser(userId: number): ScrapeJob | undefined {
+  for (const job of jobs.values()) {
+    if (job.userId === userId && job.status === "running") {
+      return job;
+    }
+  }
+  return undefined;
+}
+
+export function getRecentJobForUser(userId: number): ScrapeJob | undefined {
+  let latest: ScrapeJob | undefined;
+  for (const job of jobs.values()) {
+    if (job.userId !== userId) continue;
+    const age = Date.now() - job.startedAt.getTime();
+    if (age > 3600000) continue;
+    if (!latest || job.startedAt > latest.startedAt) {
+      latest = job;
+    }
+  }
+  return latest;
+}
+
+export function stopJob(jobId: string): boolean {
+  const job = jobs.get(jobId);
+  if (!job || job.status !== "running") return false;
+  job.stopRequested = true;
+  return true;
+}
+
+export function subscribeToJob(
+  jobId: string,
+  fromIndex: number,
+  callback: (event: ScrapeJobProgress) => void
+): () => void {
+  const job = jobs.get(jobId);
+  if (!job) return () => {};
+
+  if (fromIndex === 0 && job.events.length > 1) {
+    const lastEvent = job.events[job.events.length - 1];
+    callback(lastEvent);
+  } else {
+    for (let i = fromIndex; i < job.events.length; i++) {
+      callback(job.events[i]);
+    }
+  }
+
+  const emitter = getEmitter(jobId);
+  const handler = (event: ScrapeJobProgress) => callback(event);
+  emitter.on("progress", handler);
+
+  return () => {
+    emitter.off("progress", handler);
+  };
+}
+
+export async function runJob(jobId: string): Promise<void> {
+  const job = jobs.get(jobId);
+  if (!job) return;
+
+  const { state, zipCodes, businessType, userId } = job;
+
+  const allSessionIds: number[] = [];
+  const allLeads: any[] = [];
+  let duplicatesRemoved = 0;
+
+  try {
+    const { runScrape, expandKeywords } = await import("./miroscrape");
+
+    emitProgress(jobId, {
+      phase: "keywords",
+      current: 0,
+      total: 1,
+      message: `Expanding AI keywords for "${businessType}" (one time only)...`,
+      currentZip: 0,
+      totalZips: zipCodes.length,
+    });
+
+    if (job.stopRequested) { finishJob(job, "stopped"); return; }
+
+    const feedback = await storage.getKeywordFeedback(businessType);
+    const cachedKeywords = await expandKeywords(businessType, feedback);
+
+    emitProgress(jobId, {
+      phase: "keywords_ready",
+      current: 1,
+      total: 1,
+      message: `Keywords ready: ${cachedKeywords.join(", ")}. Starting ${zipCodes.length} zip codes...`,
+      currentZip: 0,
+      totalZips: zipCodes.length,
+    });
+
+    for (let i = 0; i < zipCodes.length; i++) {
+      if (job.stopRequested) { finishJob(job, "stopped"); return; }
+
+      const zip = zipCodes[i];
+
+      emitProgress(jobId, {
+        phase: "multi_zip",
+        current: i + 1,
+        total: zipCodes.length,
+        message: `Starting zip code ${zip} (${i + 1} of ${zipCodes.length})...`,
+        currentZip: i + 1,
+        totalZips: zipCodes.length,
+        zip,
+      });
+
+      const session = await storage.createScrapeSession({
+        userId,
+        state,
+        zipCode: zip,
+        businessType,
+        expandedKeywords: cachedKeywords,
+        totalResults: 0,
+        status: "running",
+      });
+      allSessionIds.push(session.id);
+
+      try {
+        await runScrape(session.id, state, zip, businessType, userId, (progress) => {
+          emitProgress(jobId, {
+            ...progress,
+            currentZip: i + 1,
+            totalZips: zipCodes.length,
+            zip,
+          });
+        }, cachedKeywords);
+
+        const leads = await storage.getScrapedLeads(session.id);
+        allLeads.push(...leads);
+      } catch (zipErr: any) {
+        const errMsg = `Error on zip ${zip}: ${zipErr.message}`;
+        job.errors.push(errMsg);
+        emitProgress(jobId, {
+          phase: "zip_error",
+          current: i + 1,
+          total: zipCodes.length,
+          message: errMsg,
+          currentZip: i + 1,
+          totalZips: zipCodes.length,
+          zip,
+        });
+        try { await storage.updateScrapeSession(session.id, { status: "failed" }); } catch {}
+      }
+    }
+
+    if (job.stopRequested) { finishJob(job, "stopped"); return; }
+
+    emitProgress(jobId, {
+      phase: "deduplicating",
+      current: 0,
+      total: 1,
+      message: "Deduplicating results across all zip codes...",
+      currentZip: zipCodes.length,
+      totalZips: zipCodes.length,
+    });
+
+    const seen = new Set<string>();
+    const uniqueLeads: any[] = [];
+    for (const lead of allLeads) {
+      const key = `${(lead.businessName || "").toLowerCase().trim()}|${(lead.phone || "").replace(/\D/g, "")}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        uniqueLeads.push(lead);
+      } else {
+        duplicatesRemoved++;
+      }
+    }
+
+    const result: ScrapeJobResult = {
+      leads: uniqueLeads,
+      sessionIds: allSessionIds,
+      stats: {
+        totalZips: zipCodes.length,
+        totalFound: allLeads.length,
+        duplicatesRemoved,
+        uniqueResults: uniqueLeads.length,
+      },
+      session: {
+        id: allSessionIds[0] || 0,
+        state,
+        zipCode: zipCodes.join(", "),
+        businessType,
+        totalResults: uniqueLeads.length,
+        status: "completed",
+        createdAt: job.startedAt.toISOString(),
+      },
+    };
+
+    job.result = result;
+
+    emitProgress(jobId, {
+      phase: "complete",
+      current: zipCodes.length,
+      total: zipCodes.length,
+      message: `Completed! Found ${uniqueLeads.length} unique businesses across ${zipCodes.length} zip codes (${duplicatesRemoved} duplicates removed)`,
+      currentZip: zipCodes.length,
+      totalZips: zipCodes.length,
+    });
+
+    finishJob(job, "completed");
+  } catch (err: any) {
+    console.error("[ScrapeJob] Fatal error:", err);
+    job.errors.push(err.message);
+
+    emitProgress(jobId, {
+      phase: "error",
+      current: 0,
+      total: 0,
+      message: `Search failed: ${err.message}`,
+    });
+
+    finishJob(job, "failed");
+  }
+}
+
+function finishJob(job: ScrapeJob, status: "completed" | "failed" | "stopped") {
+  job.status = status;
+  job.completedAt = new Date();
+
+  if (status === "stopped") {
+    emitProgress(job.jobId, {
+      phase: "stopped",
+      current: job.currentZipIndex,
+      total: job.totalZips,
+      message: `Search stopped after ${job.currentZipIndex} of ${job.totalZips} zip codes`,
+      currentZip: job.currentZipIndex,
+      totalZips: job.totalZips,
+    });
+  }
+
+  setTimeout(() => {
+    jobs.delete(job.jobId);
+    const emitter = jobEmitters.get(job.jobId);
+    if (emitter) {
+      emitter.removeAllListeners();
+      jobEmitters.delete(job.jobId);
+    }
+  }, 3600000);
+}
+
+export function cleanupOldJobs() {
+  const cutoff = Date.now() - 3600000;
+  for (const [id, job] of jobs.entries()) {
+    if (job.status !== "running" && job.startedAt.getTime() < cutoff) {
+      jobs.delete(id);
+      const emitter = jobEmitters.get(id);
+      if (emitter) {
+        emitter.removeAllListeners();
+        jobEmitters.delete(id);
+      }
+    }
+  }
+}

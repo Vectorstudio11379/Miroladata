@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -17,7 +17,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Search, Globe, MapPin, Phone, Mail, ExternalLink, Star, AlertCircle,
   Download, Save, Loader2, History, Trash2, ThumbsUp, ThumbsDown,
-  Building2, Zap, TrendingUp, Clock, Plus, FileSpreadsheet, Layers,
+  Building2, Zap, TrendingUp, Clock, Plus, FileSpreadsheet, Layers, Square,
 } from "lucide-react";
 import type { ScrapeSession, ScrapedLead, Table as DataTable } from "@shared/schema";
 
@@ -67,6 +67,7 @@ export default function MiroscrapePage() {
   const [saveMode, setSaveMode] = useState<"new" | "existing">("existing");
   const [selectedTableId, setSelectedTableId] = useState<string>("");
   const [viewingSessionId, setViewingSessionId] = useState<number | null>(null);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const { data: sessions, isLoading: sessionsLoading } = useQuery<ScrapeSession[]>({
@@ -189,38 +190,17 @@ export default function MiroscrapePage() {
     }
   }, [searchState, searchZip, searchBusiness, toast]);
 
-  const startMultiSearch = useCallback(async () => {
-    if (!searchState || !multiZips.trim() || !searchBusiness) {
-      toast({ title: "Missing fields", description: "Please fill in all search fields", variant: "destructive" });
-      return;
-    }
-
-    const zipCodes = parseZipCodes(multiZips);
-    if (zipCodes.length === 0) {
-      toast({ title: "No valid zip codes", description: "Paste zip codes in any format — they'll be detected automatically", variant: "destructive" });
-      return;
-    }
-
-    const uniqueZips = Array.from(new Set(zipCodes));
+  const connectToJobStream = useCallback((jobId: string) => {
+    setActiveJobId(jobId);
     setIsSearching(true);
-    setProgress({ phase: "starting", current: 0, total: uniqueZips.length, message: `Starting multi-zip search across ${uniqueZips.length} zip codes...` });
-    setSearchError(null);
-    setCurrentResults(null);
-    setCurrentSession(null);
-    setMultiStats(null);
-    setMultiSessionIds(null);
 
-    try {
-      abortRef.current = new AbortController();
-      const res = await fetch("/api/miroscrape/multi-search", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ state: searchState, zipCodes: uniqueZips, businessType: searchBusiness }),
-        signal: abortRef.current.signal,
-      });
+    abortRef.current = new AbortController();
 
+    fetch(`/api/miroscrape/jobs/${jobId}/stream`, {
+      signal: abortRef.current.signal,
+    }).then(async (res) => {
       const reader = res.body?.getReader();
-      if (!reader) throw new Error("No response stream");
+      if (!reader) return;
 
       const decoder = new TextDecoder();
       let buffer = "";
@@ -243,12 +223,22 @@ export default function MiroscrapePage() {
                 setMultiStats(data.stats);
                 setMultiSessionIds(data.sessionIds || null);
                 setProgress(null);
+                setIsSearching(false);
+                setActiveJobId(null);
+                queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
+              } else if (data.phase === "stopped") {
+                setProgress(null);
+                setIsSearching(false);
+                setActiveJobId(null);
+                queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
               } else if (data.phase === "error") {
                 setSearchError(data.message);
-                toast({ title: "Search failed", description: data.message, variant: "destructive" });
                 setProgress(null);
+                setIsSearching(false);
+                setActiveJobId(null);
+                queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
               } else if (data.phase === "zip_error") {
-                toast({ title: `Zip ${data.zip} failed`, description: data.message, variant: "destructive" });
+                // don't stop — just note the error
               } else if (data.phase === "multi_zip") {
                 setProgress({ phase: "multi_zip", current: data.currentZip, total: data.totalZips, message: data.message });
               } else if (data.currentZip) {
@@ -260,17 +250,101 @@ export default function MiroscrapePage() {
           }
         }
       }
-    } catch (err: any) {
+    }).catch((err) => {
       if (err.name !== "AbortError") {
         setSearchError(err.message);
-        toast({ title: "Search failed", description: err.message, variant: "destructive" });
+        setIsSearching(false);
+        setProgress(null);
+        setActiveJobId(null);
+        queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
       }
-    } finally {
+    });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/miroscrape/jobs/active")
+      .then(r => {
+        if (!r.ok) return null;
+        return r.json();
+      })
+      .then(data => {
+        if (cancelled || !data) return;
+        if (data.status === "running") {
+          setSearchMode("multi");
+          connectToJobStream(data.jobId);
+        } else if (data.result) {
+          setCurrentResults(data.result.leads);
+          setCurrentSession(data.result.session);
+          setMultiStats(data.result.stats);
+          setMultiSessionIds(data.result.sessionIds || null);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [connectToJobStream]);
+
+  const stopMultiSearch = useCallback(async () => {
+    if (!activeJobId) return;
+    try {
+      await apiRequest("POST", `/api/miroscrape/jobs/${activeJobId}/stop`);
+      abortRef.current?.abort();
       setIsSearching(false);
       setProgress(null);
+      setActiveJobId(null);
       queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
+      toast({ title: "Search stopped", description: "Auto-curation has been stopped. Leads found so far are saved." });
+    } catch {
+      toast({ title: "Failed to stop", variant: "destructive" });
     }
-  }, [searchState, multiZips, searchBusiness, toast]);
+  }, [activeJobId, toast]);
+
+  const startMultiSearch = useCallback(async () => {
+    if (!searchState || !multiZips.trim() || !searchBusiness) {
+      toast({ title: "Missing fields", description: "Please fill in all search fields", variant: "destructive" });
+      return;
+    }
+
+    const zipCodes = parseZipCodes(multiZips);
+    if (zipCodes.length === 0) {
+      toast({ title: "No valid zip codes", description: "Paste zip codes in any format — they'll be detected automatically", variant: "destructive" });
+      return;
+    }
+
+    const uniqueZips = Array.from(new Set(zipCodes));
+    setIsSearching(true);
+    setProgress({ phase: "starting", current: 0, total: uniqueZips.length, message: `Starting multi-zip search across ${uniqueZips.length} zip codes...` });
+    setSearchError(null);
+    setCurrentResults(null);
+    setCurrentSession(null);
+    setMultiStats(null);
+    setMultiSessionIds(null);
+
+    try {
+      const res = await fetch("/api/miroscrape/multi-search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ state: searchState, zipCodes: uniqueZips, businessType: searchBusiness }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        if (res.status === 409 && data.jobId) {
+          connectToJobStream(data.jobId);
+          return;
+        }
+        throw new Error(data.message || "Failed to start search");
+      }
+
+      connectToJobStream(data.jobId);
+    } catch (err: any) {
+      setSearchError(err.message);
+      toast({ title: "Search failed", description: err.message, variant: "destructive" });
+      setIsSearching(false);
+      setProgress(null);
+    }
+  }, [searchState, multiZips, searchBusiness, toast, connectToJobStream]);
 
   const exportCSV = (leads: ScrapedLead[]) => {
     const headers = ["BUSINESS NAME", "PHONE NUMBER", "TOWN", "ZIPCODE", "EMAIL", "DM NAME", "WEBSITE", "INSTAGRAM", "FACEBOOK", "LINKEDIN"];
@@ -416,18 +490,29 @@ export default function MiroscrapePage() {
           </div>
 
           {searchMode === "multi" && (
-            <Button
-              className="w-full"
-              onClick={startMultiSearch}
-              disabled={isSearching || !searchState || !multiZips.trim() || !searchBusiness}
-              data-testid="button-multi-search"
-            >
-              {isSearching ? (
-                <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Auto-Curating...</>
-              ) : (
-                <><Layers className="w-4 h-4 mr-2" /> Auto-Curate All Zip Codes</>
+            <div className="flex gap-2">
+              <Button
+                className="flex-1"
+                onClick={startMultiSearch}
+                disabled={isSearching || !searchState || !multiZips.trim() || !searchBusiness}
+                data-testid="button-multi-search"
+              >
+                {isSearching ? (
+                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Auto-Curating...</>
+                ) : (
+                  <><Layers className="w-4 h-4 mr-2" /> Auto-Curate All Zip Codes</>
+                )}
+              </Button>
+              {isSearching && activeJobId && (
+                <Button
+                  variant="destructive"
+                  onClick={stopMultiSearch}
+                  data-testid="button-stop-search"
+                >
+                  <Square className="w-4 h-4 mr-2" /> Stop
+                </Button>
               )}
-            </Button>
+            </div>
           )}
 
           {progress && (
