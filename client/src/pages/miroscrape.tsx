@@ -241,37 +241,24 @@ export default function MiroscrapePage() {
                 setIsSearching(false);
                 setActiveJobId(null);
                 queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
-              } else if (data.phase === "zip_error") {
-                setProgress((prev) => ({
-                  ...prev!,
-                  ...data,
-                  current: data.zipsCompleted ?? data.current,
-                  total: data.totalZips ?? data.total,
-                }));
-              } else if (data.phase === "zip_complete" || data.phase === "zip_start") {
-                setProgress({
-                  ...data,
-                  current: data.zipsCompleted ?? data.current,
-                  total: data.totalZips ?? data.total,
-                });
-              } else if (data.currentZip) {
-                setProgress((prev) => ({
-                  phase: data.phase,
-                  current: data.zipsCompleted ?? prev?.current ?? 0,
-                  total: data.totalZips ?? prev?.total ?? 0,
-                  message: `[Zip ${data.currentZip}/${data.totalZips}: ${data.zip}] ${data.message}`,
-                  currentZip: data.currentZip,
-                  totalZips: data.totalZips,
-                  zip: data.zip,
-                  zipsCompleted: data.zipsCompleted ?? prev?.zipsCompleted,
-                }));
               } else {
-                setProgress((prev) => ({
-                  ...data,
-                  current: data.zipsCompleted ?? prev?.current ?? data.current,
-                  total: data.totalZips ?? prev?.total ?? data.total,
-                  zipsCompleted: data.zipsCompleted ?? prev?.zipsCompleted,
-                }));
+                setProgress((prev) => {
+                  const zipsCompleted = data.zipsCompleted ?? prev?.zipsCompleted ?? 0;
+                  const totalZips = data.totalZips ?? prev?.total ?? 0;
+                  const msg = data.currentZip
+                    ? `[Zip ${data.currentZip}/${totalZips}: ${data.zip}] ${data.message}`
+                    : data.message;
+                  return {
+                    phase: data.phase,
+                    current: zipsCompleted,
+                    total: totalZips,
+                    message: msg,
+                    currentZip: data.currentZip ?? prev?.currentZip,
+                    totalZips: totalZips,
+                    zip: data.zip ?? prev?.zip,
+                    zipsCompleted: zipsCompleted,
+                  };
+                });
               }
             } catch {}
           }
