@@ -182,10 +182,6 @@ async function checkVirtualSectionAccess(userId: number, virtualType: string, su
       if (requiredLevel === "VIEW") return subPerm.accessLevel === "VIEW" || subPerm.accessLevel === "EDIT";
       return subPerm.accessLevel === "EDIT";
     }
-    if (virtualType === "TOOLS" && requiredLevel === "VIEW") {
-      const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
-      if (nigerianMember?.isAppointmentSetterLeader) return true;
-    }
     return false;
   }
 
@@ -193,11 +189,6 @@ async function checkVirtualSectionAccess(userId: number, virtualType: string, su
   if (allSubPerms.some(p => p.accessLevel !== "NONE")) {
     if (requiredLevel === "VIEW") return true;
     return allSubPerms.some(p => p.accessLevel === "EDIT");
-  }
-
-  if (virtualType === "TOOLS" && requiredLevel === "VIEW") {
-    const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
-    if (nigerianMember?.isAppointmentSetterLeader) return true;
   }
 
   return false;
@@ -660,15 +651,6 @@ export async function registerRoutes(
         subsMap[sub.key] = subPerm ? subPerm.accessLevel : "NONE";
       }
       access[virtualSection] = subsMap;
-    }
-
-    const nigerianMember = await storage.getNigerianTeamMemberByUserId(user.id);
-    if (nigerianMember?.isAppointmentSetterLeader) {
-      if (!access.TOOLS) access.TOOLS = {};
-      const toolsAccess = access.TOOLS;
-      for (const sub of (SUBSECTIONS.TOOLS || [])) {
-        if (!toolsAccess[sub.key] || toolsAccess[sub.key] === "NONE") toolsAccess[sub.key] = "VIEW";
-      }
     }
 
     res.json({ isAdmin: false, access });
