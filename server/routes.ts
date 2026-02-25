@@ -234,6 +234,62 @@ export async function registerRoutes(
 
   app.use(activityLoggerMiddleware);
 
+  // One-time migration: convert old section-level permissions to individual subsection permissions
+  try {
+    const { SUBSECTIONS } = await import("@shared/schema");
+
+    // Migrate regular section-level permissions (subsection IS NULL, table_id IS NULL, section_id IS NOT NULL)
+    const sectionLevelPerms = await db.execute(sql`
+      SELECT p.id, p.user_id, p.section_id, p.access_level, s.section_type
+      FROM permissions p
+      JOIN sections s ON s.id = p.section_id
+      WHERE p.subsection IS NULL AND p.table_id IS NULL AND p.section_id IS NOT NULL
+    `);
+    for (const perm of sectionLevelPerms.rows as any[]) {
+      const subs = SUBSECTIONS[perm.section_type] || [];
+      for (const sub of subs) {
+        const existing = await db.execute(sql`
+          SELECT id FROM permissions WHERE user_id = ${perm.user_id} AND section_id = ${perm.section_id} AND subsection = ${sub.key}
+        `);
+        if (existing.rows.length === 0) {
+          await db.execute(sql`
+            INSERT INTO permissions (user_id, section_id, subsection, access_level) VALUES (${perm.user_id}, ${perm.section_id}, ${sub.key}, ${perm.access_level})
+          `);
+        }
+      }
+      await db.execute(sql`DELETE FROM permissions WHERE id = ${perm.id}`);
+    }
+
+    // Migrate virtual section-level permissions (*_section entries)
+    const virtualSectionPerms = await db.execute(sql`
+      SELECT id, user_id, subsection, access_level FROM permissions
+      WHERE section_id IS NULL AND table_id IS NULL AND subsection LIKE '%\_section'
+    `);
+    for (const perm of virtualSectionPerms.rows as any[]) {
+      const prefix = perm.subsection.replace("_section", "");
+      const virtualType = prefix.toUpperCase();
+      const subs = SUBSECTIONS[virtualType] || [];
+      for (const sub of subs) {
+        const subKey = `${prefix}_${sub.key}`;
+        const existing = await db.execute(sql`
+          SELECT id FROM permissions WHERE user_id = ${perm.user_id} AND section_id IS NULL AND table_id IS NULL AND subsection = ${subKey}
+        `);
+        if (existing.rows.length === 0) {
+          await db.execute(sql`
+            INSERT INTO permissions (user_id, subsection, access_level) VALUES (${perm.user_id}, ${subKey}, ${perm.access_level})
+          `);
+        }
+      }
+      await db.execute(sql`DELETE FROM permissions WHERE id = ${perm.id}`);
+    }
+
+    if ((sectionLevelPerms.rows as any[]).length > 0 || (virtualSectionPerms.rows as any[]).length > 0) {
+      console.log(`[migration] Expanded ${sectionLevelPerms.rows.length} section-level + ${virtualSectionPerms.rows.length} virtual section-level permissions to individual subsections`);
+    }
+  } catch (err: any) {
+    console.error("[migration] Permission migration error:", err.message);
+  }
+
   app.post("/api/auth/login",
     body("username").trim().notEmpty().withMessage("Username is required"),
     body("password").notEmpty().withMessage("Password is required"),
@@ -6994,7 +7050,7 @@ ${signature}`;
 
 import { db } from "./db";
 import { eq, sql, desc, and, or } from "drizzle-orm";
-import { users, nigerianTeamMembers } from "@shared/schema";
+import { users, nigerianTeamMembers, permissions, sections } from "@shared/schema";
 
 async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string, role: string = "team_member") {
   const [created] = await db.insert(users).values({
