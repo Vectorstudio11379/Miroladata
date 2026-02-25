@@ -374,23 +374,41 @@ export default function MiroBrainPage() {
         </div>
       </div>
 
-      {canTeach && knowledgeEntries && knowledgeEntries.length > 0 && (
+      {canTeach && (
         <div className="border border-border rounded-lg">
-          <button
-            className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-muted/30 transition-colors"
-            onClick={() => setShowKnowledge(!showKnowledge)}
-            data-testid="button-toggle-knowledge"
-          >
-            <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between px-4 py-2.5">
+            <button
+              className="flex items-center gap-2 hover:bg-muted/30 transition-colors rounded px-2 py-1 -ml-2"
+              onClick={() => setShowKnowledge(!showKnowledge)}
+              data-testid="button-toggle-knowledge"
+            >
               <BookOpen className="w-4 h-4 text-purple-400" />
               <span className="text-sm font-medium">Knowledge Base</span>
-              <Badge variant="secondary" className="text-xs">{knowledgeEntries.length}</Badge>
-            </div>
-            {showKnowledge ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
-          </button>
+              {knowledgeEntries && knowledgeEntries.length > 0 && (
+                <Badge variant="secondary" className="text-xs">{knowledgeEntries.length}</Badge>
+              )}
+              {showKnowledge ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
+            </button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 text-purple-400 border-purple-400/30 hover:bg-purple-400/10"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isStreaming || uploading}
+              data-testid="button-teach-mirobrain"
+            >
+              {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookOpen className="w-3.5 h-3.5" />}
+              Teach
+            </Button>
+          </div>
           {showKnowledge && (
             <div className="border-t border-border divide-y divide-border max-h-[300px] overflow-auto">
-              {knowledgeEntries.map(entry => (
+              {(!knowledgeEntries || knowledgeEntries.length === 0) && (
+                <div className="px-4 py-6 text-center text-sm text-muted-foreground">
+                  No knowledge entries yet. Click "Teach" to upload files (MP3, MP4, PDF, TXT, CSV) for MiroBrain to learn from.
+                </div>
+              )}
+              {knowledgeEntries?.map(entry => (
                 <div key={entry.id} className="px-4 py-2.5 flex items-center justify-between gap-3" data-testid={`knowledge-entry-${entry.id}`}>
                   <div className="flex items-center gap-2.5 min-w-0">
                     <FileText className="w-4 h-4 text-muted-foreground shrink-0" />

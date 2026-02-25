@@ -404,6 +404,7 @@ export async function registerRoutes(
       if (member.onboardingCompleted) return res.status(400).json({ message: "Onboarding already completed" });
 
       const { phone, email, address, city, state, birthday, startDate, notes, name, position } = req.body;
+      const updatedName = name || member.name;
       await storage.updateNigerianTeamMember(member.id, {
         phone: phone || null,
         email: email || null,
@@ -413,10 +414,13 @@ export async function registerRoutes(
         birthday: birthday || null,
         startDate: startDate || null,
         notes: notes || null,
-        name: name || member.name,
+        name: updatedName,
         position: position || member.position,
         onboardingCompleted: true,
       });
+      if (updatedName !== member.name) {
+        await db.update(users).set({ name: updatedName }).where(eq(users.id, userId));
+      }
       res.json({ ok: true });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -1739,6 +1743,9 @@ export async function registerRoutes(
       }
       const updated = await storage.updateNigerianTeamMember(Number(req.params.id), req.body);
       if (!updated) return res.status(404).json({ message: "Member not found" });
+      if (req.body.name && updated.userId) {
+        await db.update(users).set({ name: req.body.name }).where(eq(users.id, updated.userId));
+      }
       res.json(updated);
     } catch (err: any) {
       res.status(500).json({ message: err.message });

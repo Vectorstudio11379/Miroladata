@@ -33,6 +33,9 @@ interface AppStats {
   accountRevenue: { total: number; avg: number };
   complaintsByType: Record<string, number>;
   walkthroughsByStatus: Record<string, number>;
+  teamMembers: Array<{ name: string; role: string; username: string }>;
+  nigerianTeamDetails: Array<{ name: string; hierarchyLevel: string; position: string | null; isAppointmentSetterLeader: boolean }>;
+  activePartnerNames: string[];
 }
 
 export async function gatherAppStats(): Promise<AppStats> {
@@ -64,6 +67,9 @@ export async function gatherAppStats(): Promise<AppStats> {
     db.execute(sql`SELECT COALESCE(SUM(NULLIF(gross_revenue, '')::numeric), 0) as total, COALESCE(AVG(NULLIF(gross_revenue, '')::numeric), 0) as avg FROM cleaning_accounts WHERE gross_revenue IS NOT NULL AND gross_revenue != '0' AND gross_revenue != ''`),
     db.execute(sql`SELECT complaint_type, COUNT(*) as count FROM complaints GROUP BY complaint_type`),
     db.execute(sql`SELECT status, COUNT(*) as count FROM physical_sales_walkthroughs GROUP BY status`),
+    db.execute(sql`SELECT name, role, username FROM users WHERE role != 'admin' AND fired_at IS NULL ORDER BY name`),
+    db.execute(sql`SELECT ntm.name, ntm.hierarchy_level, ntm.position, ntm.is_appointment_setter_leader FROM nigerian_team_members ntm WHERE ntm.fired_at IS NULL ORDER BY ntm.name`),
+    db.execute(sql`SELECT name FROM partners WHERE partner_status = 'active' ORDER BY name`),
   ]);
 
   const n = (result: any) => Number(result.rows?.[0]?.count || 0);
@@ -114,6 +120,9 @@ export async function gatherAppStats(): Promise<AppStats> {
     },
     complaintsByType,
     walkthroughsByStatus,
+    teamMembers: (queries[27].rows || []).map((r: any) => ({ name: r.name, role: r.role, username: r.username })),
+    nigerianTeamDetails: (queries[28].rows || []).map((r: any) => ({ name: r.name, hierarchyLevel: r.hierarchy_level || "agent", position: r.position || null, isAppointmentSetterLeader: !!r.is_appointment_setter_leader })),
+    activePartnerNames: (queries[29].rows || []).map((r: any) => r.name),
   };
 }
 
@@ -121,7 +130,7 @@ const SYSTEM_PROMPT = `You are MiroBrain, the built-in AI business advisor for M
 
 Your role is to analyze data, spot trends, identify problems, and suggest actionable improvements — both for the business operations AND for the app itself.
 
-You have access to real-time stats from the app which will be provided in each message. Use these numbers to make data-driven suggestions.
+You have access to real-time stats from the app which will be provided in each message. Use these numbers to make data-driven suggestions. You also know the names and roles of every team member, partner, and the appointment setter leader.
 
 ABOUT THE BUSINESS:
 - Mirola Enterprises provides commercial cleaning services
@@ -139,6 +148,12 @@ WHAT YOU CAN HELP WITH:
 5. **Risk Identification**: Flag potential issues like unresolved complaints, partners without accounts, accounts without schedules
 6. **Performance Analysis**: Analyze sales conversion rates, partner efficiency, team productivity
 7. **Data Quality**: Suggest ways to improve data cleanliness and organization
+8. **Team Questions**: Answer questions about team members, roles, who leads what, and organizational structure
+
+IMPORTANT LIMITATIONS — BE HONEST:
+- You do NOT have access to external data such as weather forecasts, stock prices, news, or anything outside this app
+- If someone asks about weather, sports, external websites, or anything not in the MIRODATA system, clearly tell them you only have access to internal business data and cannot help with that
+- Never make up information or hallucinate data you don't have — say "I don't have that information" instead
 
 GUIDELINES:
 - Be specific and actionable — don't give generic advice
@@ -153,18 +168,28 @@ GUIDELINES:
 - When you notice patterns across multiple conversations (e.g., recurring complaints, growing metrics), proactively mention these trends.`;
 
 function buildStatsContext(stats: AppStats): string {
+  const setterLeader = stats.nigerianTeamDetails.find(m => m.isAppointmentSetterLeader);
+  const nigerianByLevel: Record<string, string[]> = {};
+  for (const m of stats.nigerianTeamDetails) {
+    const level = m.hierarchyLevel || "agent";
+    if (!nigerianByLevel[level]) nigerianByLevel[level] = [];
+    nigerianByLevel[level].push(m.name + (m.position ? ` (${m.position})` : ""));
+  }
+
   return `
 CURRENT APP DATA SNAPSHOT:
 - Data Management: ${stats.totalLeads} total leads (${stats.cleanLeads} clean, ${stats.flaggedLeads} flagged), organized in ${stats.totalSections} sections with ${stats.totalTables} tables
 - Cleaning Accounts: ${stats.totalAccounts} total (${stats.accountsWithSchedule} with schedules, ${stats.accountsWithoutSchedule} without schedules)
 - Monthly Revenue: $${stats.accountRevenue.total.toFixed(2)} total, $${stats.accountRevenue.avg.toFixed(2)} average per account
-- Partners: ${stats.totalPartners} total (${stats.activePartners} active)
+- Partners: ${stats.totalPartners} total (${stats.activePartners} active)${stats.activePartnerNames.length > 0 ? ` — Active: ${stats.activePartnerNames.join(", ")}` : ""}
 - Complaints: ${stats.totalComplaints} total (${stats.openComplaints} unresolved)${Object.keys(stats.complaintsByType).length > 0 ? ` — Types: ${Object.entries(stats.complaintsByType).map(([k, v]) => `${k}: ${v}`).join(", ")}` : ""}
 - Sales Pipeline: ${stats.totalSalespersons} salespersons, ${stats.totalWalkthroughs} walkthroughs (${stats.wonWalkthroughs} won, ${stats.lostWalkthroughs} lost, ${stats.pendingWalkthroughs} pending)${Object.keys(stats.walkthroughsByStatus).length > 0 ? ` — Status breakdown: ${Object.entries(stats.walkthroughsByStatus).map(([k, v]) => `${k}: ${v}`).join(", ")}` : ""}
-- Appointment Setting: ${stats.totalAppointmentMembers} members, ${stats.totalBookings} bookings
+- Appointment Setting: ${stats.totalAppointmentMembers} members, ${stats.totalBookings} bookings${setterLeader ? ` — Appointment Setter Leader: ${setterLeader.name}` : ""}
 - Follow-Up Calls: ${stats.totalFollowUpCalls} sales follow-ups, ${stats.totalOpsCalls} ops calls
 - Final Walkthroughs (Videos): ${stats.totalFinalWalkthroughs} uploaded
 - Team: ${stats.totalTeamMembers} US team members, ${stats.totalNigerianTeam} Nigerian team members
+- US Team Members: ${stats.teamMembers.map(m => m.name).join(", ") || "None"}
+- Nigerian Team: ${Object.entries(nigerianByLevel).map(([level, names]) => `${level.charAt(0).toUpperCase() + level.slice(1)}s: ${names.join(", ")}`).join("; ") || "None"}
 - Activity: ${stats.recentActivityCount} actions logged in the last 7 days`;
 }
 

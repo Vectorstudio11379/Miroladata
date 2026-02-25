@@ -990,9 +990,12 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
                 data-testid="input-credentials-search"
               />
             </div>
-            <p className="text-sm text-muted-foreground">
-              View all user accounts and manage passwords. Passwords are securely encrypted and cannot be viewed — only reset to a new one.
-            </p>
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-4 py-3">
+              <p className="text-sm text-amber-400 font-medium">Security Notice</p>
+              <p className="text-sm text-muted-foreground mt-1">
+                Passwords are securely encrypted using one-way hashing and cannot be viewed by anyone — not even admins. You can only reset a user's password to a new one.
+              </p>
+            </div>
             <div className="space-y-2">
               {credentials
                 ?.filter(c => {
