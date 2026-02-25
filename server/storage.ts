@@ -71,6 +71,10 @@ import {
   tasks, taskWatchers,
   type Task, type InsertTask,
   type TaskWatcher, type InsertTaskWatcher,
+  ringcentralTokens, ringcentralCallLogs, ringcentralSmsLogs,
+  type RingcentralToken, type InsertRingcentralToken,
+  type RingcentralCallLog, type InsertRingcentralCallLog,
+  type RingcentralSmsLog, type InsertRingcentralSmsLog,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -376,6 +380,11 @@ export interface IStorage {
   getTaskWatchers(taskId: number): Promise<TaskWatcher[]>;
   removeTaskWatcher(taskId: number, userId: number): Promise<void>;
   clearTaskWatchers(taskId: number): Promise<void>;
+
+  getRcTokenByUserId(userId: number): Promise<RingcentralToken | undefined>;
+  deleteRcToken(userId: number): Promise<void>;
+  getRcCallLogs(userId: number): Promise<RingcentralCallLog[]>;
+  getRcSmsLogs(userId: number): Promise<RingcentralSmsLog[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2000,6 +2009,23 @@ export class DatabaseStorage implements IStorage {
 
   async clearTaskWatchers(taskId: number): Promise<void> {
     await db.delete(taskWatchers).where(eq(taskWatchers.taskId, taskId));
+  }
+
+  async getRcTokenByUserId(userId: number): Promise<RingcentralToken | undefined> {
+    const [token] = await db.select().from(ringcentralTokens).where(eq(ringcentralTokens.userId, userId));
+    return token;
+  }
+
+  async deleteRcToken(userId: number): Promise<void> {
+    await db.delete(ringcentralTokens).where(eq(ringcentralTokens.userId, userId));
+  }
+
+  async getRcCallLogs(userId: number): Promise<RingcentralCallLog[]> {
+    return db.select().from(ringcentralCallLogs).where(eq(ringcentralCallLogs.userId, userId)).orderBy(desc(ringcentralCallLogs.createdAt));
+  }
+
+  async getRcSmsLogs(userId: number): Promise<RingcentralSmsLog[]> {
+    return db.select().from(ringcentralSmsLogs).where(eq(ringcentralSmsLogs.userId, userId)).orderBy(desc(ringcentralSmsLogs.createdAt));
   }
 }
 

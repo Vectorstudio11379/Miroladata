@@ -1076,3 +1076,63 @@ export const taskWatchers = pgTable("task_watchers", {
 export const insertTaskWatcherSchema = createInsertSchema(taskWatchers).omit({ id: true });
 export type TaskWatcher = typeof taskWatchers.$inferSelect;
 export type InsertTaskWatcher = z.infer<typeof insertTaskWatcherSchema>;
+
+export const ringcentralTokens = pgTable("ringcentral_tokens", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  accessToken: text("access_token").notNull(),
+  refreshToken: text("refresh_token").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  rcUserId: text("rc_user_id"),
+  rcExtensionId: text("rc_extension_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertRingcentralTokenSchema = createInsertSchema(ringcentralTokens).omit({ id: true, createdAt: true, updatedAt: true });
+export type RingcentralToken = typeof ringcentralTokens.$inferSelect;
+export type InsertRingcentralToken = z.infer<typeof insertRingcentralTokenSchema>;
+
+export const ringcentralCallLogs = pgTable("ringcentral_call_logs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  rcCallId: text("rc_call_id").notNull().unique(),
+  direction: text("direction").notNull(),
+  callType: text("call_type"),
+  fromNumber: text("from_number"),
+  toNumber: text("to_number"),
+  contactName: text("contact_name"),
+  duration: integer("duration"),
+  result: text("result"),
+  recordingUrl: text("recording_url"),
+  recordingId: text("recording_id"),
+  startTime: timestamp("start_time"),
+  linkedAccountId: integer("linked_account_id").references(() => cleaningAccounts.id),
+  linkedPartnerId: integer("linked_partner_id").references(() => partners.id),
+  linkedLeadSource: text("linked_lead_source"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertRingcentralCallLogSchema = createInsertSchema(ringcentralCallLogs).omit({ id: true, createdAt: true });
+export type RingcentralCallLog = typeof ringcentralCallLogs.$inferSelect;
+export type InsertRingcentralCallLog = z.infer<typeof insertRingcentralCallLogSchema>;
+
+export const ringcentralSmsLogs = pgTable("ringcentral_sms_logs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  rcMessageId: text("rc_message_id").notNull().unique(),
+  direction: text("direction").notNull(),
+  fromNumber: text("from_number"),
+  toNumber: text("to_number"),
+  contactName: text("contact_name"),
+  messageText: text("message_text"),
+  status: text("sms_status"),
+  sentAt: timestamp("sent_at"),
+  linkedLeadSource: text("linked_lead_source"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertRingcentralSmsLogSchema = createInsertSchema(ringcentralSmsLogs).omit({ id: true, createdAt: true });
+export type RingcentralSmsLog = typeof ringcentralSmsLogs.$inferSelect;
+export type InsertRingcentralSmsLog = z.infer<typeof insertRingcentralSmsLogSchema>;

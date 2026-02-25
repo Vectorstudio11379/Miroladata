@@ -17,6 +17,7 @@ import { body, validationResult } from "express-validator";
 import { createStripeCustomer, attachPaymentMethod, getPaymentMethods, removePaymentMethod, chargeAccount, getNextBillingDate, createSetupIntent } from "./billing";
 import { billingSchedules, billingHistory } from "@shared/schema";
 import { addSSEClient, broadcastTyping, broadcastNewMessage, broadcastMessageRead, broadcastNotification, broadcastUnreadCount } from "./sse";
+import * as rcModule from "./ringcentral";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
 
@@ -6422,6 +6423,109 @@ ${signature}`;
     const taskId = parseInt(req.params.id);
     await storage.deleteTask(taskId);
     res.json({ success: true });
+  });
+
+  app.get("/api/ringcentral/auth-url", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const url = rcModule.getAuthUrl(req.session.userId!);
+      res.json({ url });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/callback", async (req: Request, res: Response) => {
+    try {
+      const { code, state } = req.query;
+      if (!code || !state) {
+        return res.status(400).json({ message: "Missing code or state parameter" });
+      }
+      await rcModule.handleCallback(String(code), String(state));
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/status", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const status = await rcModule.getRcConnectionStatus(req.session.userId!);
+      res.json(status);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/ringcentral/disconnect", requireAuth, async (req: Request, res: Response) => {
+    try {
+      await rcModule.disconnectRc(req.session.userId!);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/phone-numbers", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const numbers = await rcModule.getPhoneNumbers(req.session.userId!);
+      res.json(numbers);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/ringcentral/call", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const { fromNumber, toNumber } = req.body;
+      if (!fromNumber || !toNumber) {
+        return res.status(400).json({ message: "fromNumber and toNumber are required" });
+      }
+      const result = await rcModule.makeCall(req.session.userId!, fromNumber, toNumber);
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/ringcentral/sms", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const { fromNumber, toNumber, text } = req.body;
+      if (!fromNumber || !toNumber || !text) {
+        return res.status(400).json({ message: "fromNumber, toNumber, and text are required" });
+      }
+      const result = await rcModule.sendSms(req.session.userId!, fromNumber, toNumber, text);
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/call-logs", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const logs = await storage.getRcCallLogs(req.session.userId!);
+      res.json(logs);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/ringcentral/sync-calls", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const daysBack = req.body.daysBack ? Number(req.body.daysBack) : 7;
+      const synced = await rcModule.syncCallLogs(req.session.userId!, daysBack);
+      res.json({ synced });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/sms-logs", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const logs = await storage.getRcSmsLogs(req.session.userId!);
+      res.json(logs);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
   });
 
   return httpServer;

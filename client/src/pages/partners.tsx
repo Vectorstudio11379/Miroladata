@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { ClickToCall } from "@/components/click-to-call";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -123,6 +124,7 @@ function PartnerListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
                           <span className="flex items-center gap-1">
                             <Phone className="w-3 h-3" />
                             {partner.phone}
+                            <ClickToCall phoneNumber={partner.phone} contactName={partner.name} />
                           </span>
                         )}
                         {partner.email && (
@@ -362,6 +364,7 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
               <p className="flex items-center gap-2">
                 <Phone className="w-3.5 h-3.5 text-muted-foreground" />
                 {partner.phone}
+                <ClickToCall phoneNumber={partner.phone} contactName={partner.name} />
               </p>
             )}
             {partner.email && (

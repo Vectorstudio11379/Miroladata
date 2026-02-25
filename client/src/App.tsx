@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Switch, Route } from "wouter";
+import { useState, useEffect } from "react";
+import { Switch, Route, useLocation } from "wouter";
 import { queryClient, apiRequest } from "./lib/queryClient";
 import { QueryClientProvider, useMutation } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -40,6 +40,7 @@ import PaymentTrackerPage from "@/pages/payment-tracker";
 import QualityChecksPage from "@/pages/quality-checks";
 import MiroChatPage from "@/pages/mirochat";
 import TasksPage from "@/pages/tasks";
+import RingCentralPage from "@/pages/ringcentral";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function ChangeUsernameScreen() {
@@ -101,6 +102,30 @@ function ChangeUsernameScreen() {
 
 function AuthenticatedLayout() {
   const { user, isLoading } = useAuth();
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("code");
+    const state = params.get("state");
+    if (code && state) {
+      window.history.replaceState({}, "", "/");
+      fetch(`/api/ringcentral/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`)
+        .then(res => {
+          if (res.ok) {
+            toast({ title: "RingCentral connected successfully" });
+            queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/status"] });
+            setLocation("/ringcentral");
+          } else {
+            toast({ title: "RingCentral connection failed", variant: "destructive" });
+          }
+        })
+        .catch(() => {
+          toast({ title: "RingCentral connection failed", variant: "destructive" });
+        });
+    }
+  }, []);
 
   if (isLoading) {
     return (
@@ -176,6 +201,7 @@ function AuthenticatedLayout() {
               <Route path="/admin/payment-tracker" component={PaymentTrackerPage} />
               <Route path="/chat" component={MiroChatPage} />
               <Route path="/tasks" component={TasksPage} />
+              <Route path="/ringcentral" component={RingCentralPage} />
               <Route component={NotFound} />
             </Switch>
           </main>

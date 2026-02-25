@@ -1,6 +1,7 @@
 import { useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { ClickToCall } from "@/components/click-to-call";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -1116,7 +1117,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
               <p className="flex items-center gap-2"><Mail className="w-3.5 h-3.5 text-muted-foreground" /> {account.contactEmail}</p>
             )}
             {account.contactPhone && (
-              <p className="flex items-center gap-2"><Phone className="w-3.5 h-3.5 text-muted-foreground" /> {account.contactPhone}</p>
+              <p className="flex items-center gap-2"><Phone className="w-3.5 h-3.5 text-muted-foreground" /> {account.contactPhone} <ClickToCall phoneNumber={account.contactPhone} contactName={account.contactName || account.name} /></p>
             )}
             {!account.contactName && !account.contactEmail && !account.contactPhone && (
               <p className="text-muted-foreground">No contact details added</p>

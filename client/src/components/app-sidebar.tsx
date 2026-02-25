@@ -30,7 +30,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -486,6 +486,16 @@ export function AppSidebar() {
                   <Link href="/miro-map" data-testid="link-miro-map">
                     <Map className="w-4 h-4" />
                     <span>MiroMap</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+              {canSee("TOOLS", "ringcentral") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location.startsWith("/ringcentral")}>
+                  <Link href="/ringcentral" data-testid="link-ringcentral">
+                    <Phone className="w-4 h-4" />
+                    <span>RingCentral</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

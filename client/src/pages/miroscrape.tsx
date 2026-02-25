@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
+import { ClickToCall } from "@/components/click-to-call";
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -754,9 +755,12 @@ export default function MiroscrapePage() {
                       <td className="p-3 font-medium whitespace-nowrap">{lead.businessName}</td>
                       <td className="p-3 whitespace-nowrap">
                         {lead.phone ? (
-                          <a href={`tel:${lead.phone}`} className="text-primary hover:underline flex items-center gap-1">
-                            <Phone className="w-3 h-3" /> {lead.phone}
-                          </a>
+                          <span className="flex items-center gap-1">
+                            <a href={`tel:${lead.phone}`} className="text-primary hover:underline flex items-center gap-1">
+                              <Phone className="w-3 h-3" /> {lead.phone}
+                            </a>
+                            <ClickToCall phoneNumber={lead.phone} contactName={lead.businessName} />
+                          </span>
                         ) : (
                           <span className="text-muted-foreground">—</span>
                         )}
