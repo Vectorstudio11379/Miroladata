@@ -445,7 +445,7 @@ export function AppSidebar() {
                 <SidebarMenuButton asChild data-active={location.startsWith("/cleaner")}>
                   <Link href="/cleaner" data-testid="link-sheet-cleaner">
                     <Sparkles className="w-4 h-4" />
-                    <span>Miroclean</span>
+                    <span>MiroClean</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -455,7 +455,7 @@ export function AppSidebar() {
                 <SidebarMenuButton asChild data-active={location.startsWith("/miroscrape")}>
                   <Link href="/miroscrape" data-testid="link-miroscrape">
                     <Globe className="w-4 h-4" />
-                    <span>Miroscrape</span>
+                    <span>MiroScrape</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -465,7 +465,7 @@ export function AppSidebar() {
                 <SidebarMenuButton asChild data-active={location.startsWith("/mirowatch")}>
                   <Link href="/mirowatch" data-testid="link-mirowatch">
                     <Eye className="w-4 h-4" />
-                    <span>Mirowatch</span>
+                    <span>MiroWatch</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -475,7 +475,7 @@ export function AppSidebar() {
                 <SidebarMenuButton asChild data-active={location.startsWith("/mirobrain")}>
                   <Link href="/mirobrain" data-testid="link-mirobrain">
                     <Brain className="w-4 h-4" />
-                    <span>Mirobrain</span>
+                    <span>MiroBrain</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -485,7 +485,7 @@ export function AppSidebar() {
                 <SidebarMenuButton asChild data-active={location === "/miro-map"}>
                   <Link href="/miro-map" data-testid="link-miro-map">
                     <Map className="w-4 h-4" />
-                    <span>Miromap</span>
+                    <span>MiroMap</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

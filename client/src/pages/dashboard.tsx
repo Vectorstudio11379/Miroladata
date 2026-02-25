@@ -187,7 +187,7 @@ export default function Dashboard() {
                     <Map className="w-6 h-6 text-primary" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <h3 className="font-semibold">Miromap</h3>
+                    <h3 className="font-semibold">MiroMap</h3>
                     <p className="text-sm text-muted-foreground">Live map of buildings, cleaners, and sales activity</p>
                   </div>
                   <ArrowRight className="w-5 h-5 text-muted-foreground shrink-0" />

@@ -209,7 +209,7 @@ export default function MirowatchPage() {
           <Eye className="w-5 h-5 text-primary" />
         </div>
         <div>
-          <h1 className="text-2xl font-bold tracking-tight" data-testid="text-mirowatch-title">Mirowatch</h1>
+          <h1 className="text-2xl font-bold tracking-tight" data-testid="text-mirowatch-title">MiroWatch</h1>
           <p className="text-sm text-muted-foreground">Activity monitoring across all team members</p>
         </div>
         <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
