@@ -45,8 +45,110 @@ interface NewPlaceResult {
   rating?: number;
   userRatingCount?: number;
   businessStatus?: string;
+  types?: string[];
+  primaryType?: string;
   addressComponents?: { longText: string; shortText: string; types: string[] }[];
   reviews?: NewPlaceReview[];
+}
+
+const GOOGLE_TYPE_CATEGORIES: Record<string, string[]> = {
+  food: ["restaurant", "food", "meal_delivery", "meal_takeaway", "bakery", "cafe", "bar", "fast_food_restaurant", "pizza_restaurant", "hamburger_restaurant", "sushi_restaurant", "chinese_restaurant", "italian_restaurant", "mexican_restaurant", "seafood_restaurant", "steak_house", "ice_cream_shop", "sandwich_shop", "coffee_shop", "tea_house", "juice_shop", "food_court", "buffet_restaurant"],
+  fitness: ["gym", "health", "fitness_center", "yoga_studio", "pilates_studio", "sports_complex", "swimming_pool", "martial_arts_school"],
+  medical: ["doctor", "hospital", "health", "dentist", "pharmacy", "physiotherapist", "veterinary_care", "medical_lab", "optician", "chiropractor"],
+  education: ["school", "university", "library", "preschool", "primary_school", "secondary_school", "training_institute"],
+  childcare: ["preschool", "school", "child_care_agency", "day_care_center", "kindergarten"],
+  automotive: ["car_dealer", "car_repair", "car_wash", "gas_station", "auto_parts_store", "car_rental"],
+  retail: ["store", "shop", "shopping_mall", "supermarket", "grocery_store", "convenience_store", "department_store", "clothing_store", "shoe_store", "electronics_store", "furniture_store", "hardware_store", "book_store", "pet_store", "gift_shop", "jewelry_store", "liquor_store"],
+  beauty: ["beauty_salon", "hair_salon", "hair_care", "spa", "nail_salon", "barber_shop"],
+  lodging: ["lodging", "hotel", "motel", "bed_and_breakfast", "resort_hotel", "extended_stay_hotel", "hostel", "campground"],
+  finance: ["bank", "atm", "accounting", "insurance_agency", "financial_planner", "tax_preparation"],
+  legal: ["lawyer", "law_firm", "notary_public", "legal_services"],
+  realestate: ["real_estate_agency", "real_estate_agent", "moving_company", "storage"],
+  cleaning: ["laundry", "dry_cleaning", "house_cleaning_service", "cleaning_service", "janitorial_service", "carpet_cleaning_service", "window_cleaning_service"],
+  construction: ["general_contractor", "electrician", "plumber", "roofing_contractor", "painter", "carpenter", "hvac_contractor", "landscaper"],
+  religious: ["church", "mosque", "synagogue", "hindu_temple", "buddhist_temple", "place_of_worship"],
+  entertainment: ["movie_theater", "amusement_park", "bowling_alley", "night_club", "casino", "aquarium", "zoo", "art_gallery", "museum"],
+};
+
+const EXCLUDED_TYPES = new Set([
+  "political", "locality", "sublocality", "administrative_area_level_1",
+  "administrative_area_level_2", "country", "postal_code", "route",
+  "street_address", "intersection", "natural_feature", "geocode",
+]);
+
+function getExpectedTypeCategory(businessType: string): string[] {
+  const lower = businessType.toLowerCase();
+  const matchedTypes: string[] = [];
+
+  for (const [category, types] of Object.entries(GOOGLE_TYPE_CATEGORIES)) {
+    if (lower.includes(category) || types.some(t => lower.includes(t.replace(/_/g, " ")))) {
+      matchedTypes.push(...types);
+    }
+  }
+
+  const directMatches: string[] = [];
+  for (const types of Object.values(GOOGLE_TYPE_CATEGORIES)) {
+    for (const t of types) {
+      if (lower.includes(t.replace(/_/g, " ")) || t.replace(/_/g, " ").includes(lower)) {
+        directMatches.push(t);
+      }
+    }
+  }
+
+  return [...new Set([...matchedTypes, ...directMatches])];
+}
+
+function preFilterByGoogleTypes(
+  leads: Array<{ businessName: string; googleTypes?: string[]; businessStatus?: string | null }>,
+  businessType: string
+): { passed: typeof leads; filtered: typeof leads } {
+  const expectedTypes = getExpectedTypeCategory(businessType);
+  if (expectedTypes.length === 0) {
+    return { passed: leads, filtered: [] };
+  }
+
+  const passed: typeof leads = [];
+  const filtered: typeof leads = [];
+
+  for (const lead of leads) {
+    if (!lead.googleTypes || lead.googleTypes.length === 0) {
+      passed.push(lead);
+      continue;
+    }
+
+    const hasExcludedOnly = lead.googleTypes.every(t => EXCLUDED_TYPES.has(t) || t === "point_of_interest" || t === "establishment");
+    if (hasExcludedOnly) {
+      passed.push(lead);
+      continue;
+    }
+
+    const meaningfulTypes = lead.googleTypes.filter(t => !EXCLUDED_TYPES.has(t) && t !== "point_of_interest" && t !== "establishment");
+    const hasTypeMatch = meaningfulTypes.some(t => expectedTypes.includes(t));
+    const hasRelatedCategory = meaningfulTypes.some(mt => {
+      for (const [, types] of Object.entries(GOOGLE_TYPE_CATEGORIES)) {
+        if (types.includes(mt)) {
+          return types.some(ct => expectedTypes.includes(ct));
+        }
+      }
+      return false;
+    });
+
+    if (hasTypeMatch || hasRelatedCategory) {
+      passed.push(lead);
+    } else {
+      filtered.push(lead);
+    }
+  }
+
+  return { passed, filtered };
+}
+
+function haversineDistance(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 3959;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLng = (lng2 - lng1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 export async function expandKeywords(businessType: string, existingFeedback?: { keyword: string; useful: boolean }[]): Promise<string[]> {
@@ -170,6 +272,8 @@ async function searchPlacesNewAPI(
     "places.rating",
     "places.userRatingCount",
     "places.businessStatus",
+    "places.types",
+    "places.primaryType",
     "places.addressComponents",
     "places.reviews",
   ].join(",");
@@ -618,19 +722,28 @@ interface AIValidationResult {
 }
 
 async function aiValidateLeads(
-  leads: { businessName: string; phone: string | null; businessType: string }[],
+  leads: { businessName: string; phone: string | null; businessType: string; googleTypes?: string[]; rating?: number | null; totalRatings?: number | null; businessStatus?: string | null; city?: string | null; state?: string | null }[],
   businessType: string
 ): Promise<AIValidationResult[]> {
   const batchData = leads.map((l, i) => ({
     index: i,
     name: l.businessName,
     phone: l.phone || "N/A",
+    googleCategories: l.googleTypes && l.googleTypes.length > 0 ? l.googleTypes.join(", ") : "unknown",
+    rating: l.rating ?? "N/A",
+    reviewCount: l.totalRatings ?? "N/A",
+    status: l.businessStatus || "OPERATIONAL",
+    location: l.city && l.state ? `${l.city}, ${l.state}` : "unknown",
   }));
 
-  const prompt = `You are a business data validation expert. Given a target business type and a list of businesses, determine for each:
-1. Does the business name match or relate to the target business type "${businessType}"? (e.g., "Planet Fitness" matches "gym", but "Planet Pizza" does not)
-2. Is the phone number format valid? (valid US formats: 10+ digits, with or without country code, dashes, parentheses)
-3. Confidence score: "high" if clearly matches, "medium" if possibly matches, "low" if clearly does NOT match the business type.
+  const prompt = `You are a business data validation expert. Given a target business type and a list of businesses with their Google Maps metadata, determine for each:
+1. Does the business match the target type "${businessType}"? Consider:
+   - The business NAME (e.g., "Planet Fitness" matches "gym", "Planet Pizza" does not)
+   - Google's own CATEGORIES (googleCategories field) — these are Google's classification of the business. If Google categorizes it as matching the target type, that's strong evidence.
+   - If name is ambiguous but Google categories confirm the match, mark as matching.
+2. Is the phone number format valid? (valid US formats: 10+ digits)
+3. Is the business likely active? Consider: status should be OPERATIONAL, having some reviews suggests activity, very low ratings (<2.0) with few reviews may indicate issues.
+4. Confidence: "high" if name AND categories clearly match, "medium" if either name or categories suggest a match, "low" if neither matches the business type.
 
 Return a JSON object with key "results" containing an array of objects with these fields:
 - index (number)
@@ -704,15 +817,46 @@ async function aiEnrichContact(website: string, businessName: string): Promise<A
     const html = await fetchPage(baseUrl);
     if (!html) return result;
 
-    const relevantContent = stripHtmlToRelevantContent(html, 2000);
-    if (relevantContent.length < 50) return result;
+    let combinedContent = stripHtmlToRelevantContent(html, 1500);
+
+    const contactPaths = ["/contact", "/contact-us", "/about", "/about-us", "/team", "/staff", "/our-team"];
+    const linkMatches = Array.from(html.matchAll(/href=["']([^"']*(?:contact|about|team|staff|our-team|meet|leadership)[^"']*)["']/gi));
+    const foundPaths = new Set<string>();
+    for (const m of linkMatches) {
+      try {
+        const href = m[1];
+        if (href.startsWith("http") && !href.includes(new URL(baseUrl).hostname)) continue;
+        const fullUrl = href.startsWith("http") ? href : new URL(href, baseUrl).toString();
+        foundPaths.add(fullUrl);
+      } catch {}
+    }
+    for (const p of contactPaths) {
+      foundPaths.add(`${baseUrl}${p}`);
+    }
+
+    const pagesToCheck = Array.from(foundPaths).slice(0, 3);
+    for (const pageUrl of pagesToCheck) {
+      if (pageUrl === baseUrl || combinedContent.length >= 3000) break;
+      const pageHtml = await fetchPage(pageUrl);
+      if (!pageHtml) continue;
+      const pageContent = stripHtmlToRelevantContent(pageHtml, 800);
+      if (pageContent.length >= 50) {
+        combinedContent += `\n\n--- Page: ${pageUrl} ---\n${pageContent}`;
+      }
+    }
+
+    if (combinedContent.length > 3500) {
+      combinedContent = combinedContent.substring(0, 3500);
+    }
+
+    if (combinedContent.length < 50) return result;
 
     const response = await queryAIML(
       AIML_MODELS.GPT4O_MINI,
       [
         {
           role: "system",
-          content: `You are a data extraction specialist. Given raw text content from a business website, extract contact information. Return ONLY valid JSON with these fields:
+          content: `You are a data extraction specialist. Given raw text content from multiple pages of a business website (homepage + contact/about/team pages), extract contact information. Return ONLY valid JSON with these fields:
 - "email": the best business contact email (not generic noreply/support tickets), or null
 - "dmName": the first name of the owner, founder, CEO, president, or decision maker, or null
 - "instagram": Instagram handle (with @), or null
@@ -723,10 +867,10 @@ Only include values you are confident about from the text. Do not guess or fabri
         },
         {
           role: "user",
-          content: `Business: "${businessName}"\nWebsite: ${baseUrl}\n\nPage content:\n${relevantContent}`
+          content: `Business: "${businessName}"\nWebsite: ${baseUrl}\n\nPage content:\n${combinedContent}`
         }
       ],
-      { maxTokens: 256, temperature: 0.1, responseFormat: { type: "json_object" }, timeout: 15000 }
+      { maxTokens: 256, temperature: 0.1, responseFormat: { type: "json_object" }, timeout: 20000 }
     );
 
     const parsed = JSON.parse(response);
@@ -803,6 +947,8 @@ export async function runScrape(
       website: string | null; dmName: string | null; instagram: string | null;
       facebook: string | null; linkedin: string | null; source: string | null; placeId: string | null;
       rating: number | null; totalRatings: number | null; businessStatus: string | null;
+      googleTypes: string | null; qualityScore: number | null;
+      _googleTypesArr?: string[]; _latitude?: number; _longitude?: number;
       _reviews?: NewPlaceReview[]; _legacyReviews?: LegacyReview[];
     }> = [];
 
@@ -829,6 +975,8 @@ export async function runScrape(
 
             const reviewDmName = extractDmNameFromGoogleReviews(place.reviews, undefined);
 
+            const placeTypes = place.types || (place.primaryType ? [place.primaryType] : []);
+
             allLeads.push({
               sessionId,
               businessName: place.displayName?.text || "Unknown",
@@ -848,6 +996,11 @@ export async function runScrape(
               rating: place.rating || null,
               totalRatings: place.userRatingCount || null,
               businessStatus: place.businessStatus || null,
+              googleTypes: placeTypes.length > 0 ? placeTypes.join(",") : null,
+              qualityScore: null,
+              _googleTypesArr: placeTypes,
+              _latitude: place.location?.latitude,
+              _longitude: place.location?.longitude,
               _reviews: place.reviews,
             });
           }
@@ -879,6 +1032,9 @@ export async function runScrape(
 
           const reviewDmName = extractDmNameFromGoogleReviews(undefined, details?.reviews);
 
+          const legacyLat = place.geometry?.location?.lat || details?.geometry?.location?.lat;
+          const legacyLng = place.geometry?.location?.lng || details?.geometry?.location?.lng;
+
           allLeads.push({
             sessionId,
             businessName: details?.name || place.name,
@@ -898,6 +1054,10 @@ export async function runScrape(
             rating: details?.rating || place.rating || null,
             totalRatings: details?.user_ratings_total || place.user_ratings_total || null,
             businessStatus: details?.business_status || place.business_status || null,
+            googleTypes: null,
+            qualityScore: null,
+            _latitude: legacyLat,
+            _longitude: legacyLng,
             _legacyReviews: details?.reviews,
           });
         }
@@ -905,16 +1065,40 @@ export async function runScrape(
       }
     }
 
-    const filteredLeads = allLeads.filter(lead => {
+    let filteredLeads = allLeads.filter(lead => {
+      if (lead.businessStatus === "CLOSED_PERMANENTLY") return false;
+      return true;
+    });
+    const closedCount = allLeads.length - filteredLeads.length;
+    if (closedCount > 0) {
+      console.log(`[Miroscrape] Filtered out ${closedCount} permanently closed businesses`);
+    }
+
+    const geoFilteredLeads = filteredLeads.filter(lead => {
+      if (lead._latitude != null && lead._longitude != null) {
+        const dist = haversineDistance(location.lat, location.lng, lead._latitude, lead._longitude);
+        if (dist > 15) return false;
+      }
       if (!lead.zipCode) return false;
       return lead.zipCode.trim().startsWith(zipCode.trim());
     });
-    const removedCount = allLeads.length - filteredLeads.length;
-    if (removedCount > 0) {
-      console.log(`[Miroscrape] Filtered out ${removedCount} leads outside zip code ${zipCode} (${allLeads.length} → ${filteredLeads.length})`);
+    const geoRemovedCount = filteredLeads.length - geoFilteredLeads.length;
+    if (geoRemovedCount > 0) {
+      console.log(`[Miroscrape] Geo-filtered out ${geoRemovedCount} leads outside zip area (${filteredLeads.length} -> ${geoFilteredLeads.length})`);
     }
+    filteredLeads = geoFilteredLeads;
+
+    const { passed: typeFilteredLeads, filtered: typeRejected } = preFilterByGoogleTypes(filteredLeads, businessType);
+    if (typeRejected.length > 0) {
+      console.log(`[Miroscrape] Google type pre-filter removed ${typeRejected.length} irrelevant leads (${filteredLeads.length} -> ${typeFilteredLeads.length})`);
+      for (const r of typeRejected.slice(0, 5)) {
+        console.log(`  - "${r.businessName}" types: [${r._googleTypesArr?.join(", ") || "none"}]`);
+      }
+    }
+    filteredLeads = typeFilteredLeads;
 
     let finalLeads = filteredLeads;
+    const validationConfidences: Map<number, string> = new Map();
 
     if (isAIMLConfigured() && filteredLeads.length > 0) {
       onProgress?.({ phase: "ai_validation", current: 0, total: filteredLeads.length, message: `AI validating ${filteredLeads.length} leads...` });
@@ -928,6 +1112,12 @@ export async function runScrape(
           businessName: l.businessName,
           phone: l.phone,
           businessType,
+          googleTypes: l._googleTypesArr || [],
+          rating: l.rating,
+          totalRatings: l.totalRatings,
+          businessStatus: l.businessStatus,
+          city: l.city,
+          state: l.state,
         }));
         const results = await aiValidateLeads(batchInput, businessType);
         validationResults.push(...results);
@@ -938,12 +1128,13 @@ export async function runScrape(
       finalLeads = filteredLeads.filter((_, idx) => {
         const validation = validationResults[idx];
         if (!validation) return true;
+        validationConfidences.set(idx, validation.confidence);
         if (validation.confidence === "low" && !validation.matches) return false;
         return true;
       });
       const aiRemovedCount = beforeCount - finalLeads.length;
       if (aiRemovedCount > 0) {
-        console.log(`[Miroscrape] AI validation filtered out ${aiRemovedCount} irrelevant leads (${beforeCount} → ${finalLeads.length})`);
+        console.log(`[Miroscrape] AI validation filtered out ${aiRemovedCount} irrelevant leads (${beforeCount} -> ${finalLeads.length})`);
       }
     }
 
@@ -1004,8 +1195,48 @@ export async function runScrape(
         }
       }
 
+      onProgress?.({ phase: "scoring", current: 0, total: finalLeads.length, message: "Calculating lead quality scores..." });
+      for (const lead of finalLeads) {
+        let score = 5;
+
+        if (lead.rating != null) {
+          if (lead.rating >= 4.5) score += 1;
+          else if (lead.rating >= 4.0) score += 0.5;
+          else if (lead.rating < 3.0) score -= 1;
+        }
+
+        if (lead.totalRatings != null) {
+          if (lead.totalRatings >= 50) score += 1;
+          else if (lead.totalRatings >= 10) score += 0.5;
+          else if (lead.totalRatings === 0) score -= 0.5;
+        }
+
+        if (lead.email) score += 1;
+        if (lead.dmName) score += 0.5;
+        if (lead.phone) score += 0.5;
+        if (lead.website) score += 0.5;
+
+        const idx = filteredLeads.indexOf(lead);
+        const confidence = validationConfidences.get(idx);
+        if (confidence === "high") score += 0.5;
+        else if (confidence === "medium") score += 0;
+        else if (confidence === "low") score -= 1;
+
+        if (lead._latitude != null && lead._longitude != null) {
+          const dist = haversineDistance(location.lat, location.lng, lead._latitude, lead._longitude);
+          if (dist <= 3) score += 0.5;
+          else if (dist > 10) score -= 0.5;
+        }
+
+        if (lead.businessStatus === "CLOSED_TEMPORARILY") score -= 1;
+
+        lead.qualityScore = Math.max(1, Math.min(10, Math.round(score)));
+      }
+
+      finalLeads.sort((a, b) => (b.qualityScore || 0) - (a.qualityScore || 0));
+
       onProgress?.({ phase: "saving", current: 0, total: 1, message: "Saving results..." });
-      const leadsToSave = finalLeads.map(({ _reviews, _legacyReviews, ...lead }) => lead);
+      const leadsToSave = finalLeads.map(({ _reviews, _legacyReviews, _googleTypesArr, _latitude, _longitude, ...lead }) => lead);
       await storage.createScrapedLeads(leadsToSave);
     }
 

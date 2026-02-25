@@ -914,6 +914,8 @@ export const scrapedLeads = pgTable("scraped_leads", {
   rating: real("rating"),
   totalRatings: integer("total_ratings"),
   businessStatus: text("business_status"),
+  googleTypes: text("google_types"),
+  qualityScore: integer("quality_score"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

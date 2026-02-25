@@ -601,6 +601,7 @@ export default function MiroscrapePage() {
                 <thead>
                   <tr className="border-b bg-muted/50">
                     <th className="text-left p-3 font-medium">#</th>
+                    <th className="text-left p-3 font-medium whitespace-nowrap">Score</th>
                     <th className="text-left p-3 font-medium whitespace-nowrap">Business Name</th>
                     <th className="text-left p-3 font-medium whitespace-nowrap">Phone Number</th>
                     <th className="text-left p-3 font-medium">Town</th>
@@ -617,6 +618,23 @@ export default function MiroscrapePage() {
                   {displayLeads.map((lead, idx) => (
                     <tr key={lead.id} className="border-b hover:bg-muted/30 transition-colors" data-testid={`row-lead-${lead.id}`}>
                       <td className="p-3 text-muted-foreground">{idx + 1}</td>
+                      <td className="p-3" data-testid={`score-lead-${lead.id}`}>
+                        {lead.qualityScore ? (
+                          <Badge
+                            variant="outline"
+                            className={`text-xs font-bold ${
+                              lead.qualityScore >= 8 ? "border-green-500 text-green-500 bg-green-500/10" :
+                              lead.qualityScore >= 6 ? "border-yellow-500 text-yellow-500 bg-yellow-500/10" :
+                              lead.qualityScore >= 4 ? "border-orange-500 text-orange-500 bg-orange-500/10" :
+                              "border-red-500 text-red-500 bg-red-500/10"
+                            }`}
+                          >
+                            {lead.qualityScore}/10
+                          </Badge>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
                       <td className="p-3 font-medium whitespace-nowrap">{lead.businessName}</td>
                       <td className="p-3 whitespace-nowrap">
                         {lead.phone ? (
