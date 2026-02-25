@@ -501,7 +501,7 @@ export default function NigerianTeamPage() {
   const savePermsMutation = useMutation({
     mutationFn: async () => {
       const permList = buildPermListFromMap(permMap);
-      await apiRequest("PUT", `/api/admin/users/${permUserId}/permissions`, { permissions: permList });
+      await apiRequest("POST", `/api/admin/users/${permUserId}/permissions`, { permissions: permList });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users", permUserId, "permissions"] });
