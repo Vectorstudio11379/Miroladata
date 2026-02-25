@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -93,47 +93,87 @@ export default function PartnerQuestionnaire() {
   const { toast } = useToast();
   const [form, setForm] = useState<FormData>(emptyForm);
   const [initialized, setInitialized] = useState(false);
+  const [autoSaveStatus, setAutoSaveStatus] = useState<"" | "saving" | "saved">("");
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const formRef = useRef<FormData>(emptyForm);
 
-  const { data: questionnaire, isLoading } = useQuery<PartnerQuestionnaire | null>({
+  const { data: questionnaire, isLoading, isFetched } = useQuery<PartnerQuestionnaire | null>({
     queryKey: ["/api/partner-questionnaire"],
   });
 
   useEffect(() => {
-    if (questionnaire && !initialized) {
-      setForm({
-        serviceType: questionnaire.serviceType || "",
-        companyOrIndividual: questionnaire.companyOrIndividual || "",
-        companyName: questionnaire.companyName || "",
-        mainEmail: questionnaire.mainEmail || "",
-        mainPhone: questionnaire.mainPhone || "",
-        mailingAddress: questionnaire.mailingAddress || "",
-        mailingZip: questionnaire.mailingZip || "",
-        yearOfFormation: questionnaire.yearOfFormation || "",
-        companyType: questionnaire.companyType || "",
-        cleaningStaffSize: questionnaire.cleaningStaffSize || "",
-        employeeType: questionnaire.employeeType || "",
-        startAvailability: questionnaire.startAvailability || "",
-        servicesProvided: questionnaire.servicesProvided || [],
-        facilityTypes: questionnaire.facilityTypes || [],
-        township: questionnaire.township || "",
-        operatingDays: questionnaire.operatingDays || [],
-        available247: questionnaire.available247 || false,
-        operatingHours: questionnaire.operatingHours || "",
-        mainContactName: questionnaire.mainContactName || "",
-        mainContactPosition: questionnaire.mainContactPosition || "",
-        mainContactPhone: questionnaire.mainContactPhone || "",
-        mainContactEmail: questionnaire.mainContactEmail || "",
-        secondaryContactName: questionnaire.secondaryContactName || "",
-        secondaryContactPosition: questionnaire.secondaryContactPosition || "",
-        secondaryContactPhone: questionnaire.secondaryContactPhone || "",
-        secondaryContactEmail: questionnaire.secondaryContactEmail || "",
-        references: (questionnaire as any).references || "",
-        referencePhone: questionnaire.referencePhone || "",
-        partnershipExpectations: questionnaire.partnershipExpectations || "",
-      });
+    if (isFetched && !initialized) {
+      if (questionnaire) {
+        setForm({
+          serviceType: questionnaire.serviceType || "",
+          companyOrIndividual: questionnaire.companyOrIndividual || "",
+          companyName: questionnaire.companyName || "",
+          mainEmail: questionnaire.mainEmail || "",
+          mainPhone: questionnaire.mainPhone || "",
+          mailingAddress: questionnaire.mailingAddress || "",
+          mailingZip: questionnaire.mailingZip || "",
+          yearOfFormation: questionnaire.yearOfFormation || "",
+          companyType: questionnaire.companyType || "",
+          cleaningStaffSize: questionnaire.cleaningStaffSize || "",
+          employeeType: questionnaire.employeeType || "",
+          startAvailability: questionnaire.startAvailability || "",
+          servicesProvided: questionnaire.servicesProvided || [],
+          facilityTypes: questionnaire.facilityTypes || [],
+          township: questionnaire.township || "",
+          operatingDays: questionnaire.operatingDays || [],
+          available247: questionnaire.available247 || false,
+          operatingHours: questionnaire.operatingHours || "",
+          mainContactName: questionnaire.mainContactName || "",
+          mainContactPosition: questionnaire.mainContactPosition || "",
+          mainContactPhone: questionnaire.mainContactPhone || "",
+          mainContactEmail: questionnaire.mainContactEmail || "",
+          secondaryContactName: questionnaire.secondaryContactName || "",
+          secondaryContactPosition: questionnaire.secondaryContactPosition || "",
+          secondaryContactPhone: questionnaire.secondaryContactPhone || "",
+          secondaryContactEmail: questionnaire.secondaryContactEmail || "",
+          references: (questionnaire as any).references || "",
+          referencePhone: questionnaire.referencePhone || "",
+          partnershipExpectations: questionnaire.partnershipExpectations || "",
+        });
+      }
       setInitialized(true);
     }
-  }, [questionnaire, initialized]);
+  }, [isFetched, initialized]);
+
+  useEffect(() => {
+    formRef.current = form;
+  }, [form]);
+
+  const saveFormToServer = useCallback(async (formData: FormData, silent = false, skipInvalidate = false) => {
+    try {
+      await apiRequest("POST", "/api/partner-questionnaire", formData);
+      if (!skipInvalidate) {
+        queryClient.invalidateQueries({ queryKey: ["/api/partner-questionnaire"] });
+      }
+      return true;
+    } catch (err: any) {
+      if (!silent) {
+        toast({ title: "Error saving", description: err.message, variant: "destructive" });
+      }
+      return false;
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    if (!initialized) return;
+    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    autoSaveTimerRef.current = setTimeout(async () => {
+      setAutoSaveStatus("saving");
+      const success = await saveFormToServer(formRef.current, true, true);
+      setAutoSaveStatus(success ? "saved" : "");
+      if (success) {
+        setTimeout(() => setAutoSaveStatus(""), 3000);
+      }
+    }, 3000);
+    return () => {
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    };
+  }, [form, initialized, saveFormToServer]);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -150,6 +190,7 @@ export default function PartnerQuestionnaire() {
 
   const submitMutation = useMutation({
     mutationFn: async () => {
+      await apiRequest("POST", "/api/partner-questionnaire", form);
       await apiRequest("POST", "/api/partner-questionnaire/submit", form);
     },
     onSuccess: () => {
@@ -167,6 +208,7 @@ export default function PartnerQuestionnaire() {
       if (file.size > 10 * 1024 * 1024) {
         throw new Error("File is too large. Maximum size is 10MB.");
       }
+      await apiRequest("POST", "/api/partner-questionnaire", formRef.current);
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 120000);
       try {
@@ -610,15 +652,22 @@ export default function PartnerQuestionnaire() {
           </CardContent>
         </Card>
 
-        <div className="flex flex-col sm:flex-row gap-3 pb-8">
-          <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending} className="flex-1 border-neutral-600 text-white hover:bg-neutral-800" data-testid="button-save-draft">
-            {saveMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            Save Draft
-          </Button>
-          <Button onClick={handleSubmit} disabled={submitMutation.isPending} className="flex-1 bg-red-600 hover:bg-red-700 text-white font-semibold" data-testid="button-submit-questionnaire">
-            {submitMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            {isResubmit ? "Resubmit" : "Submit Questionnaire"}
-          </Button>
+        <div className="space-y-2 pb-8">
+          {autoSaveStatus && (
+            <p className="text-xs text-center text-neutral-400" data-testid="text-autosave-status">
+              {autoSaveStatus === "saving" ? "Saving..." : "All changes saved"}
+            </p>
+          )}
+          <div className="flex flex-col sm:flex-row gap-3">
+            <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending} className="flex-1 border-neutral-600 text-white hover:bg-neutral-800" data-testid="button-save-draft">
+              {saveMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Save Draft
+            </Button>
+            <Button onClick={handleSubmit} disabled={submitMutation.isPending} className="flex-1 bg-red-600 hover:bg-red-700 text-white font-semibold" data-testid="button-submit-questionnaire">
+              {submitMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              {isResubmit ? "Resubmit" : "Submit Questionnaire"}
+            </Button>
+          </div>
         </div>
       </div>
     </div>
