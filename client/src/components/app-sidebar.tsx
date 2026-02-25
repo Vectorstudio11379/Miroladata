@@ -30,7 +30,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -509,6 +509,14 @@ export function AppSidebar() {
                         {chatUnread.total}
                       </Badge>
                     )}
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild data-active={location === "/tasks"}>
+                  <Link href="/tasks" data-testid="link-tasks">
+                    <ListTodo className="w-4 h-4" />
+                    <span>Tasks</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

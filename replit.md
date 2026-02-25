@@ -52,6 +52,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **MiroChat Real-Time Features:** Enhanced chat with Server-Sent Events (SSE) for typing indicators, read receipts, and real-time notifications.
 -   **Nigerian Payment Tracker:** Full payment logging system for US and Nigerian regions with receipt uploads, categorization, currency selection, and comprehensive interactive statistics using Recharts.
 -   **Nigerian Team Privacy:** Granular privacy controls ensuring only relevant information is visible based on hierarchy level.
+-   **Task Management:** Admin-assigned task system with US/Nigerian team selection, priority levels (low/medium/high/urgent), due dates, status tracking (pending/in_progress/completed), watcher-based completion notifications via SSE, and a dashboard panel showing pending tasks with quick-complete buttons.
 
 ## External Dependencies
 -   **Vite:** Frontend build tool.

@@ -1,16 +1,19 @@
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import type { Task } from "@shared/schema";
 import {
   Building2, AlertTriangle, Phone, Briefcase, FileSpreadsheet,
   Calendar, Quote, ArrowRight, MapPin, Users, BarChart3,
   AlertCircle, CheckCircle2, XCircle, Clock, TrendingUp,
-  Plus, Trophy, Map,
+  Plus, Trophy, Map, ListTodo, Check,
 } from "lucide-react";
 
 const MOTIVATIONAL_MESSAGES = [
@@ -192,6 +195,8 @@ export default function Dashboard() {
               </Card>
             </Link>
           )}
+
+          <MyTasksPanel />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {perms?.hasCleaningOps && data.operationsPanel && (
@@ -501,6 +506,108 @@ function DataPanel({ data }: { data: NonNullable<DashboardData["dataPanel"]> }) 
             </div>
           </>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+type EnrichedTask = Task & { createdByName: string; assignedToName: string };
+
+function MyTasksPanel() {
+  const { toast } = useToast();
+  const { data: pendingTasks, isLoading } = useQuery<EnrichedTask[]>({
+    queryKey: ["/api/tasks/my-pending"],
+  });
+
+  const completeMutation = useMutation({
+    mutationFn: async (taskId: number) => {
+      await apiRequest("PATCH", `/api/tasks/${taskId}`, { status: "completed" });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tasks/my-pending"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tasks"] });
+      toast({ title: "Task completed" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Failed to complete task", description: err.message, variant: "destructive" });
+    },
+  });
+
+  if (isLoading) return null;
+  if (!pendingTasks || pendingTasks.length === 0) return null;
+
+  const priorityColors: Record<string, string> = {
+    urgent: "bg-red-500/10 text-red-500 border-red-500/20",
+    high: "bg-orange-500/10 text-orange-500 border-orange-500/20",
+    medium: "bg-yellow-500/10 text-yellow-500 border-yellow-500/20",
+    low: "bg-green-500/10 text-green-500 border-green-500/20",
+  };
+
+  return (
+    <Card data-testid="panel-my-tasks">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle className="text-base flex items-center gap-2">
+            <ListTodo className="w-4 h-4 text-primary" />
+            My Tasks
+            <Badge variant="secondary" className="ml-1" data-testid="badge-task-count">{pendingTasks.length}</Badge>
+          </CardTitle>
+          <Link href="/tasks">
+            <Button variant="ghost" size="sm" className="text-xs" data-testid="link-view-all-tasks">
+              View All <ArrowRight className="w-3 h-3 ml-1" />
+            </Button>
+          </Link>
+        </div>
+      </CardHeader>
+      <CardContent className="pt-0">
+        <div className="space-y-2">
+          {pendingTasks.map((task) => (
+            <div
+              key={task.id}
+              className="flex items-center gap-3 p-2 rounded-md bg-muted/30"
+              data-testid={`task-item-${task.id}`}
+            >
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Link href="/tasks">
+                    <span className="text-sm font-medium hover:underline cursor-pointer truncate" data-testid={`link-task-${task.id}`}>
+                      {task.title}
+                    </span>
+                  </Link>
+                  <Badge
+                    variant="outline"
+                    className={`text-[10px] shrink-0 ${priorityColors[task.priority] || ""}`}
+                    data-testid={`badge-priority-${task.id}`}
+                  >
+                    {task.priority}
+                  </Badge>
+                  {task.status === "in_progress" && (
+                    <Badge variant="outline" className="text-[10px] shrink-0 bg-blue-500/10 text-blue-500 border-blue-500/20" data-testid={`badge-status-${task.id}`}>
+                      in progress
+                    </Badge>
+                  )}
+                </div>
+                {task.dueDate && (
+                  <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
+                    <Clock className="w-3 h-3" />
+                    Due: {task.dueDate}
+                  </p>
+                )}
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="shrink-0"
+                disabled={completeMutation.isPending}
+                onClick={() => completeMutation.mutate(task.id)}
+                data-testid={`button-complete-task-${task.id}`}
+              >
+                <Check className="w-3 h-3 mr-1" />
+                Done
+              </Button>
+            </div>
+          ))}
+        </div>
       </CardContent>
     </Card>
   );

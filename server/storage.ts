@@ -68,6 +68,9 @@ import {
   type Notification, type InsertNotification,
   salesCallAttempts,
   type SalesCallAttempt, type InsertSalesCallAttempt,
+  tasks, taskWatchers,
+  type Task, type InsertTask,
+  type TaskWatcher, type InsertTaskWatcher,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -360,6 +363,19 @@ export interface IStorage {
   createSalesCallAttempt(data: InsertSalesCallAttempt): Promise<SalesCallAttempt>;
   getSalesCallAttempts(walkthroughId?: number): Promise<SalesCallAttempt[]>;
   deleteSalesCallAttempt(id: number): Promise<void>;
+
+  createTask(data: InsertTask): Promise<Task>;
+  getTaskById(id: number): Promise<Task | undefined>;
+  getTasksByAssignee(userId: number): Promise<Task[]>;
+  getTasksByCreator(userId: number): Promise<Task[]>;
+  getAllTasks(): Promise<Task[]>;
+  getPendingTasksByAssignee(userId: number): Promise<Task[]>;
+  updateTask(id: number, data: Partial<Task>): Promise<Task | undefined>;
+  deleteTask(id: number): Promise<void>;
+  addTaskWatchers(taskId: number, userIds: number[]): Promise<TaskWatcher[]>;
+  getTaskWatchers(taskId: number): Promise<TaskWatcher[]>;
+  removeTaskWatcher(taskId: number, userId: number): Promise<void>;
+  clearTaskWatchers(taskId: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1929,6 +1945,61 @@ export class DatabaseStorage implements IStorage {
 
   async deleteSalesCallAttempt(id: number): Promise<void> {
     await db.delete(salesCallAttempts).where(eq(salesCallAttempts.id, id));
+  }
+
+  async createTask(data: InsertTask): Promise<Task> {
+    const [task] = await db.insert(tasks).values(data).returning();
+    return task;
+  }
+
+  async getTaskById(id: number): Promise<Task | undefined> {
+    const [task] = await db.select().from(tasks).where(eq(tasks.id, id));
+    return task;
+  }
+
+  async getTasksByAssignee(userId: number): Promise<Task[]> {
+    return db.select().from(tasks).where(eq(tasks.assignedToId, userId)).orderBy(desc(tasks.createdAt));
+  }
+
+  async getTasksByCreator(userId: number): Promise<Task[]> {
+    return db.select().from(tasks).where(eq(tasks.createdById, userId)).orderBy(desc(tasks.createdAt));
+  }
+
+  async getAllTasks(): Promise<Task[]> {
+    return db.select().from(tasks).orderBy(desc(tasks.createdAt));
+  }
+
+  async getPendingTasksByAssignee(userId: number): Promise<Task[]> {
+    return db.select().from(tasks)
+      .where(and(eq(tasks.assignedToId, userId), or(eq(tasks.status, "pending"), eq(tasks.status, "in_progress"))))
+      .orderBy(desc(tasks.createdAt));
+  }
+
+  async updateTask(id: number, data: Partial<Task>): Promise<Task | undefined> {
+    const [task] = await db.update(tasks).set(data).where(eq(tasks.id, id)).returning();
+    return task;
+  }
+
+  async deleteTask(id: number): Promise<void> {
+    await db.delete(tasks).where(eq(tasks.id, id));
+  }
+
+  async addTaskWatchers(taskId: number, userIds: number[]): Promise<TaskWatcher[]> {
+    if (userIds.length === 0) return [];
+    const values = userIds.map(userId => ({ taskId, userId }));
+    return db.insert(taskWatchers).values(values).returning();
+  }
+
+  async getTaskWatchers(taskId: number): Promise<TaskWatcher[]> {
+    return db.select().from(taskWatchers).where(eq(taskWatchers.taskId, taskId));
+  }
+
+  async removeTaskWatcher(taskId: number, userId: number): Promise<void> {
+    await db.delete(taskWatchers).where(and(eq(taskWatchers.taskId, taskId), eq(taskWatchers.userId, userId)));
+  }
+
+  async clearTaskWatchers(taskId: number): Promise<void> {
+    await db.delete(taskWatchers).where(eq(taskWatchers.taskId, taskId));
   }
 }
 

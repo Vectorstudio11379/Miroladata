@@ -1048,3 +1048,31 @@ export const salesCallAttempts = pgTable("sales_call_attempts", {
 export const insertSalesCallAttemptSchema = createInsertSchema(salesCallAttempts).omit({ id: true, createdAt: true });
 export type SalesCallAttempt = typeof salesCallAttempts.$inferSelect;
 export type InsertSalesCallAttempt = z.infer<typeof insertSalesCallAttemptSchema>;
+
+export const tasks = pgTable("tasks", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  title: text("title").notNull(),
+  description: text("description"),
+  createdById: integer("created_by_id").references(() => users.id).notNull(),
+  assignedToId: integer("assigned_to_id").references(() => users.id).notNull(),
+  teamType: text("team_type").notNull().default("us"),
+  priority: text("priority").notNull().default("medium"),
+  status: text("status").notNull().default("pending"),
+  dueDate: text("due_date"),
+  completedAt: timestamp("completed_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertTaskSchema = createInsertSchema(tasks).omit({ id: true, createdAt: true, completedAt: true });
+export type Task = typeof tasks.$inferSelect;
+export type InsertTask = z.infer<typeof insertTaskSchema>;
+
+export const taskWatchers = pgTable("task_watchers", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  taskId: integer("task_id").references(() => tasks.id, { onDelete: "cascade" }).notNull(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+});
+
+export const insertTaskWatcherSchema = createInsertSchema(taskWatchers).omit({ id: true });
+export type TaskWatcher = typeof taskWatchers.$inferSelect;
+export type InsertTaskWatcher = z.infer<typeof insertTaskWatcherSchema>;

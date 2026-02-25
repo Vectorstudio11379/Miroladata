@@ -39,6 +39,7 @@ import MisconductTrackerPage from "@/pages/misconduct-tracker";
 import PaymentTrackerPage from "@/pages/payment-tracker";
 import QualityChecksPage from "@/pages/quality-checks";
 import MiroChatPage from "@/pages/mirochat";
+import TasksPage from "@/pages/tasks";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function ChangeUsernameScreen() {
@@ -174,6 +175,7 @@ function AuthenticatedLayout() {
               <Route path="/admin/misconduct" component={MisconductTrackerPage} />
               <Route path="/admin/payment-tracker" component={PaymentTrackerPage} />
               <Route path="/chat" component={MiroChatPage} />
+              <Route path="/tasks" component={TasksPage} />
               <Route component={NotFound} />
             </Switch>
           </main>

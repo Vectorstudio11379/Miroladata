@@ -6170,6 +6170,210 @@ ${signature}`;
     }
   });
 
+  app.get("/api/tasks/assignable-users", async (req, res) => {
+    if (!req.session?.userId) return res.status(401).json({ message: "Not authenticated" });
+    const user = await storage.getUser(req.session.userId);
+    if (!user || user.role !== "admin") return res.status(403).json({ message: "Admin only" });
+
+    const allUsers = await storage.getAllUsers();
+    const nigerianMembers = await storage.getNigerianTeamMembers();
+    const nigerianUserIds = new Set(nigerianMembers.filter(m => m.userId).map(m => m.userId!));
+
+    const result = allUsers
+      .filter(u => !u.firedAt && u.role !== "partner")
+      .map(u => ({
+        id: u.id,
+        name: u.name,
+        username: u.username,
+        role: u.role,
+        teamType: nigerianUserIds.has(u.id) ? "nigerian" : "us",
+      }));
+
+    res.json(result);
+  });
+
+  app.post("/api/tasks", async (req, res) => {
+    if (!req.session?.userId) return res.status(401).json({ message: "Not authenticated" });
+    const creator = await storage.getUser(req.session.userId);
+    if (!creator || creator.role !== "admin") return res.status(403).json({ message: "Admin only" });
+
+    const { title, description, assignedToId, teamType, priority, dueDate, watcherIds } = req.body;
+    if (!title || !assignedToId) return res.status(400).json({ message: "Title and assignee required" });
+
+    const task = await storage.createTask({
+      title,
+      description: description || null,
+      createdById: req.session.userId,
+      assignedToId,
+      teamType: teamType || "us",
+      priority: priority || "medium",
+      status: "pending",
+      dueDate: dueDate || null,
+    });
+
+    if (watcherIds && Array.isArray(watcherIds) && watcherIds.length > 0) {
+      await storage.addTaskWatchers(task.id, watcherIds);
+    }
+
+    const notification = await storage.createNotification({
+      userId: assignedToId,
+      type: "task_assigned",
+      title: "New Task Assigned",
+      message: `${creator.name} assigned you a task: "${title}"`,
+      link: "/tasks",
+    });
+    broadcastNotification(assignedToId, {
+      id: notification.id,
+      type: notification.type,
+      title: notification.title,
+      message: notification.message,
+      link: notification.link || undefined,
+    });
+
+    res.json(task);
+  });
+
+  app.get("/api/tasks", async (req, res) => {
+    if (!req.session?.userId) return res.status(401).json({ message: "Not authenticated" });
+    const user = await storage.getUser(req.session.userId);
+    if (!user) return res.status(401).json({ message: "Not authenticated" });
+
+    let taskList;
+    if (user.role === "admin") {
+      taskList = await storage.getAllTasks();
+    } else {
+      taskList = await storage.getTasksByAssignee(user.id);
+    }
+
+    const allUsers = await storage.getAllUsers();
+    const userMap = new Map(allUsers.map(u => [u.id, u.name]));
+
+    const enriched = taskList.map(t => ({
+      ...t,
+      createdByName: userMap.get(t.createdById) || "Unknown",
+      assignedToName: userMap.get(t.assignedToId) || "Unknown",
+    }));
+
+    res.json(enriched);
+  });
+
+  app.get("/api/tasks/my-pending", async (req, res) => {
+    if (!req.session?.userId) return res.status(401).json({ message: "Not authenticated" });
+    const pending = await storage.getPendingTasksByAssignee(req.session.userId);
+
+    const allUsers = await storage.getAllUsers();
+    const userMap = new Map(allUsers.map(u => [u.id, u.name]));
+
+    const enriched = pending.map(t => ({
+      ...t,
+      createdByName: userMap.get(t.createdById) || "Unknown",
+      assignedToName: userMap.get(t.assignedToId) || "Unknown",
+    }));
+
+    res.json(enriched);
+  });
+
+  app.get("/api/tasks/:id/watchers", async (req, res) => {
+    if (!req.session?.userId) return res.status(401).json({ message: "Not authenticated" });
+    const taskId = parseInt(req.params.id);
+    const watchers = await storage.getTaskWatchers(taskId);
+    res.json(watchers);
+  });
+
+  app.post("/api/tasks/:id/watchers", async (req, res) => {
+    if (!req.session?.userId) return res.status(401).json({ message: "Not authenticated" });
+    const user = await storage.getUser(req.session.userId);
+    if (!user || user.role !== "admin") return res.status(403).json({ message: "Admin only" });
+
+    const taskId = parseInt(req.params.id);
+    const { userIds } = req.body;
+    if (!Array.isArray(userIds)) return res.status(400).json({ message: "userIds array required" });
+
+    await storage.clearTaskWatchers(taskId);
+    const watchers = await storage.addTaskWatchers(taskId, userIds);
+    res.json(watchers);
+  });
+
+  app.patch("/api/tasks/:id", async (req, res) => {
+    if (!req.session?.userId) return res.status(401).json({ message: "Not authenticated" });
+    const user = await storage.getUser(req.session.userId);
+    if (!user) return res.status(401).json({ message: "Not authenticated" });
+
+    const taskId = parseInt(req.params.id);
+    const task = await storage.getTaskById(taskId);
+    if (!task) return res.status(404).json({ message: "Task not found" });
+
+    const isAdmin = user.role === "admin";
+    const isAssignee = task.assignedToId === user.id;
+    if (!isAdmin && !isAssignee) return res.status(403).json({ message: "Not authorized" });
+
+    const updateData: any = {};
+    if (isAdmin) {
+      if (req.body.title !== undefined) updateData.title = req.body.title;
+      if (req.body.description !== undefined) updateData.description = req.body.description;
+      if (req.body.assignedToId !== undefined) updateData.assignedToId = req.body.assignedToId;
+      if (req.body.teamType !== undefined) updateData.teamType = req.body.teamType;
+      if (req.body.priority !== undefined) updateData.priority = req.body.priority;
+      if (req.body.dueDate !== undefined) updateData.dueDate = req.body.dueDate;
+    }
+
+    if (req.body.status !== undefined) {
+      updateData.status = req.body.status;
+      if (req.body.status === "completed" && task.status !== "completed") {
+        updateData.completedAt = new Date();
+
+        const watchers = await storage.getTaskWatchers(taskId);
+        const completedByName = user.name;
+        for (const watcher of watchers) {
+          const n = await storage.createNotification({
+            userId: watcher.userId,
+            type: "task_completed",
+            title: "Task Completed",
+            message: `${completedByName} completed the task: "${task.title}"`,
+            link: "/tasks",
+          });
+          broadcastNotification(watcher.userId, {
+            id: n.id,
+            type: n.type,
+            title: n.title,
+            message: n.message,
+            link: n.link || undefined,
+          });
+        }
+
+        if (task.createdById !== user.id) {
+          const creatorNotif = await storage.createNotification({
+            userId: task.createdById,
+            type: "task_completed",
+            title: "Task Completed",
+            message: `${completedByName} completed the task: "${task.title}"`,
+            link: "/tasks",
+          });
+          broadcastNotification(task.createdById, {
+            id: creatorNotif.id,
+            type: creatorNotif.type,
+            title: creatorNotif.title,
+            message: creatorNotif.message,
+            link: creatorNotif.link || undefined,
+          });
+        }
+      }
+    }
+
+    const updated = await storage.updateTask(taskId, updateData);
+    res.json(updated);
+  });
+
+  app.delete("/api/tasks/:id", async (req, res) => {
+    if (!req.session?.userId) return res.status(401).json({ message: "Not authenticated" });
+    const user = await storage.getUser(req.session.userId);
+    if (!user || user.role !== "admin") return res.status(403).json({ message: "Admin only" });
+
+    const taskId = parseInt(req.params.id);
+    await storage.deleteTask(taskId);
+    res.json({ success: true });
+  });
+
   return httpServer;
 }
 
