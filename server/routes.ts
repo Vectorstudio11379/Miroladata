@@ -6102,42 +6102,106 @@ ${signature}`;
         fileType = "youtube";
         const tempDir = path.join(process.cwd(), "uploads", "mirobrain-attachments");
         if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
-        const tempFile = path.join(tempDir, `yt_${videoId}_${Date.now()}`);
+        const ts = Date.now();
+        const tempFile = path.join(tempDir, `yt_${videoId}_${ts}`);
 
         try {
-          const { execSync } = await import("child_process");
-          execSync(`yt-dlp --no-check-certificates -x --audio-format mp3 --audio-quality 5 --max-filesize 50m -o "${tempFile}.%(ext)s" "${url}" 2>&1`, {
-            timeout: 120000,
-            encoding: "utf-8",
-          });
+          const { execFileSync } = await import("child_process");
 
-          const mp3Path = `${tempFile}.mp3`;
-          if (!fs.existsSync(mp3Path)) {
-            const files = fs.readdirSync(tempDir).filter(f => f.startsWith(`yt_${videoId}_`));
-            const audioFile = files.find(f => [".mp3", ".m4a", ".wav", ".opus", ".webm"].some(e => f.endsWith(e)));
-            if (audioFile) {
-              const actualPath = path.join(tempDir, audioFile);
-              const transcription = await transcribeAudioFile(actualPath);
-              extractedText = `[YouTube Video Transcription: ${url}]\n\n${transcription}`;
-              try { fs.unlinkSync(actualPath); } catch {}
-            } else {
-              extractedText = `[Could not extract audio from YouTube video: ${url}]`;
+          const sanitizedUrl = `https://www.youtube.com/watch?v=${videoId}`;
+
+          let ytdlpOutput = "";
+          const baseArgs = [
+            "--no-check-certificates", "--no-playlist", "--no-warnings",
+            "-x", "--audio-format", "mp3", "--audio-quality", "5",
+            "--max-filesize", "50m", "-o", `${tempFile}.%(ext)s`, sanitizedUrl
+          ];
+          const ytdlpArgSets = [
+            baseArgs,
+            ["--extractor-args", "youtube:player_client=web", ...baseArgs],
+            ["--extractor-args", "youtube:player_client=android", ...baseArgs],
+          ];
+
+          let downloadSuccess = false;
+          for (const args of ytdlpArgSets) {
+            try {
+              ytdlpOutput = execFileSync("yt-dlp", args, { timeout: 180000, encoding: "utf-8", stdio: "pipe" });
+              downloadSuccess = true;
+              break;
+            } catch (cmdErr: any) {
+              ytdlpOutput = cmdErr.stderr || cmdErr.stdout || cmdErr.message || "";
+              continue;
             }
-          } else {
-            const transcription = await transcribeAudioFile(mp3Path);
-            extractedText = `[YouTube Video Transcription: ${url}]\n\n${transcription}`;
-            try { fs.unlinkSync(mp3Path); } catch {}
           }
 
-          try {
-            const infoJson = execSync(`yt-dlp --no-check-certificates --print title "${url}" 2>/dev/null`, { timeout: 15000, encoding: "utf-8" }).trim();
-            if (infoJson) title = infoJson;
-          } catch {}
+          if (!downloadSuccess) {
+            let captionText = "";
+            try {
+              const subOutput = execFileSync("yt-dlp", [
+                "--no-check-certificates", "--no-playlist",
+                "--write-auto-sub", "--sub-lang", "en",
+                "--skip-download", "--print-json",
+                "-o", tempFile, sanitizedUrl
+              ], { timeout: 60000, encoding: "utf-8", stdio: "pipe" });
+              const subFiles = fs.readdirSync(tempDir).filter(f => f.startsWith(`yt_${videoId}_${ts}`) && (f.endsWith(".vtt") || f.endsWith(".srt")));
+              if (subFiles.length > 0) {
+                const subContent = fs.readFileSync(path.join(tempDir, subFiles[0]), "utf-8");
+                captionText = subContent
+                  .replace(/WEBVTT[\s\S]*?\n\n/, "")
+                  .replace(/\d{2}:\d{2}[:\d.]*\s*-->\s*\d{2}:\d{2}[:\d.]*[^\n]*/g, "")
+                  .replace(/^\d+\s*$/gm, "")
+                  .replace(/<[^>]+>/g, "")
+                  .replace(/\n{2,}/g, "\n")
+                  .trim();
+                for (const sf of subFiles) {
+                  try { fs.unlinkSync(path.join(tempDir, sf)); } catch {}
+                }
+              }
+
+              try {
+                const infoData = JSON.parse(subOutput.split("\n").filter((l: string) => l.startsWith("{")).pop() || "{}");
+                if (infoData.title) title = infoData.title;
+              } catch {}
+            } catch {}
+
+            if (captionText && captionText.length > 50) {
+              extractedText = `[YouTube Video Captions: ${url}]\n\n${captionText}`;
+            } else {
+              throw new Error(`yt-dlp could not download audio. Output: ${ytdlpOutput.substring(0, 500)}`);
+            }
+          }
+
+          if (downloadSuccess) {
+            const mp3Path = `${tempFile}.mp3`;
+            if (!fs.existsSync(mp3Path)) {
+              const files = fs.readdirSync(tempDir).filter(f => f.startsWith(`yt_${videoId}_${ts}`));
+              const audioFile = files.find(f => [".mp3", ".m4a", ".wav", ".opus", ".webm", ".ogg"].some(e => f.endsWith(e)));
+              if (audioFile) {
+                const actualPath = path.join(tempDir, audioFile);
+                const transcription = await transcribeAudioFile(actualPath);
+                extractedText = `[YouTube Video Transcription: ${url}]\n\n${transcription}`;
+                try { fs.unlinkSync(actualPath); } catch {}
+              } else {
+                extractedText = `[Could not extract audio from YouTube video: ${url}]`;
+              }
+            } else {
+              const transcription = await transcribeAudioFile(mp3Path);
+              extractedText = `[YouTube Video Transcription: ${url}]\n\n${transcription}`;
+              try { fs.unlinkSync(mp3Path); } catch {}
+            }
+
+            try {
+              const infoJson = execFileSync("yt-dlp", [
+                "--no-check-certificates", "--no-playlist", "--print", "title", sanitizedUrl
+              ], { timeout: 15000, encoding: "utf-8", stdio: "pipe" }).trim();
+              if (infoJson) title = infoJson;
+            } catch {}
+          }
         } catch (err: any) {
           extractedText = `[Failed to process YouTube video: ${err.message}]`;
         }
 
-        const leftoverFiles = fs.readdirSync(tempDir).filter(f => f.startsWith(`yt_${videoId}_`));
+        const leftoverFiles = fs.readdirSync(tempDir).filter(f => f.startsWith(`yt_${videoId}_${ts}`));
         for (const f of leftoverFiles) {
           try { fs.unlinkSync(path.join(tempDir, f)); } catch {}
         }

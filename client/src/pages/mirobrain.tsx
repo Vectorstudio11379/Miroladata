@@ -77,6 +77,7 @@ export default function MiroBrainPage() {
   const [sessionId, setSessionId] = useState(() => `session_${Date.now()}`);
   const [attachments, setAttachments] = useState<{ filename: string; type: string; extractedText: string }[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -166,6 +167,13 @@ export default function MiroBrainPage() {
     e.target.value = "";
 
     setUploading(true);
+    const audioVideoExts = ["mp3", "mp4", "wav", "m4a", "ogg", "aac", "webm", "mov", "avi"];
+    const ext = file.name.split(".").pop()?.toLowerCase() || "";
+    if (audioVideoExts.includes(ext)) {
+      setUploadStatus("Transcribing audio... this may take a minute");
+    } else {
+      setUploadStatus("Processing file...");
+    }
     try {
       const formData = new FormData();
       formData.append("file", file);
@@ -196,6 +204,7 @@ export default function MiroBrainPage() {
       toast({ title: "Upload failed", description: err.message, variant: "destructive" });
     } finally {
       setUploading(false);
+      setUploadStatus("");
     }
   };
 
@@ -612,6 +621,12 @@ export default function MiroBrainPage() {
                     {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookOpen className="w-3.5 h-3.5" />}
                     Teach
                   </Button>
+                  {(uploading && uploadStatus) && (
+                    <span className="text-xs text-purple-400 animate-pulse" data-testid="text-upload-status">{uploadStatus}</span>
+                  )}
+                  {urlLoading && (
+                    <span className="text-xs text-purple-400 animate-pulse" data-testid="text-url-status">Processing URL... this may take a minute</span>
+                  )}
                 </div>
               </div>
               {showUrlInput && (

@@ -2,16 +2,98 @@ import { openai } from "./replit_integrations/audio/client";
 import { toFile } from "openai";
 import * as fs from "fs";
 import * as path from "path";
+import { execFileSync } from "child_process";
+
+const VIDEO_EXTENSIONS = ["mp4", "webm", "mov", "avi", "mkv", "flv"];
+const MAX_TRANSCRIPTION_SIZE = 24 * 1024 * 1024;
+
+function extractAudioFromVideo(inputPath: string): string {
+  const dir = path.dirname(inputPath);
+  const basename = path.basename(inputPath, path.extname(inputPath));
+  const outputPath = path.join(dir, `${basename}_extracted_audio.mp3`);
+
+  try {
+    execFileSync("ffmpeg", [
+      "-i", inputPath,
+      "-vn", "-ar", "16000", "-ac", "1", "-b:a", "64k",
+      "-f", "mp3", outputPath, "-y"
+    ], { timeout: 120000, encoding: "utf-8", stdio: "pipe" });
+
+    if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size === 0) {
+      throw new Error("Audio extraction produced empty output");
+    }
+
+    return outputPath;
+  } catch (err: any) {
+    if (fs.existsSync(outputPath)) {
+      try { fs.unlinkSync(outputPath); } catch {}
+    }
+    throw new Error(`Failed to extract audio from video: ${err.message}`);
+  }
+}
+
+function compressAudio(inputPath: string): string {
+  const dir = path.dirname(inputPath);
+  const basename = path.basename(inputPath, path.extname(inputPath));
+  const outputPath = path.join(dir, `${basename}_compressed.mp3`);
+
+  try {
+    execFileSync("ffmpeg", [
+      "-i", inputPath,
+      "-ar", "16000", "-ac", "1", "-b:a", "48k",
+      "-f", "mp3", outputPath, "-y"
+    ], { timeout: 120000, encoding: "utf-8", stdio: "pipe" });
+
+    if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size === 0) {
+      throw new Error("Audio compression produced empty output");
+    }
+
+    return outputPath;
+  } catch (err: any) {
+    if (fs.existsSync(outputPath)) {
+      try { fs.unlinkSync(outputPath); } catch {}
+    }
+    throw new Error(`Failed to compress audio: ${err.message}`);
+  }
+}
 
 export async function transcribeAudioFile(filePath: string): Promise<string> {
-  const buffer = fs.readFileSync(filePath);
   const ext = path.extname(filePath).toLowerCase().replace(".", "") || "mp3";
-  const file = await toFile(buffer, `audio.${ext}`);
-  const response = await openai.audio.transcriptions.create({
-    file,
-    model: "gpt-4o-mini-transcribe",
-  });
-  return response.text;
+  const isVideo = VIDEO_EXTENSIONS.includes(ext);
+  let audioPath = filePath;
+  const tempFiles: string[] = [];
+
+  try {
+    if (isVideo) {
+      audioPath = extractAudioFromVideo(filePath);
+      tempFiles.push(audioPath);
+    }
+
+    let fileSize = fs.statSync(audioPath).size;
+    if (fileSize > MAX_TRANSCRIPTION_SIZE) {
+      const compressed = compressAudio(audioPath);
+      tempFiles.push(compressed);
+      audioPath = compressed;
+      fileSize = fs.statSync(audioPath).size;
+
+      if (fileSize > MAX_TRANSCRIPTION_SIZE) {
+        throw new Error(`Audio file too large for transcription (${Math.round(fileSize / 1024 / 1024)}MB). Maximum is ~24MB after compression.`);
+      }
+    }
+
+    const buffer = fs.readFileSync(audioPath);
+    const audioExt = path.extname(audioPath).toLowerCase().replace(".", "") || "mp3";
+    const file = await toFile(buffer, `audio.${audioExt}`);
+    const response = await openai.audio.transcriptions.create({
+      file,
+      model: "gpt-4o-mini-transcribe",
+    });
+    return response.text;
+  } finally {
+    for (const tmp of tempFiles) {
+      try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch {}
+    }
+  }
 }
 
 export async function summarizeTranscription(transcription: string): Promise<{ aiNotes: string; aiNextSteps: string }> {
