@@ -390,7 +390,7 @@ export default function LoginPage() {
                         className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                       >
                         <option value="">Select your position...</option>
-                        <option value="Partner">Partner</option>
+                        <option value="Partner">Partner/Subcontractor</option>
                         <option value="Sales Staff">Sales Staff</option>
                         <option value="Operations Staff">Operations Staff</option>
                         <option value="Other">Other</option>
