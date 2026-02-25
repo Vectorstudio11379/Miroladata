@@ -5808,6 +5808,40 @@ ${signature}`;
         enrichedMessage = `${message}\n\n---\nATTACHED REFERENCE MATERIAL:\n${attachmentContext}\n---`;
       }
 
+      const urlRegex = /https?:\/\/[^\s<>"')\]]+/gi;
+      const detectedUrls = message.match(urlRegex);
+      if (detectedUrls && detectedUrls.length > 0) {
+        const urlContents: string[] = [];
+        for (const detectedUrl of detectedUrls.slice(0, 3)) {
+          try {
+            const pageRes = await fetch(detectedUrl, {
+              headers: { "User-Agent": "Mozilla/5.0 (compatible; MiroBrain/1.0)" },
+              redirect: "follow",
+              signal: AbortSignal.timeout(10000),
+            });
+            if (pageRes.ok) {
+              const contentType = pageRes.headers.get("content-type") || "";
+              if (contentType.includes("html") || contentType.includes("text")) {
+                const body = await pageRes.text();
+                const stripped = body
+                  .replace(/<script[\s\S]*?<\/script>/gi, "")
+                  .replace(/<style[\s\S]*?<\/style>/gi, "")
+                  .replace(/<[^>]+>/g, " ")
+                  .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+                  .replace(/\s+/g, " ")
+                  .trim();
+                if (stripped.length > 50) {
+                  urlContents.push(`[Content from ${detectedUrl}]:\n${stripped.substring(0, 10000)}`);
+                }
+              }
+            }
+          } catch {}
+        }
+        if (urlContents.length > 0) {
+          enrichedMessage = `${enrichedMessage}\n\n---\nFETCHED URL CONTENT:\n${urlContents.join("\n\n")}\n---`;
+        }
+      }
+
       const pastMessages = await storage.getMirobrainHistory(userId, 40);
       const pastContext = [...pastMessages].reverse();
 
@@ -6011,6 +6045,203 @@ ${signature}`;
         filename: req.file.originalname,
         type: ext.replace(".", ""),
         size: req.file.size,
+        extractedText,
+        summary: learningSummary,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/mirobrain/upload-url", requireVirtualAccess("TOOLS", "mirobrain_teach", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const { url } = req.body;
+      if (!url || typeof url !== "string") return res.status(400).json({ message: "URL is required" });
+
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      let extractedText = "";
+      let title = url;
+      let fileType = "url";
+
+      const youtubeMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/)([\w-]+)/);
+      const driveMatch = url.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=download&)?id=)([\w-]+)/);
+
+      if (youtubeMatch) {
+        const videoId = youtubeMatch[1];
+        fileType = "youtube";
+        const tempDir = path.join(process.cwd(), "uploads", "mirobrain-attachments");
+        if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+        const tempFile = path.join(tempDir, `yt_${videoId}_${Date.now()}`);
+
+        try {
+          const { execSync } = await import("child_process");
+          execSync(`yt-dlp --no-check-certificates -x --audio-format mp3 --audio-quality 5 --max-filesize 50m -o "${tempFile}.%(ext)s" "${url}" 2>&1`, {
+            timeout: 120000,
+            encoding: "utf-8",
+          });
+
+          const mp3Path = `${tempFile}.mp3`;
+          if (!fs.existsSync(mp3Path)) {
+            const files = fs.readdirSync(tempDir).filter(f => f.startsWith(`yt_${videoId}_`));
+            const audioFile = files.find(f => [".mp3", ".m4a", ".wav", ".opus", ".webm"].some(e => f.endsWith(e)));
+            if (audioFile) {
+              const actualPath = path.join(tempDir, audioFile);
+              const transcription = await transcribeAudioFile(actualPath);
+              extractedText = `[YouTube Video Transcription: ${url}]\n\n${transcription}`;
+              try { fs.unlinkSync(actualPath); } catch {}
+            } else {
+              extractedText = `[Could not extract audio from YouTube video: ${url}]`;
+            }
+          } else {
+            const transcription = await transcribeAudioFile(mp3Path);
+            extractedText = `[YouTube Video Transcription: ${url}]\n\n${transcription}`;
+            try { fs.unlinkSync(mp3Path); } catch {}
+          }
+
+          try {
+            const infoJson = execSync(`yt-dlp --no-check-certificates --print title "${url}" 2>/dev/null`, { timeout: 15000, encoding: "utf-8" }).trim();
+            if (infoJson) title = infoJson;
+          } catch {}
+        } catch (err: any) {
+          extractedText = `[Failed to process YouTube video: ${err.message}]`;
+        }
+
+        const leftoverFiles = fs.readdirSync(tempDir).filter(f => f.startsWith(`yt_${videoId}_`));
+        for (const f of leftoverFiles) {
+          try { fs.unlinkSync(path.join(tempDir, f)); } catch {}
+        }
+
+      } else if (driveMatch) {
+        const fileId = driveMatch[1];
+        fileType = "gdrive";
+        title = `Google Drive file (${fileId})`;
+
+        try {
+          const downloadUrl = `https://drive.google.com/uc?export=download&id=${fileId}`;
+          const driveRes = await fetch(downloadUrl, { redirect: "follow" });
+          if (!driveRes.ok) throw new Error(`Download failed: ${driveRes.status}`);
+
+          const contentType = driveRes.headers.get("content-type") || "";
+          const buffer = Buffer.from(await driveRes.arrayBuffer());
+          const tempDir = path.join(process.cwd(), "uploads", "mirobrain-attachments");
+          if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+
+          if (contentType.includes("audio") || contentType.includes("video")) {
+            const tempFile = path.join(tempDir, `gdrive_${fileId}_${Date.now()}.mp3`);
+            fs.writeFileSync(tempFile, buffer);
+            const transcription = await transcribeAudioFile(tempFile);
+            extractedText = `[Google Drive Audio/Video Transcription]\n\n${transcription}`;
+            try { fs.unlinkSync(tempFile); } catch {}
+          } else if (contentType.includes("pdf")) {
+            const tempFile = path.join(tempDir, `gdrive_${fileId}_${Date.now()}.pdf`);
+            fs.writeFileSync(tempFile, buffer);
+            try {
+              const pdfParse = (await import("pdf-parse")).default;
+              const pdfData = await pdfParse(buffer);
+              extractedText = `[Google Drive PDF Content (${pdfData.numpages} pages)]\n\n${pdfData.text || "[No text extracted]"}`;
+            } catch {
+              extractedText = `[Google Drive PDF - could not extract text]`;
+            }
+            try { fs.unlinkSync(tempFile); } catch {}
+          } else if (contentType.includes("spreadsheet") || contentType.includes("excel")) {
+            try {
+              const XLSX = await import("xlsx");
+              const workbook = XLSX.read(buffer, { type: "buffer" });
+              const sheets: string[] = [];
+              for (const sheetName of workbook.SheetNames) {
+                const sheet = workbook.Sheets[sheetName];
+                const csv = XLSX.utils.sheet_to_csv(sheet);
+                sheets.push(`--- Sheet: ${sheetName} ---\n${csv}`);
+              }
+              extractedText = `[Google Drive Spreadsheet (${workbook.SheetNames.length} sheets)]\n\n${sheets.join("\n\n")}`;
+            } catch (err: any) {
+              extractedText = `[Failed to parse Google Drive spreadsheet: ${err.message}]`;
+            }
+          } else if (contentType.includes("image")) {
+            const base64Image = buffer.toString("base64");
+            const mimeType = contentType.split(";")[0].trim();
+            try {
+              const { openai: oaiClient } = await import("./replit_integrations/audio/client");
+              const visionResponse = await oaiClient.chat.completions.create({
+                model: "gpt-5.2",
+                messages: [{
+                  role: "user",
+                  content: [
+                    { type: "text", text: "Analyze this image thoroughly. Describe what you see in detail. Extract ALL visible text (OCR). Provide as much useful information as possible." },
+                    { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64Image}` } },
+                  ],
+                }],
+                max_completion_tokens: 2048,
+              });
+              extractedText = `[Google Drive Image Analysis]\n\n${visionResponse.choices[0]?.message?.content || "[No description]"}`;
+            } catch (err: any) {
+              extractedText = `[Failed to analyze Google Drive image: ${err.message}]`;
+            }
+          } else {
+            const text = buffer.toString("utf-8");
+            extractedText = `[Google Drive File Content]\n\n${text.substring(0, 100000)}`;
+          }
+        } catch (err: any) {
+          extractedText = `[Failed to download Google Drive file: ${err.message}. The file may not be publicly accessible.]`;
+        }
+
+      } else {
+        fileType = "webpage";
+        try {
+          const pageRes = await fetch(url, {
+            headers: { "User-Agent": "Mozilla/5.0 (compatible; MiroBrain/1.0)" },
+            redirect: "follow",
+          });
+          if (!pageRes.ok) throw new Error(`HTTP ${pageRes.status}`);
+          const contentType = pageRes.headers.get("content-type") || "";
+          const body = await pageRes.text();
+
+          if (contentType.includes("html")) {
+            const stripped = body
+              .replace(/<script[\s\S]*?<\/script>/gi, "")
+              .replace(/<style[\s\S]*?<\/style>/gi, "")
+              .replace(/<[^>]+>/g, " ")
+              .replace(/&nbsp;/g, " ")
+              .replace(/&amp;/g, "&")
+              .replace(/&lt;/g, "<")
+              .replace(/&gt;/g, ">")
+              .replace(/&quot;/g, '"')
+              .replace(/&#39;/g, "'")
+              .replace(/\s+/g, " ")
+              .trim();
+            extractedText = `[Web Page Content from ${url}]\n\n${stripped.substring(0, 100000)}`;
+          } else {
+            extractedText = `[Content from ${url}]\n\n${body.substring(0, 100000)}`;
+          }
+
+          const titleMatch = body.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+          if (titleMatch) title = titleMatch[1].trim();
+        } catch (err: any) {
+          extractedText = `[Failed to fetch URL content: ${err.message}]`;
+        }
+      }
+
+      let learningSummary = "";
+      try {
+        const { generateLearningSummary } = await import("./mirobrain");
+        learningSummary = await generateLearningSummary(extractedText, title);
+      } catch {}
+
+      try {
+        await db.insert(mirobrainKnowledge).values({
+          userId,
+          userName: user?.name || user?.username || "Unknown",
+          title,
+          content: extractedText,
+          fileType,
+          summary: learningSummary || null,
+        });
+      } catch {}
+
+      res.json({
+        filename: title,
+        type: fileType,
         extractedText,
         summary: learningSummary,
       });

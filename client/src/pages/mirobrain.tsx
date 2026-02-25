@@ -11,7 +11,7 @@ import {
   Brain, Send, Sparkles, Loader2, BarChart3, Users, Building2,
   TrendingUp, AlertTriangle, Lightbulb, RotateCcw, History, Trash2,
   Paperclip, X, FileAudio, FileVideo, FileText, File, FileImage, FileSpreadsheet, FileCode, Presentation,
-  BookOpen, ChevronDown, ChevronUp,
+  BookOpen, ChevronDown, ChevronUp, Link, Globe, Youtube,
 } from "lucide-react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel,
@@ -85,6 +85,9 @@ export default function MiroBrainPage() {
   }, [myPerms]);
 
   const [showKnowledge, setShowKnowledge] = useState(false);
+  const [showUrlInput, setShowUrlInput] = useState(false);
+  const [urlInput, setUrlInput] = useState("");
+  const [urlLoading, setUrlLoading] = useState(false);
 
   const { data: knowledgeEntries, refetch: refetchKnowledge } = useQuery<Array<{
     id: number; title: string; userName: string; fileType: string; createdAt: string; content: string;
@@ -176,6 +179,41 @@ export default function MiroBrainPage() {
       toast({ title: "Upload failed", description: err.message, variant: "destructive" });
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleUrlSubmit = async () => {
+    const trimmed = urlInput.trim();
+    if (!trimmed) return;
+    setUrlLoading(true);
+    try {
+      const res = await fetch("/api/mirobrain/upload-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: trimmed }),
+        credentials: "include",
+      });
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        throw new Error("Server returned an unexpected response. The URL may be inaccessible.");
+      }
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.message || "URL processing failed");
+      }
+      const data = await res.json();
+      setAttachments(prev => [...prev, data]);
+      refetchKnowledge();
+      if (data.summary) {
+        setMessages(prev => [...prev, { role: "assistant" as const, content: data.summary }]);
+      }
+      toast({ title: "URL processed", description: `"${data.filename}" has been added to the knowledge base` });
+      setUrlInput("");
+      setShowUrlInput(false);
+    } catch (err: any) {
+      toast({ title: "URL processing failed", description: err.message, variant: "destructive" });
+    } finally {
+      setUrlLoading(false);
     }
   };
 
@@ -403,29 +441,85 @@ export default function MiroBrainPage() {
               )}
               {showKnowledge ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
             </button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 text-purple-400 border-purple-400/30 hover:bg-purple-400/10"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isStreaming || uploading}
-              data-testid="button-teach-mirobrain"
-            >
-              {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookOpen className="w-3.5 h-3.5" />}
-              Teach
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-purple-400 border-purple-400/30 hover:bg-purple-400/10"
+                onClick={() => setShowUrlInput(!showUrlInput)}
+                disabled={isStreaming || urlLoading}
+                data-testid="button-teach-url"
+              >
+                {urlLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link className="w-3.5 h-3.5" />}
+                URL
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-purple-400 border-purple-400/30 hover:bg-purple-400/10"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isStreaming || uploading}
+                data-testid="button-teach-mirobrain"
+              >
+                {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookOpen className="w-3.5 h-3.5" />}
+                Teach
+              </Button>
+            </div>
           </div>
+          {showUrlInput && (
+            <div className="border-t border-border px-4 py-3">
+              <div className="flex gap-2 items-center">
+                <div className="relative flex-1">
+                  <Globe className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                  <input
+                    type="url"
+                    value={urlInput}
+                    onChange={e => setUrlInput(e.target.value)}
+                    onKeyDown={e => { if (e.key === "Enter" && !urlLoading) handleUrlSubmit(); }}
+                    placeholder="Paste a YouTube, Google Drive, or any URL..."
+                    className="w-full pl-9 pr-3 py-2 text-sm bg-muted/50 border border-border rounded-md focus:outline-none focus:ring-1 focus:ring-purple-400"
+                    disabled={urlLoading}
+                    data-testid="input-teach-url"
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  onClick={handleUrlSubmit}
+                  disabled={!urlInput.trim() || urlLoading}
+                  className="gap-1.5 bg-purple-600 hover:bg-purple-700 text-white"
+                  data-testid="button-submit-url"
+                >
+                  {urlLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                  Learn
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => { setShowUrlInput(false); setUrlInput(""); }}
+                  data-testid="button-cancel-url"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground mt-2">
+                YouTube videos will be transcribed. Google Drive files will be downloaded and processed. Other URLs will have their page content extracted.
+              </p>
+            </div>
+          )}
           {showKnowledge && (
             <div className="border-t border-border divide-y divide-border max-h-[300px] overflow-auto">
               {(!knowledgeEntries || knowledgeEntries.length === 0) && (
                 <div className="px-4 py-6 text-center text-sm text-muted-foreground">
-                  No knowledge entries yet. Click "Teach" to upload files for MiroBrain to learn from. Supports images, audio, video, PDFs, spreadsheets, presentations, documents, code, and data files.
+                  No knowledge entries yet. Click "Teach" to upload files or use "URL" to learn from links. Supports YouTube, Google Drive, web pages, images, audio, video, PDFs, spreadsheets, presentations, documents, code, and data files.
                 </div>
               )}
               {knowledgeEntries?.map(entry => (
                 <div key={entry.id} className="px-4 py-2.5 flex items-center justify-between gap-3" data-testid={`knowledge-entry-${entry.id}`}>
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <FileText className="w-4 h-4 text-muted-foreground shrink-0" />
+                    {entry.fileType === "youtube" ? <Youtube className="w-4 h-4 text-red-400 shrink-0" /> :
+                     entry.fileType === "gdrive" ? <FileText className="w-4 h-4 text-blue-400 shrink-0" /> :
+                     entry.fileType === "webpage" ? <Globe className="w-4 h-4 text-green-400 shrink-0" /> :
+                     <FileText className="w-4 h-4 text-muted-foreground shrink-0" />}
                     <div className="min-w-0">
                       <p className="text-sm font-medium truncate">{entry.title}</p>
                       {entry.summary && (
@@ -635,7 +729,7 @@ export default function MiroBrainPage() {
           </Button>
         </div>
         <p className="text-xs text-muted-foreground mt-2 text-center">
-          MiroBrain analyzes your live app data to provide personalized insights and suggestions. Attach MP3, MP4, PDF, or text files for the AI to learn from.
+          MiroBrain analyzes your live app data to provide personalized insights and suggestions. Attach files or paste URLs (YouTube, Google Drive, web pages) for the AI to learn from.
         </p>
       </div>
     </div>
