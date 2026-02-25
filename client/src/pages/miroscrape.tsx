@@ -339,6 +339,10 @@ export default function MiroscrapePage() {
     }
 
     const uniqueZips = Array.from(new Set(zipCodes));
+    const duplicatesRemoved = zipCodes.length - uniqueZips.length;
+    if (duplicatesRemoved > 0) {
+      toast({ title: "Duplicate zip codes removed", description: `${duplicatesRemoved} duplicate${duplicatesRemoved > 1 ? "s" : ""} removed. Processing ${uniqueZips.length} unique zip codes.` });
+    }
     setIsSearching(true);
     setProgress({ phase: "starting", current: 0, total: uniqueZips.length, message: `Starting multi-zip search across ${uniqueZips.length} zip codes...` });
     setSearchError(null);

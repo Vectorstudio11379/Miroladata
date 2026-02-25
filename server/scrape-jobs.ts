@@ -90,18 +90,23 @@ export function createJob(
   zipCodes: string[],
   businessType: string
 ): ScrapeJob {
+  const uniqueZips = Array.from(new Set(zipCodes));
+  const dupsRemoved = zipCodes.length - uniqueZips.length;
+
   const jobId = generateJobId();
   const job: ScrapeJob = {
     jobId,
     userId,
     state,
-    zipCodes,
+    zipCodes: uniqueZips,
     businessType,
     status: "running",
     currentZipIndex: 0,
-    totalZips: zipCodes.length,
+    totalZips: uniqueZips.length,
     currentPhase: "starting",
-    currentMessage: `Starting multi-zip search across ${zipCodes.length} zip codes...`,
+    currentMessage: dupsRemoved > 0
+      ? `Removed ${dupsRemoved} duplicate zip code${dupsRemoved > 1 ? "s" : ""}. Processing ${uniqueZips.length} unique zip codes...`
+      : `Starting multi-zip search across ${uniqueZips.length} zip codes...`,
     events: [],
     errors: [],
     result: null,
@@ -115,10 +120,11 @@ export function createJob(
   emitProgress(jobId, {
     phase: "starting",
     current: 0,
-    total: zipCodes.length,
-    message: `Starting multi-zip search across ${zipCodes.length} zip codes...`,
+    total: uniqueZips.length,
+    message: job.currentMessage,
     currentZip: 0,
-    totalZips: zipCodes.length,
+    totalZips: uniqueZips.length,
+    zipsCompleted: 0,
   });
 
   return job;
