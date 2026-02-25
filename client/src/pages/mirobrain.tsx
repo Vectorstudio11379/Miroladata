@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -12,6 +12,8 @@ import {
   TrendingUp, AlertTriangle, Lightbulb, RotateCcw, History, Trash2,
   Paperclip, X, FileAudio, FileVideo, FileText, File,
 } from "lucide-react";
+
+type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -65,6 +67,16 @@ export default function MiroBrainPage() {
   const [hasLoadedHistory, setHasLoadedHistory] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const { data: myPerms } = useQuery<MyPermissions>({ queryKey: ["/api/my-permissions"] });
+  const canTeach = useMemo(() => {
+    if (!myPerms) return false;
+    if (myPerms.isAdmin) return true;
+    const toolsAccess = myPerms.access["TOOLS"];
+    if (!toolsAccess) return false;
+    const level = toolsAccess["mirobrain_teach"] || "NONE";
+    return level === "EDIT";
+  }, [myPerms]);
 
   const { data: stats, isLoading: statsLoading } = useQuery<AppStats>({
     queryKey: ["/api/mirobrain/stats"],
@@ -170,6 +182,7 @@ export default function MiroBrainPage() {
           history: messages.filter(m => m.content),
           sessionId,
           attachmentContext: attachmentContext || undefined,
+          attachmentFileNames: attachmentNames.length > 0 ? attachmentNames : undefined,
         }),
       });
 
@@ -459,25 +472,29 @@ export default function MiroBrainPage() {
           </div>
         )}
         <div className="flex gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            className="hidden"
-            accept=".mp3,.mp4,.wav,.m4a,.pdf,.txt,.doc,.docx,.csv"
-            onChange={handleFileUpload}
-            data-testid="input-file-upload"
-          />
-          <Button
-            variant="outline"
-            size="icon"
-            className="shrink-0 h-[44px] w-[44px]"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isStreaming || uploading}
-            title="Attach a file (MP3, MP4, PDF, TXT)"
-            data-testid="button-attach-file"
-          >
-            {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
-          </Button>
+          {canTeach && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                className="hidden"
+                accept=".mp3,.mp4,.wav,.m4a,.pdf,.txt,.doc,.docx,.csv"
+                onChange={handleFileUpload}
+                data-testid="input-file-upload"
+              />
+              <Button
+                variant="outline"
+                size="icon"
+                className="shrink-0 h-[44px] w-[44px]"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isStreaming || uploading}
+                title="Attach a file (MP3, MP4, PDF, TXT)"
+                data-testid="button-attach-file"
+              >
+                {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
+              </Button>
+            </>
+          )}
           <Textarea
             ref={textareaRef}
             value={input}

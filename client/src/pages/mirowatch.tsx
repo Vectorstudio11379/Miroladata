@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Eye, Activity, Users, Search, ChevronLeft, ChevronRight, Clock, RefreshCw, Shield, BarChart3, Filter } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Eye, Activity, Users, Search, ChevronLeft, ChevronRight, Clock, RefreshCw, Shield, BarChart3, Filter, Brain, MessageSquare, Paperclip, ChevronDown, ChevronUp } from "lucide-react";
 
 type ActivityLog = {
   id: number;
@@ -218,6 +219,19 @@ export default function MirowatchPage() {
         </div>
       </div>
 
+      <Tabs defaultValue="activity" className="w-full">
+        <TabsList className="mb-4">
+          <TabsTrigger value="activity" data-testid="tab-activity">
+            <Activity className="w-4 h-4 mr-1.5" />
+            Activity Feed
+          </TabsTrigger>
+          <TabsTrigger value="mirobrain" data-testid="tab-mirobrain">
+            <Brain className="w-4 h-4 mr-1.5" />
+            MiroBrain
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="activity" className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
           <CardContent className="p-4">
@@ -405,6 +419,12 @@ export default function MirowatchPage() {
           </div>
         </div>
       )}
+        </TabsContent>
+
+        <TabsContent value="mirobrain" className="space-y-6">
+          <MiroBrainWatchTab allUsers={allUsers} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
@@ -484,6 +504,299 @@ function LogEntry({ log }: { log: ActivityLog }) {
           <div className="flex gap-2">
             <span className="text-muted-foreground">Timestamp:</span>
             <span>{new Date(log.createdAt).toLocaleString()}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type MiroBrainLog = {
+  id: number;
+  userId: number;
+  userName: string;
+  sessionId: string;
+  query: string;
+  response: string;
+  attachmentNames: string[] | null;
+  createdAt: string;
+};
+
+type MiroBrainStats = {
+  totalQueries: number;
+  queriesToday: number;
+  topUsers: { userName: string; userId: number; count: number }[];
+};
+
+function MiroBrainWatchTab({ allUsers }: { allUsers?: MiroUser[] }) {
+  const [page, setPage] = useState(1);
+  const [filterUser, setFilterUser] = useState<string>("all");
+  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const limit = 30;
+
+  useEffect(() => {
+    const timer = setTimeout(() => { setSearch(searchInput); setPage(1); }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const queryParams = new URLSearchParams();
+  queryParams.set("page", String(page));
+  queryParams.set("limit", String(limit));
+  if (filterUser !== "all") queryParams.set("userId", filterUser);
+  if (search) queryParams.set("search", search);
+
+  const { data: logsData, isLoading } = useQuery<{ logs: MiroBrainLog[]; total: number }>({
+    queryKey: ["/api/mirowatch/mirobrain", filterUser, search, page],
+    queryFn: async () => {
+      const res = await fetch(`/api/mirowatch/mirobrain?${queryParams.toString()}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed");
+      return res.json();
+    },
+    refetchInterval: 30000,
+  });
+
+  const { data: brainStats } = useQuery<MiroBrainStats>({
+    queryKey: ["/api/mirowatch/mirobrain/stats"],
+    queryFn: async () => {
+      const res = await fetch("/api/mirowatch/mirobrain/stats", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed");
+      return res.json();
+    },
+    refetchInterval: 30000,
+  });
+
+  const totalPages = Math.ceil((logsData?.total || 0) / limit);
+
+  return (
+    <>
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="w-4 h-4 text-purple-400" />
+              <span className="text-sm text-muted-foreground">Total Queries</span>
+            </div>
+            <p className="text-2xl font-bold mt-1" data-testid="text-brain-total">{brainStats?.totalQueries ?? "—"}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2">
+              <Brain className="w-4 h-4 text-purple-400" />
+              <span className="text-sm text-muted-foreground">Queries Today</span>
+            </div>
+            <p className="text-2xl font-bold mt-1" data-testid="text-brain-today">{brainStats?.queriesToday ?? "—"}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-purple-400" />
+              <span className="text-sm text-muted-foreground">Most Active</span>
+            </div>
+            <p className="text-lg font-bold mt-1 truncate" data-testid="text-brain-active">
+              {brainStats?.topUsers?.[0]?.userName || "—"}
+            </p>
+            {brainStats?.topUsers?.[0] && (
+              <p className="text-xs text-muted-foreground">{brainStats.topUsers[0].count} queries</p>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-purple-400" />
+              <span className="text-sm text-muted-foreground">Active Users</span>
+            </div>
+            <p className="text-2xl font-bold mt-1" data-testid="text-brain-users">{brainStats?.topUsers?.length ?? "—"}</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {brainStats?.topUsers && brainStats.topUsers.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Top MiroBrain Users</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-wrap gap-2">
+              {brainStats.topUsers.map(u => (
+                <Badge
+                  key={u.userId}
+                  variant="outline"
+                  className="cursor-pointer hover:bg-purple-500/10 transition-colors"
+                  onClick={() => { setFilterUser(String(u.userId)); setPage(1); }}
+                  data-testid={`badge-brain-user-${u.userId}`}
+                >
+                  {u.userName} ({u.count})
+                </Badge>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center gap-2">
+            <Filter className="w-4 h-4 text-muted-foreground" />
+            <CardTitle className="text-sm font-medium">Filters</CardTitle>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap gap-3">
+            <div className="w-full sm:w-48">
+              <Select value={filterUser} onValueChange={v => { setFilterUser(v); setPage(1); }}>
+                <SelectTrigger data-testid="select-brain-filter-user">
+                  <SelectValue placeholder="All Users" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Users</SelectItem>
+                  {allUsers?.map(u => (
+                    <SelectItem key={u.id} value={String(u.id)}>{u.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="w-full sm:flex-1 sm:min-w-48">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search queries or responses..."
+                  value={searchInput}
+                  onChange={e => setSearchInput(e.target.value)}
+                  className="pl-9"
+                  data-testid="input-brain-search"
+                />
+              </div>
+            </div>
+            {(filterUser !== "all" || search) && (
+              <Button variant="ghost" size="sm" onClick={() => {
+                setFilterUser("all");
+                setSearchInput("");
+                setSearch("");
+                setPage(1);
+              }} data-testid="button-brain-clear-filters">
+                Clear
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-0">
+          {isLoading ? (
+            <div className="p-4 sm:p-6 space-y-3">
+              {[...Array(5)].map((_, i) => (
+                <div key={i} className="space-y-2">
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="h-3 w-1/2" />
+                </div>
+              ))}
+            </div>
+          ) : logsData?.logs.length === 0 ? (
+            <div className="p-12 text-center text-muted-foreground">
+              <Brain className="w-12 h-12 mx-auto mb-3 opacity-30" />
+              <p className="text-lg font-medium">No MiroBrain queries yet</p>
+              <p className="text-sm">All conversations with MiroBrain will be logged here</p>
+            </div>
+          ) : (
+            <div className="divide-y">
+              {logsData?.logs.map(log => (
+                <MiroBrainLogEntry key={log.id} log={log} />
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between">
+          <p className="text-sm text-muted-foreground">
+            Showing {((page - 1) * limit) + 1}–{Math.min(page * limit, logsData?.total || 0)} of {logsData?.total || 0}
+          </p>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(p => p - 1)} data-testid="button-brain-prev">
+              <ChevronLeft className="w-4 h-4" />
+            </Button>
+            <span className="text-sm px-2">Page {page} of {totalPages}</span>
+            <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)} data-testid="button-brain-next">
+              <ChevronRight className="w-4 h-4" />
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function MiroBrainLogEntry({ log }: { log: MiroBrainLog }) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <div
+      className="px-4 py-3 hover:bg-muted/30 transition-colors cursor-pointer"
+      onClick={() => setExpanded(!expanded)}
+      data-testid={`brain-log-${log.id}`}
+    >
+      <div className="flex items-center gap-3">
+        <div className="w-8 h-8 rounded-full bg-purple-500/10 flex items-center justify-center text-xs font-bold text-purple-400 shrink-0">
+          {log.userName?.charAt(0).toUpperCase()}
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-medium text-sm">{log.userName}</span>
+            {log.attachmentNames && log.attachmentNames.length > 0 && (
+              <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 bg-cyan-500/10 text-cyan-400 border-cyan-500/30">
+                <Paperclip className="w-2.5 h-2.5 mr-0.5" />
+                {log.attachmentNames.length} file{log.attachmentNames.length > 1 ? "s" : ""}
+              </Badge>
+            )}
+          </div>
+          <p className="text-sm text-muted-foreground mt-0.5 truncate max-w-[600px]" title={log.query}>
+            {log.query}
+          </p>
+        </div>
+        <div className="text-right shrink-0 flex items-center gap-2">
+          <div>
+            <p className="text-xs text-muted-foreground">{formatTimeAgo(log.createdAt)}</p>
+            <p className="text-[10px] text-muted-foreground/60">{formatTimestamp(log.createdAt)}</p>
+          </div>
+          {expanded ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="mt-3 pl-11 space-y-3">
+          <div>
+            <p className="text-xs font-medium text-purple-400 mb-1">Question</p>
+            <div className="p-3 bg-purple-500/5 border border-purple-500/10 rounded-lg text-sm whitespace-pre-wrap">
+              {log.query}
+            </div>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-emerald-400 mb-1">AI Response</p>
+            <div className="p-3 bg-emerald-500/5 border border-emerald-500/10 rounded-lg text-sm whitespace-pre-wrap max-h-[400px] overflow-auto">
+              {log.response}
+            </div>
+          </div>
+          {log.attachmentNames && log.attachmentNames.length > 0 && (
+            <div>
+              <p className="text-xs font-medium text-cyan-400 mb-1">Attached Files</p>
+              <div className="flex flex-wrap gap-1.5">
+                {log.attachmentNames.map((name, i) => (
+                  <Badge key={i} variant="outline" className="text-xs bg-cyan-500/10 text-cyan-400 border-cyan-500/30">
+                    <Paperclip className="w-3 h-3 mr-1" />
+                    {name}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="text-xs text-muted-foreground">
+            {new Date(log.createdAt).toLocaleString()}
           </div>
         </div>
       )}

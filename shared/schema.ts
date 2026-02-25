@@ -137,6 +137,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "sheet_cleaner", label: "Sheet Cleaner" },
     { key: "mirowatch", label: "Mirowatch" },
     { key: "mirobrain", label: "MiroBrain" },
+    { key: "mirobrain_teach", label: "MiroBrain Teacher" },
     { key: "miroscrape", label: "Miroscrape" },
     { key: "miromap", label: "MiroMap" },
     { key: "ringcentral", label: "RingCentral" },
@@ -883,6 +884,20 @@ export const mirobrainConversations = pgTable("mirobrain_conversations", {
 export const insertMirobrainConversationSchema = createInsertSchema(mirobrainConversations).omit({ id: true, createdAt: true });
 export type InsertMirobrainConversation = z.infer<typeof insertMirobrainConversationSchema>;
 export type MirobrainConversation = typeof mirobrainConversations.$inferSelect;
+
+export const mirobrainUsageLogs = pgTable("mirobrain_usage_logs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  userName: text("user_name").notNull(),
+  sessionId: text("session_id").notNull(),
+  query: text("query").notNull(),
+  response: text("response").notNull(),
+  attachmentNames: text("attachment_names").array(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertMirobrainUsageLogSchema = createInsertSchema(mirobrainUsageLogs).omit({ id: true, createdAt: true });
+export type MirobrainUsageLog = typeof mirobrainUsageLogs.$inferSelect;
 
 export const scrapeSessions = pgTable("scrape_sessions", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),

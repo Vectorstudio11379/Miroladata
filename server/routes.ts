@@ -7,7 +7,7 @@ import multer from "multer";
 import Papa from "papaparse";
 import { screenRow, checkDuplicates } from "./rules-engine";
 import { checkWrongState, checkCleanerDuplicate, checkWrongBusinessType } from "./cleaner-engine";
-import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema, insertWalkthroughSchema, insertSalespersonProfileSchema, insertSowAreaSchema, insertSowTaskSchema, ringcentralCallLogs } from "@shared/schema";
+import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema, insertWalkthroughSchema, insertSalespersonProfileSchema, insertSowAreaSchema, insertSowTaskSchema, ringcentralCallLogs, mirobrainUsageLogs } from "@shared/schema";
 import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
@@ -3612,6 +3612,73 @@ ${signature}`;
     res.json(userList.map(u => ({ id: u.id, username: u.username, name: u.name, role: u.role })));
   });
 
+  app.get("/api/mirowatch/mirobrain", requireVirtualAccess("TOOLS", "mirowatch", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const page = parseInt(req.query.page as string) || 1;
+      const limit = Math.min(parseInt(req.query.limit as string) || 50, 200);
+      const userId = req.query.userId ? parseInt(req.query.userId as string) : undefined;
+      const search = (req.query.search as string) || "";
+      const offset = (page - 1) * limit;
+
+      let query = db.select().from(mirobrainUsageLogs).orderBy(desc(mirobrainUsageLogs.createdAt));
+
+      const conditions: any[] = [];
+      if (userId) conditions.push(eq(mirobrainUsageLogs.userId, userId));
+      if (search) conditions.push(
+        or(
+          sql`${mirobrainUsageLogs.query} ILIKE ${'%' + search + '%'}`,
+          sql`${mirobrainUsageLogs.response} ILIKE ${'%' + search + '%'}`,
+          sql`${mirobrainUsageLogs.userName} ILIKE ${'%' + search + '%'}`
+        )
+      );
+
+      const where = conditions.length > 0 ? and(...conditions) : undefined;
+
+      const [logs, countResult] = await Promise.all([
+        db.select().from(mirobrainUsageLogs)
+          .where(where)
+          .orderBy(desc(mirobrainUsageLogs.createdAt))
+          .limit(limit)
+          .offset(offset),
+        db.select({ count: sql<number>`count(*)::int` }).from(mirobrainUsageLogs).where(where),
+      ]);
+
+      res.json({ logs, total: countResult[0]?.count || 0, page, limit });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/mirowatch/mirobrain/stats", requireVirtualAccess("TOOLS", "mirowatch", "VIEW"), async (_req: Request, res: Response) => {
+    try {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+
+      const [totalResult, todayResult, topUsers] = await Promise.all([
+        db.select({ count: sql<number>`count(*)::int` }).from(mirobrainUsageLogs),
+        db.select({ count: sql<number>`count(*)::int` }).from(mirobrainUsageLogs)
+          .where(sql`${mirobrainUsageLogs.createdAt} >= ${today}`),
+        db.select({
+          userName: mirobrainUsageLogs.userName,
+          userId: mirobrainUsageLogs.userId,
+          count: sql<number>`count(*)::int`,
+        })
+          .from(mirobrainUsageLogs)
+          .groupBy(mirobrainUsageLogs.userName, mirobrainUsageLogs.userId)
+          .orderBy(sql`count(*) DESC`)
+          .limit(5),
+      ]);
+
+      res.json({
+        totalQueries: totalResult[0]?.count || 0,
+        queriesToday: todayResult[0]?.count || 0,
+        topUsers,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // Partner dashboard routes
   app.get("/api/partner/my-accounts", requireAuth, async (req: Request, res: Response) => {
     try {
@@ -5138,10 +5205,11 @@ ${signature}`;
 
   app.post("/api/mirobrain/chat", requireVirtualAccess("TOOLS", "mirobrain", "VIEW"), async (req: Request, res: Response) => {
     try {
-      const { message, history, sessionId, attachmentContext } = req.body;
+      const { message, history, sessionId, attachmentContext, attachmentFileNames } = req.body;
       if (!message || typeof message !== "string") return res.status(400).json({ message: "Message is required" });
       const userId = req.session.userId!;
       const sid = sessionId || `session_${Date.now()}`;
+      const currentUser = await storage.getUser(userId);
 
       const conversationHistory = Array.isArray(history) ? history : [];
 
@@ -5174,6 +5242,18 @@ ${signature}`;
 
       await storage.saveMirobrainMessage(userId, "assistant", fullResponse, sid);
 
+      try {
+        const attNames = Array.isArray(attachmentFileNames) ? attachmentFileNames : [];
+        await db.insert(mirobrainUsageLogs).values({
+          userId,
+          userName: currentUser?.name || currentUser?.username || "Unknown",
+          sessionId: sid,
+          query: message,
+          response: fullResponse,
+          attachmentNames: attNames.length > 0 ? attNames : null,
+        });
+      } catch {}
+
       res.write(`data: [DONE]\n\n`);
       res.end();
     } catch (err: any) {
@@ -5198,7 +5278,7 @@ ${signature}`;
     },
   });
 
-  app.post("/api/mirobrain/upload", requireVirtualAccess("TOOLS", "mirobrain", "VIEW"), miroBrainUpload.single("file"), async (req: Request, res: Response) => {
+  app.post("/api/mirobrain/upload", requireVirtualAccess("TOOLS", "mirobrain_teach", "EDIT"), miroBrainUpload.single("file"), async (req: Request, res: Response) => {
     try {
       if (!req.file) return res.status(400).json({ message: "No file uploaded" });
 
@@ -6844,7 +6924,7 @@ ${signature}`;
 }
 
 import { db } from "./db";
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, desc, and, or } from "drizzle-orm";
 import { users } from "@shared/schema";
 
 async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string, role: string = "team_member") {
