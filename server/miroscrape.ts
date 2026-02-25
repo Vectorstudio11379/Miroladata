@@ -99,7 +99,7 @@ function getExpectedTypeCategory(businessType: string): string[] {
 }
 
 function preFilterByGoogleTypes(
-  leads: Array<{ businessName: string; googleTypes?: string[]; businessStatus?: string | null }>,
+  leads: Array<{ businessName: string; _googleTypesArr?: string[]; googleTypes?: string | null; businessStatus?: string | null }>,
   businessType: string
 ): { passed: typeof leads; filtered: typeof leads } {
   const expectedTypes = getExpectedTypeCategory(businessType);
@@ -111,18 +111,19 @@ function preFilterByGoogleTypes(
   const filtered: typeof leads = [];
 
   for (const lead of leads) {
-    if (!lead.googleTypes || lead.googleTypes.length === 0) {
+    const types = lead._googleTypesArr || (lead.googleTypes ? lead.googleTypes.split(",") : []);
+    if (types.length === 0) {
       passed.push(lead);
       continue;
     }
 
-    const hasExcludedOnly = lead.googleTypes.every(t => EXCLUDED_TYPES.has(t) || t === "point_of_interest" || t === "establishment");
+    const hasExcludedOnly = types.every(t => EXCLUDED_TYPES.has(t) || t === "point_of_interest" || t === "establishment");
     if (hasExcludedOnly) {
       passed.push(lead);
       continue;
     }
 
-    const meaningfulTypes = lead.googleTypes.filter(t => !EXCLUDED_TYPES.has(t) && t !== "point_of_interest" && t !== "establishment");
+    const meaningfulTypes = types.filter(t => !EXCLUDED_TYPES.has(t) && t !== "point_of_interest" && t !== "establishment");
     const hasTypeMatch = meaningfulTypes.some(t => expectedTypes.includes(t));
     const hasRelatedCategory = meaningfulTypes.some(mt => {
       for (const [, types] of Object.entries(GOOGLE_TYPE_CATEGORIES)) {

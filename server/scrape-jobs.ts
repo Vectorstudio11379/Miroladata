@@ -165,13 +165,9 @@ export function subscribeToJob(
   const job = jobs.get(jobId);
   if (!job) return () => {};
 
-  if (fromIndex === 0 && job.events.length > 1) {
+  if (job.events.length > 0) {
     const lastEvent = job.events[job.events.length - 1];
     callback(lastEvent);
-  } else {
-    for (let i = fromIndex; i < job.events.length; i++) {
-      callback(job.events[i]);
-    }
   }
 
   const emitter = getEmitter(jobId);

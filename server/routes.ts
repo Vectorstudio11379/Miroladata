@@ -5614,30 +5614,43 @@ ${signature}`;
 
     let closed = false;
 
+    const keepAlive = setInterval(() => {
+      if (closed) return;
+      try {
+        res.write(": keepalive\n\n");
+        if (typeof (res as any).flush === "function") (res as any).flush();
+      } catch {}
+    }, 15000);
+
+    const flushWrite = (data: string) => {
+      res.write(data);
+      if (typeof (res as any).flush === "function") (res as any).flush();
+    };
+
     const unsubscribe = subscribeToJob(job.jobId, 0, (event) => {
       if (closed) return;
       try {
         if (event.phase === "complete" && job.result) {
-          res.write(`data: ${JSON.stringify({ ...event, leads: job.result.leads, sessionIds: job.result.sessionIds, stats: job.result.stats, session: job.result.session })}\n\n`);
-          if (typeof (res as any).flush === "function") (res as any).flush();
+          flushWrite(`data: ${JSON.stringify({ ...event, leads: job.result.leads, sessionIds: job.result.sessionIds, stats: job.result.stats, session: job.result.session })}\n\n`);
           closed = true;
+          clearInterval(keepAlive);
           unsubscribe();
           res.end();
         } else if (event.phase === "error" || event.phase === "stopped") {
-          res.write(`data: ${JSON.stringify(event)}\n\n`);
-          if (typeof (res as any).flush === "function") (res as any).flush();
+          flushWrite(`data: ${JSON.stringify(event)}\n\n`);
           closed = true;
+          clearInterval(keepAlive);
           unsubscribe();
           res.end();
         } else {
-          res.write(`data: ${JSON.stringify(event)}\n\n`);
-          if (typeof (res as any).flush === "function") (res as any).flush();
+          flushWrite(`data: ${JSON.stringify(event)}\n\n`);
         }
       } catch {}
     });
 
     req.on("close", () => {
       closed = true;
+      clearInterval(keepAlive);
       unsubscribe();
     });
   });
