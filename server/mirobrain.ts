@@ -60,7 +60,7 @@ export async function gatherAppStats(): Promise<AppStats> {
     db.execute(sql`SELECT COUNT(*) as count FROM nigerian_team_members`),
     db.execute(sql`SELECT COUNT(*) as count FROM final_walkthroughs`),
     db.execute(sql`SELECT COUNT(*) as count FROM activity_logs WHERE created_at > NOW() - INTERVAL '7 days'`),
-    db.execute(sql`SELECT COALESCE(SUM(gross_revenue::numeric), 0) as total, COALESCE(AVG(gross_revenue::numeric), 0) as avg FROM cleaning_accounts WHERE gross_revenue IS NOT NULL AND gross_revenue != '0'`),
+    db.execute(sql`SELECT COALESCE(SUM(NULLIF(gross_revenue, '')::numeric), 0) as total, COALESCE(AVG(NULLIF(gross_revenue, '')::numeric), 0) as avg FROM cleaning_accounts WHERE gross_revenue IS NOT NULL AND gross_revenue != '0' AND gross_revenue != ''`),
     db.execute(sql`SELECT complaint_type, COUNT(*) as count FROM complaints GROUP BY complaint_type`),
     db.execute(sql`SELECT status, COUNT(*) as count FROM physical_sales_walkthroughs GROUP BY status`),
   ]);
