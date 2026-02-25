@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { Link } from "wouter";
@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { Task } from "@shared/schema";
@@ -13,7 +14,7 @@ import {
   Building2, AlertTriangle, Phone, Briefcase, FileSpreadsheet,
   Calendar, Quote, ArrowRight, MapPin, Users, BarChart3,
   AlertCircle, CheckCircle2, XCircle, Clock, TrendingUp,
-  Plus, Trophy, Map, ListTodo, Check,
+  Plus, Trophy, Map, ListTodo, Check, ThumbsDown,
 } from "lucide-react";
 
 const MOTIVATIONAL_MESSAGES = [
@@ -95,21 +96,74 @@ type DashboardData = {
     flaggedBreakdown: { totalFlagged: number; totalDuplicates: number; totalWrongState: number; totalWrongBusiness: number };
   } | null;
   alerts: Array<{ type: string; message: string; link: string; severity: string }>;
+  setterLeaderAlerts: Array<{ memberName: string; date: string }> | null;
 };
 
 export default function Dashboard() {
   const { user } = useAuth();
   const { data, isLoading } = useQuery<DashboardData>({ queryKey: ["/api/dashboard"] });
+  const [showGifPopup, setShowGifPopup] = useState(false);
 
   const dailyMessage = useMemo(() => {
     return MOTIVATIONAL_MESSAGES[Math.floor(Math.random() * MOTIVATIONAL_MESSAGES.length)];
   }, []);
+
+  useEffect(() => {
+    if (data?.setterLeaderAlerts && data.setterLeaderAlerts.length > 0) {
+      const dismissed = sessionStorage.getItem("setterLeaderGifDismissed");
+      if (!dismissed) {
+        setShowGifPopup(true);
+      }
+    }
+  }, [data?.setterLeaderAlerts]);
 
   const perms = data?.permissions;
   const kpis = data?.kpis;
 
   return (
     <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-4 md:space-y-6" data-testid="dashboard-container">
+      {showGifPopup && data?.setterLeaderAlerts && (
+        <Dialog open={showGifPopup} onOpenChange={(open) => {
+          if (!open) {
+            sessionStorage.setItem("setterLeaderGifDismissed", "true");
+            setShowGifPopup(false);
+          }
+        }}>
+          <DialogContent className="max-w-lg text-center">
+            <div className="space-y-4 py-4">
+              <img
+                src="https://media.giphy.com/media/l1J9u3TZfpmeDLkD6/giphy.gif"
+                alt="Disappointed"
+                className="w-full max-w-xs mx-auto rounded-lg"
+              />
+              <h2 className="text-xl font-bold text-red-500">Team Performance Alert</h2>
+              <p className="text-muted-foreground">
+                The following appointment setters had <span className="font-bold text-red-500">ZERO bookings</span> yesterday:
+              </p>
+              <div className="space-y-1">
+                {data.setterLeaderAlerts.map((alert, i) => (
+                  <p key={i} className="font-semibold text-foreground" data-testid={`text-zero-booking-popup-${i}`}>
+                    <ThumbsDown className="w-4 h-4 inline mr-1 text-red-500" />
+                    {alert.memberName}
+                  </p>
+                ))}
+              </div>
+              <p className="text-sm text-muted-foreground italic">Time to step it up!</p>
+              <Button
+                onClick={() => {
+                  sessionStorage.setItem("setterLeaderGifDismissed", "true");
+                  setShowGifPopup(false);
+                }}
+                className="w-full"
+                data-testid="button-dismiss-gif"
+              >
+                Got it, I'll handle it
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold tracking-tight" data-testid="text-dashboard-title">Dashboard</h1>
@@ -212,6 +266,28 @@ export default function Dashboard() {
               <DataPanel data={data.dataPanel} />
             )}
           </div>
+
+          {data.setterLeaderAlerts && data.setterLeaderAlerts.length > 0 && (
+            <Card className="border-red-600/30 bg-gradient-to-r from-red-600/10 to-transparent" data-testid="card-setter-leader-alerts">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <ThumbsDown className="w-4 h-4 text-red-500" />
+                  Zero Bookings Yesterday
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0">
+                <div className="space-y-2">
+                  {data.setterLeaderAlerts.map((alert, i) => (
+                    <div key={i} className="flex items-center gap-3 p-2 rounded-md bg-red-500/5" data-testid={`text-zero-booking-${i}`}>
+                      <div className="w-2 h-2 rounded-full shrink-0 bg-red-500" />
+                      <span className="text-sm flex-1 font-medium">{alert.memberName} had no bookings yesterday</span>
+                      <Badge variant="destructive" className="text-xs">Needs Attention</Badge>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           {data.alerts.length > 0 && (
             <Card data-testid="card-alerts">

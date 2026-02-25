@@ -18,7 +18,8 @@ import { useToast } from "@/hooks/use-toast";
 import {
   ShoppingBag, Plus, ArrowLeft, Pencil, Trash2, Phone, Mail, MapPin,
   Calendar, User, FileText, Download, Copy, Search, Building2, ClipboardList,
-  Send, CheckCircle, XCircle, Clock, DollarSign, History, Trophy, ExternalLink
+  Send, CheckCircle, XCircle, Clock, DollarSign, History, Trophy, ExternalLink,
+  Paperclip, Upload
 } from "lucide-react";
 import type { Walkthrough, SalespersonProfile, SowArea, SowTask, CleaningScheduleEntry, WalkthroughHistoryEntry } from "@shared/schema";
 import { X, MessageCircle } from "lucide-react";
@@ -841,6 +842,8 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
               </CardContent>
             </Card>
           )}
+
+          <AttachmentsSection walkthroughId={data.id} attachments={(data.attachments as any[]) || []} />
         </div>
 
         <div className="space-y-4">
@@ -1003,6 +1006,140 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, onBack, onEdit, on
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function AttachmentsSection({ walkthroughId, attachments }: { walkthroughId: number; attachments: any[] }) {
+  const { toast } = useToast();
+  const fileInputRef = { current: null as HTMLInputElement | null };
+
+  const uploadMutation = useMutation({
+    mutationFn: async (files: FileList) => {
+      const formData = new FormData();
+      for (let i = 0; i < files.length; i++) {
+        formData.append("files", files[i]);
+      }
+      const res = await fetch(`/api/sales/walkthroughs/${walkthroughId}/attachments`, {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.message || "Upload failed");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs", walkthroughId] });
+      toast({ title: "Files uploaded successfully" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (filename: string) => {
+      await apiRequest("DELETE", `/api/sales/walkthroughs/${walkthroughId}/attachments/${filename}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs", walkthroughId] });
+      toast({ title: "Attachment deleted" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Delete failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const formatFileSize = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const getFileIcon = (name: string) => {
+    const ext = name.split(".").pop()?.toLowerCase() || "";
+    if (["pdf"].includes(ext)) return <FileText className="w-4 h-4 text-red-500" />;
+    if (["jpg", "jpeg", "png", "gif", "webp"].includes(ext)) return <FileText className="w-4 h-4 text-blue-500" />;
+    if (["doc", "docx"].includes(ext)) return <FileText className="w-4 h-4 text-blue-700" />;
+    if (["xls", "xlsx", "csv"].includes(ext)) return <FileText className="w-4 h-4 text-green-600" />;
+    return <FileText className="w-4 h-4 text-muted-foreground" />;
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+          <CardTitle className="text-lg flex items-center gap-2"><Paperclip className="w-5 h-5" /> Attachments</CardTitle>
+          <div>
+            <input
+              type="file"
+              multiple
+              accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt"
+              className="hidden"
+              ref={(el) => { fileInputRef.current = el; }}
+              onChange={(e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                  uploadMutation.mutate(e.target.files);
+                  e.target.value = "";
+                }
+              }}
+              data-testid="input-attachment-file"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadMutation.isPending}
+              data-testid="button-upload-attachment"
+            >
+              <Upload className="w-4 h-4 mr-1" />
+              {uploadMutation.isPending ? "Uploading..." : "Upload Files"}
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {attachments.length === 0 ? (
+          <p className="text-sm text-muted-foreground" data-testid="text-no-attachments">No attachments yet.</p>
+        ) : (
+          <div className="space-y-2">
+            {attachments.map((att: any, idx: number) => (
+              <div
+                key={att.filename}
+                className="flex items-center gap-3 p-2 rounded-md border text-sm"
+                data-testid={`attachment-item-${idx}`}
+              >
+                {getFileIcon(att.originalName)}
+                <div className="flex-1 min-w-0">
+                  <p className="truncate font-medium" data-testid={`text-attachment-name-${idx}`}>{att.originalName}</p>
+                  <p className="text-xs text-muted-foreground">{formatFileSize(att.size)}</p>
+                </div>
+                <a
+                  href={`/api/sales/walkthroughs/${walkthroughId}/attachments/${att.filename}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Button variant="ghost" size="icon" data-testid={`button-download-attachment-${idx}`}>
+                    <Download className="w-4 h-4" />
+                  </Button>
+                </a>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => deleteMutation.mutate(att.filename)}
+                  disabled={deleteMutation.isPending}
+                  data-testid={`button-delete-attachment-${idx}`}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

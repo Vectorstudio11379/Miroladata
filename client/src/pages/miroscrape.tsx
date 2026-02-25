@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { ClickToCall } from "@/components/click-to-call";
 import { useToast } from "@/hooks/use-toast";
@@ -102,6 +103,7 @@ function TopScrollbar({ tableScrollRef }: { tableScrollRef: React.RefObject<HTML
 
 export default function MiroscrapePage() {
   const { toast } = useToast();
+  const [, navigate] = useLocation();
   const [searchState, setSearchState] = useState("");
   const [searchZip, setSearchZip] = useState("");
   const [searchBusiness, setSearchBusiness] = useState("");
@@ -119,6 +121,9 @@ export default function MiroscrapePage() {
   const [saveSheetName, setSaveSheetName] = useState("");
   const [saveMode, setSaveMode] = useState<"new" | "existing">("existing");
   const [selectedTableId, setSelectedTableId] = useState<string>("");
+  const [collectionType, setCollectionType] = useState<"STATE_DATA_SHEETS" | "BUSINESS_DATA_SHEETS">("STATE_DATA_SHEETS");
+  const [showCleanPrompt, setShowCleanPrompt] = useState(false);
+  const [savedTableId, setSavedTableId] = useState<number | null>(null);
   const [viewingSessionId, setViewingSessionId] = useState<number | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -161,7 +166,7 @@ export default function MiroscrapePage() {
   });
 
   const saveMutation = useMutation({
-    mutationFn: async (data: { sessionId?: number; sessionIds?: number[]; sheetName?: string; existingTableId?: number }) => {
+    mutationFn: async (data: { sessionId?: number; sessionIds?: number[]; sheetName?: string; existingTableId?: number; collectionType?: string }) => {
       const res = await apiRequest("POST", "/api/miroscrape/save-to-sheet", data);
       return res.json();
     },
@@ -173,6 +178,8 @@ export default function MiroscrapePage() {
       setShowSaveDialog(false);
       setSaveSheetName("");
       setSelectedTableId("");
+      setSavedTableId(data.tableId);
+      setShowCleanPrompt(true);
       queryClient.invalidateQueries({ queryKey: ["/api/all-tables"] });
     },
     onError: (err: Error) => {
@@ -946,21 +953,35 @@ export default function MiroscrapePage() {
                       {allSheets?.filter(sheet => sheet.sectionName === "DATA_SHEETS").map(sheet => (
                         <SelectItem key={sheet.id} value={String(sheet.id)}>
                           {sheet.name}
-                          <span className="text-xs text-muted-foreground ml-2">({sheet.sectionName})</span>
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
               ) : (
-                <div className="space-y-2">
-                  <Label>Sheet Name</Label>
-                  <Input
-                    value={saveSheetName}
-                    onChange={(e) => setSaveSheetName(e.target.value)}
-                    placeholder="Enter a name for the new sheet"
-                    data-testid="input-sheet-name"
-                  />
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label>Sheet Name</Label>
+                    <Input
+                      value={saveSheetName}
+                      onChange={(e) => setSaveSheetName(e.target.value)}
+                      placeholder="Enter a name for the new sheet"
+                      data-testid="input-sheet-name"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Sheet Category</Label>
+                    <RadioGroup value={collectionType} onValueChange={(v) => setCollectionType(v as "STATE_DATA_SHEETS" | "BUSINESS_DATA_SHEETS")} className="flex gap-4">
+                      <div className="flex items-center space-x-2">
+                        <RadioGroupItem value="STATE_DATA_SHEETS" id="ct-state" data-testid="radio-state-sheet" />
+                        <Label htmlFor="ct-state" className="cursor-pointer text-sm">State Data Sheet</Label>
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <RadioGroupItem value="BUSINESS_DATA_SHEETS" id="ct-business" data-testid="radio-business-sheet" />
+                        <Label htmlFor="ct-business" className="cursor-pointer text-sm">Business Data Sheet</Label>
+                      </div>
+                    </RadioGroup>
+                  </div>
                 </div>
               )}
 
@@ -976,7 +997,7 @@ export default function MiroscrapePage() {
                   if (saveMode === "existing") {
                     saveMutation.mutate({ ...basePayload, existingTableId: Number(selectedTableId) });
                   } else {
-                    saveMutation.mutate({ ...basePayload, sheetName: saveSheetName });
+                    saveMutation.mutate({ ...basePayload, sheetName: saveSheetName, collectionType });
                   }
                 }}
                 disabled={(saveMode === "new" ? !saveSheetName : !selectedTableId) || saveMutation.isPending}
@@ -988,6 +1009,44 @@ export default function MiroscrapePage() {
                   <><Save className="w-4 h-4 mr-2" /> Save {displayLeads?.length || 0} Leads</>
                 )}
               </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {showCleanPrompt && (
+        <Dialog open onOpenChange={() => setShowCleanPrompt(false)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Zap className="w-5 h-5 text-primary" />
+                Clean Data with MiroClean?
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                Your leads have been saved. Would you like to run them through MiroClean to check for duplicates, wrong states, and mismatched business types?
+              </p>
+              <div className="flex gap-3">
+                <Button
+                  className="flex-1"
+                  onClick={() => {
+                    setShowCleanPrompt(false);
+                    navigate(`/cleaner?tableId=${savedTableId}`);
+                  }}
+                  data-testid="button-clean-yes"
+                >
+                  <Zap className="w-4 h-4 mr-2" /> Yes, Clean Data
+                </Button>
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => setShowCleanPrompt(false)}
+                  data-testid="button-clean-no"
+                >
+                  No, Skip
+                </Button>
+              </div>
             </div>
           </DialogContent>
         </Dialog>

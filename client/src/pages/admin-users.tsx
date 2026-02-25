@@ -14,7 +14,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
 import { AddressAutocomplete } from "@/components/address-autocomplete";
-import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw, Globe, DollarSign, MapPin, Phone, Mail, Calendar as CalendarIcon, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle, Handshake, Loader2, Copy } from "lucide-react";
+import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Flame, RotateCcw, Globe, DollarSign, MapPin, Phone, Mail, Calendar as CalendarIcon, Pencil, Trash2, Plus, FileText, Eye, CheckCircle2, XCircle, Handshake, Loader2, Copy, Crown } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/lib/auth";
 import type { User, Section, Permission, NigerianTeamMember, PartnerQuestionnaire } from "@shared/schema";
 import { SUBSECTIONS } from "@shared/schema";
@@ -575,6 +576,19 @@ export default function AdminUsers() {
     },
   });
 
+  const toggleSetterLeaderMutation = useMutation({
+    mutationFn: async ({ userId, value }: { userId: number; value: boolean }) => {
+      await apiRequest("PATCH", `/api/admin/users/${userId}/appointment-setter-leader`, { isAppointmentSetterLeader: value });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      toast({ title: "Appointment Setter Leader updated" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
   const [permUserId, setPermUserId] = useState<number | null>(null);
   const [permMap, setPermMap] = useState<Record<string, string>>({});
 
@@ -1077,6 +1091,22 @@ export default function AdminUsers() {
                           <><User2 className="w-3 h-3 mr-1" />Team Member</>
                         )}
                       </Badge>
+                      {u.isAppointmentSetterLeader && (
+                        <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 border-amber-500/30" data-testid={`badge-setter-leader-${u.id}`}>
+                          <Crown className="w-3 h-3 mr-1" />
+                          Setter Leader
+                        </Badge>
+                      )}
+                      {currentUser?.role === "admin" && u.role !== "admin" && (
+                        <div className="flex items-center gap-1.5" data-testid={`toggle-setter-leader-${u.id}`}>
+                          <Switch
+                            checked={!!u.isAppointmentSetterLeader}
+                            onCheckedChange={(checked) => toggleSetterLeaderMutation.mutate({ userId: u.id, value: checked })}
+                            disabled={toggleSetterLeaderMutation.isPending}
+                          />
+                          <Label className="text-xs text-muted-foreground cursor-pointer">Setter Leader</Label>
+                        </div>
+                      )}
                       {u.role !== "admin" && (
                         <>
                           {canManagePermissions && (

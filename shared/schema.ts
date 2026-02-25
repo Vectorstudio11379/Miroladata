@@ -24,6 +24,7 @@ export const users = pgTable("users", {
   firedAt: timestamp("fired_at"),
   firedPermissionsSnapshot: jsonb("fired_permissions_snapshot"),
   hideReadReceipts: boolean("hide_read_receipts").notNull().default(false),
+  isAppointmentSetterLeader: boolean("is_appointment_setter_leader").notNull().default(false),
 });
 
 export const accountRequests = pgTable("account_requests", {
@@ -380,6 +381,7 @@ export const physicalSalesWalkthroughs = pgTable("physical_sales_walkthroughs", 
   emailBody: text("email_body"),
   proposalPdfUrl: text("proposal_pdf_url"),
   proposalGeneratedAt: timestamp("proposal_generated_at"),
+  attachments: jsonb("attachments").$type<{filename: string, originalName: string, size: number, uploadedAt: string}[]>(),
   accountId: integer("account_id").references(() => cleaningAccounts.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

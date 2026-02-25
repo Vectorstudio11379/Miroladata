@@ -27,6 +27,39 @@ export default function SheetCleaner() {
   const [step, setStep] = useState<Step>(params?.id ? "results" : "list");
   const [activeJobId, setActiveJobId] = useState<number | null>(params?.id ? Number(params.id) : null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importingTable, setImportingTable] = useState(false);
+
+  useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    const tableId = urlParams.get("tableId");
+    if (tableId && !activeJobId && !importingTable) {
+      setImportingTable(true);
+      window.history.replaceState({}, "", "/cleaner");
+      apiRequest("POST", "/api/cleaner/import-from-table", { tableId: Number(tableId) })
+        .then(res => res.json())
+        .then(data => {
+          setActiveJobId(data.job.id);
+          setStep("configure");
+          toast({ title: "Data imported", description: `${data.rowCount} rows loaded from table. Configure your cleaning options.` });
+        })
+        .catch(err => {
+          toast({ title: "Import failed", description: err.message, variant: "destructive" });
+          setStep("list");
+        })
+        .finally(() => setImportingTable(false));
+    }
+  }, []);
+
+  if (importingTable) {
+    return (
+      <div className="h-[60vh] flex items-center justify-center">
+        <div className="text-center space-y-3">
+          <Loader2 className="w-8 h-8 animate-spin mx-auto text-primary" />
+          <p className="text-sm text-muted-foreground">Importing table data into MiroClean...</p>
+        </div>
+      </div>
+    );
+  }
 
   if (step === "list" && !activeJobId) {
     return <JobListView onSelectJob={(id, status) => {

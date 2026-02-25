@@ -767,6 +767,26 @@ export async function registerRoutes(
         };
       }
 
+      let setterLeaderAlerts: Array<{memberName: string; date: string}> | null = null;
+      if (user.isAppointmentSetterLeader && hasSales) {
+        const yesterday = new Date(now.getTime() - 86400000);
+        const yesterdayStr2 = yesterday.toISOString().slice(0, 10);
+        const allStats = await storage.getSalesAppointmentDailyStats(yesterdayStr2, yesterdayStr2);
+        const allMembers = await storage.getSalesAppointmentMembers();
+        const activeMembers = allMembers.filter(m => !m.terminatedAt);
+        const membersWithStats = new Set(allStats.map(s => s.memberId));
+        const zeroBookingMembers: Array<{memberName: string; date: string}> = [];
+        for (const member of activeMembers) {
+          const stat = allStats.find(s => s.memberId === member.id);
+          if (!stat || stat.bookings === 0) {
+            zeroBookingMembers.push({ memberName: member.name, date: yesterdayStr2 });
+          }
+        }
+        if (zeroBookingMembers.length > 0) {
+          setterLeaderAlerts = zeroBookingMembers;
+        }
+      }
+
       const alerts: Array<{type: string; message: string; link: string; severity: string}> = [];
       if (operationsPanel) {
         if (operationsPanel.needsScheduleFixCount > 0) {
@@ -799,6 +819,7 @@ export async function registerRoutes(
         salesPanel,
         dataPanel,
         alerts,
+        setterLeaderAlerts,
       });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -1266,7 +1287,7 @@ export async function registerRoutes(
     const allNigerianMembers = [...nigerianMembers, ...firedNigerianMembers];
     const nigerianUserIds = new Set(allNigerianMembers.map(m => m.userId).filter(Boolean));
     const filtered = userList.filter(u => !nigerianUserIds.has(u.id));
-    res.json(filtered.map((u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt })));
+    res.json(filtered.map((u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt, isAppointmentSetterLeader: u.isAppointmentSetterLeader })));
   });
 
   app.get("/api/admin/users/:userId/permissions", requireVirtualAccess("ADMIN", "manage_team", "VIEW"), async (req: Request, res: Response) => {
@@ -1388,6 +1409,23 @@ export async function registerRoutes(
       const updated = await storage.updateUserRole(Number(req.params.userId), req.body.role);
       if (!updated) return res.status(404).json({ message: "User not found" });
       res.json({ id: updated.id, username: updated.username, name: updated.name, role: updated.role });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/admin/users/:userId/appointment-setter-leader", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const userId = Number(req.params.userId);
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(404).json({ message: "User not found" });
+      const { isAppointmentSetterLeader } = req.body;
+      if (typeof isAppointmentSetterLeader !== "boolean") {
+        return res.status(400).json({ message: "isAppointmentSetterLeader must be a boolean" });
+      }
+      await db.update(users).set({ isAppointmentSetterLeader }).where(eq(users.id, userId));
+      const updated = await storage.getUser(userId);
+      res.json({ id: updated!.id, username: updated!.username, name: updated!.name, isAppointmentSetterLeader: updated!.isAppointmentSetterLeader });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -1743,6 +1781,59 @@ export async function registerRoutes(
 
       const updated = await storage.getCleaningJob(job.id);
       res.json({ job: updated, csvHeaders, rowCount: csvRows.length });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/cleaner/import-from-table", requireVirtualAccess("TOOLS", "sheet_cleaner", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const { tableId } = req.body;
+      if (!tableId) return res.status(400).json({ message: "tableId is required" });
+
+      const table = await storage.getTable(Number(tableId));
+      if (!table) return res.status(404).json({ message: "Table not found" });
+
+      const { rows } = await storage.getRows(Number(tableId), { limit: 50000, offset: 0 });
+      if (rows.length === 0) return res.status(400).json({ message: "Table has no rows" });
+
+      const tableColumns = (table.columns as string[]) || [];
+      const normalizedColumns = tableColumns.map(c => c.toLowerCase().replace(/\s+/g, "_"));
+
+      const job = await storage.createCleaningJob({
+        createdById: req.session.userId!,
+        originalFilename: `${table.name} (imported)`,
+        targetState: "",
+        targetBusinessType: "",
+        status: "draft",
+      });
+
+      const jobRows = rows
+        .filter(row => {
+          const data = row.data as Record<string, string>;
+          return Object.values(data).some(v => v && String(v).trim() !== "");
+        })
+        .map(row => {
+          const data = row.data as Record<string, string>;
+          const normalizedData: Record<string, string> = {};
+          for (const [key, val] of Object.entries(data)) {
+            normalizedData[key.toLowerCase().replace(/\s+/g, "_")] = val || "";
+          }
+          return { jobId: job.id, data: normalizedData, resultStatus: "clean" as const, reasons: [] };
+        });
+
+      await storage.createCleaningJobRowsBatch(jobRows);
+
+      await storage.updateCleaningJob(job.id, {
+        columns: normalizedColumns,
+        totalRows: jobRows.length,
+        cleanRows: jobRows.length,
+        flaggedRows: 0,
+        status: "uploaded",
+      } as any);
+
+      const updated = await storage.getCleaningJob(job.id);
+      res.json({ job: updated, rowCount: jobRows.length });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -3144,6 +3235,107 @@ ${signature}`;
       await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "transferred_to_account", details: `Transferred to account: ${account.name} (ID: ${account.id})` });
 
       res.json({ account, walkthrough: await storage.getWalkthrough(Number(req.params.id)) });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // =================== WALKTHROUGH ATTACHMENTS ===================
+
+  const walkthroughAttachmentsDir = path.join(process.cwd(), "uploads", "walkthrough-attachments");
+  if (!fs.existsSync(walkthroughAttachmentsDir)) fs.mkdirSync(walkthroughAttachmentsDir, { recursive: true });
+
+  const ALLOWED_ATTACHMENT_TYPES = [
+    "application/pdf",
+    "image/jpeg", "image/png", "image/gif", "image/webp",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "text/csv", "text/plain",
+  ];
+
+  app.post("/api/sales/walkthroughs/:id/attachments", requireAuth, upload.array("files", 10), async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "physical_sales"))) return res.status(403).json({ message: "No access" });
+    try {
+      const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+      if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && walkthrough.salespersonUserId !== req.session.userId) {
+        return res.status(403).json({ message: "Can only add attachments to your own walkthroughs" });
+      }
+      const files = req.files as Express.Multer.File[];
+      if (!files || files.length === 0) return res.status(400).json({ message: "No files provided" });
+      for (const f of files) {
+        if (!ALLOWED_ATTACHMENT_TYPES.includes(f.mimetype)) {
+          return res.status(400).json({ message: `File type not allowed: ${f.originalname}` });
+        }
+      }
+      const existing = (walkthrough.attachments as any[]) || [];
+      const newAttachments = [];
+      for (const f of files) {
+        const ext = path.extname(f.originalname);
+        const filename = `wt_${walkthrough.id}_${Date.now()}_${randomUUID().slice(0, 8)}${ext}`;
+        fs.writeFileSync(path.join(walkthroughAttachmentsDir, filename), f.buffer);
+        newAttachments.push({
+          filename,
+          originalName: f.originalname,
+          size: f.size,
+          uploadedAt: new Date().toISOString(),
+        });
+      }
+      const allAttachments = [...existing, ...newAttachments];
+      await storage.updateWalkthrough(walkthrough.id, { attachments: allAttachments, updatedAt: new Date() });
+      res.json({ attachments: allAttachments });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/sales/walkthroughs/:id/attachments/:filename", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "VIEW", "physical_sales"))) return res.status(403).json({ message: "No access" });
+    try {
+      const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+      if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+      const attachments = (walkthrough.attachments as any[]) || [];
+      const attachment = attachments.find((a: any) => a.filename === req.params.filename);
+      if (!attachment) return res.status(404).json({ message: "Attachment not found" });
+      const filePath = path.join(walkthroughAttachmentsDir, attachment.filename);
+      if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found on disk" });
+      const ext = path.extname(attachment.originalName).toLowerCase();
+      const mimeMap: Record<string, string> = {
+        ".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+        ".gif": "image/gif", ".webp": "image/webp", ".doc": "application/msword",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".xls": "application/vnd.ms-excel",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".csv": "text/csv", ".txt": "text/plain",
+      };
+      res.setHeader("Content-Type", mimeMap[ext] || "application/octet-stream");
+      res.setHeader("Content-Disposition", `inline; filename="${attachment.originalName}"`);
+      fs.createReadStream(filePath).pipe(res);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/sales/walkthroughs/:id/attachments/:filename", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "physical_sales"))) return res.status(403).json({ message: "No access" });
+    try {
+      const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+      if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && walkthrough.salespersonUserId !== req.session.userId) {
+        return res.status(403).json({ message: "Can only delete attachments from your own walkthroughs" });
+      }
+      const attachments = (walkthrough.attachments as any[]) || [];
+      const attachment = attachments.find((a: any) => a.filename === req.params.filename);
+      if (!attachment) return res.status(404).json({ message: "Attachment not found" });
+      const filePath = path.join(walkthroughAttachmentsDir, attachment.filename);
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      const updated = attachments.filter((a: any) => a.filename !== req.params.filename);
+      await storage.updateWalkthrough(walkthrough.id, { attachments: updated, updatedAt: new Date() });
+      res.json({ attachments: updated });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -5751,7 +5943,7 @@ ${signature}`;
 
   app.post("/api/miroscrape/save-to-sheet", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
     try {
-      const { sessionId, sessionIds, sheetName, existingTableId } = req.body;
+      const { sessionId, sessionIds, sheetName, existingTableId, collectionType } = req.body;
       if (!sessionId && (!sessionIds || !Array.isArray(sessionIds) || sessionIds.length === 0)) {
         return res.status(400).json({ message: "Session ID is required" });
       }
@@ -5816,7 +6008,7 @@ ${signature}`;
         }
       } else {
         const sections = await storage.getSections();
-        const dataSheetSection = sections.find(s => s.name === "DATA_SHEETS");
+        const dataSheetSection = sections.find(s => s.sectionType === "DATA_SHEETS");
         if (!dataSheetSection) return res.status(400).json({ message: "No DATA_SHEETS section found" });
         const table = await storage.createTable({
           name: sheetName,
@@ -5826,6 +6018,23 @@ ${signature}`;
         });
         targetTableId = table.id;
         targetName = sheetName;
+
+        if (collectionType === "STATE_DATA_SHEETS" || collectionType === "BUSINESS_DATA_SHEETS") {
+          const existingCollections = await storage.getCollectionsByType(collectionType);
+          let targetCollection = existingCollections[0];
+          if (!targetCollection) {
+            targetCollection = await storage.createCollection({
+              name: collectionType === "STATE_DATA_SHEETS" ? "State Data Sheets" : "Business Data Sheets",
+              collectionType,
+              createdById: req.session.userId!,
+            });
+          }
+          try {
+            await storage.addSheetToCollection(targetCollection.id, targetTableId);
+          } catch (e: any) {
+            // ignore duplicate
+          }
+        }
       }
 
       const rowsData = leads.map(lead => buildRowData(lead, targetTableId));

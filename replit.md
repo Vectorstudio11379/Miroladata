@@ -53,6 +53,11 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Nigerian Payment Tracker:** Full payment logging system for US and Nigerian regions with receipt uploads, categorization, currency selection, and comprehensive interactive statistics using Recharts.
 -   **Nigerian Team Privacy:** Granular privacy controls ensuring only relevant information is visible based on hierarchy level.
 -   **Task Management:** Admin-assigned task system with US/Nigerian team selection, priority levels (low/medium/high/urgent), due dates, status tracking (pending/in_progress/completed), watcher-based completion notifications via SSE, and a dashboard panel showing pending tasks with quick-complete buttons.
+-   **RingCentral Integration:** Full telephony integration via OAuth2. Features: click-to-call buttons on phone numbers across Accounts, Partners, and MiroScrape pages; RingOut call initiation; SMS messaging; call log sync from RingCentral API; SMS history. Dedicated `/ringcentral` page with dialer, call logs, SMS, and stats tabs. OAuth2 tokens stored in `ringcentral_tokens` table. Module: `server/ringcentral.ts`.
+-   **Appointment Setter Leader Role:** Dedicated `isAppointmentSetterLeader` flag on users (not a role — a designation). Admins can assign this to specific users via Admin Users page. Leaders see zero-booking alerts on their dashboard and a GIF popup on login when team members had no bookings yesterday. Only leaders see these alerts, not all admins.
+-   **MiroScrape Save Enhancements:** Save dialog now includes State vs Business data sheet selection when creating new sheets. After saving, users are prompted to clean data with MiroClean — selecting "Yes" navigates directly to the Sheet Cleaner with data pre-loaded and ready for configuration.
+-   **Sheet Cleaner Table Import:** Sheet Cleaner accepts `?tableId=X` query param to import data from an existing table, skipping the CSV upload step. Backend endpoint: `POST /api/cleaner/import-from-table`.
+-   **Physical Sales Attachments:** Walkthroughs support file attachments (PDF, images, Word docs). Files stored in `uploads/walkthrough-attachments/` with metadata in `attachments` jsonb column. Upload, download, and delete endpoints available.
 
 ## External Dependencies
 -   **Vite:** Frontend build tool.
