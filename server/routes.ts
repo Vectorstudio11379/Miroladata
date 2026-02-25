@@ -20,6 +20,20 @@ import { addSSEClient, broadcastTyping, broadcastNewMessage, broadcastMessageRea
 import * as rcModule from "./ringcentral";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
+const largeVideoUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => {
+      const dir = path.join(process.cwd(), "uploads", "walkthroughs");
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      cb(null, dir);
+    },
+    filename: (req, file, cb) => {
+      const safe = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
+      cb(null, `temp_upload_${Date.now()}_${safe}`);
+    },
+  }),
+  limits: { fileSize: 500 * 1024 * 1024 },
+});
 
 function getDistanceMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371000;
@@ -1376,6 +1390,18 @@ export async function registerRoutes(
     res.json(filtered.map((u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt, isAppointmentSetterLeader: u.isAppointmentSetterLeader })));
   });
 
+  app.get("/api/us-team-members", requireAuth, async (_req: Request, res: Response) => {
+    try {
+      const allUsers = await storage.getAllUsers();
+      const nigerianMembers = await storage.getNigerianTeamMembers();
+      const nigerianUserIds = new Set(nigerianMembers.map(m => m.userId).filter(Boolean));
+      const usTeam = allUsers.filter(u => !nigerianUserIds.has(u.id) && u.role !== "partner" && !u.firedAt);
+      res.json(usTeam.map(u => ({ id: u.id, name: u.name, role: u.role })));
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/admin/users/:userId/permissions", requireVirtualAccess("ADMIN", "manage_team", "VIEW"), async (req: Request, res: Response) => {
     const requestingUser = await storage.getUser(req.session.userId!);
     if (!requestingUser) return res.status(401).json({ message: "Unauthorized" });
@@ -2522,17 +2548,17 @@ export async function registerRoutes(
     const hasAccountsEdit = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "EDIT");
     const hasManagePartnersEdit = await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "manage_partners", "EDIT");
     const bodyKeys = Object.keys(req.body);
-    const isPartnerOnlyUpdate = bodyKeys.length === 1 && bodyKeys[0] === "partnerId";
+    const isAssignmentOnlyUpdate = bodyKeys.every(k => ["partnerId", "assignedUserId"].includes(k));
 
-    if (!hasAccountsEdit && !(hasManagePartnersEdit && isPartnerOnlyUpdate)) {
+    if (!hasAccountsEdit && !(hasManagePartnersEdit && isAssignmentOnlyUpdate)) {
       return res.status(403).json({ message: "No access" });
     }
 
     const allAccountFields = ["name", "address", "city", "state", "zip", "startDate", "grossRevenue",
       "laborCost", "frequency", "cleaningSchedule", "scopeNotes", "scopeOfWorkFile", "contactName", "contactEmail", "contactPhone",
-      "pointOfContact", "buildingType", "status", "notes", "partnerId"];
+      "pointOfContact", "buildingType", "status", "notes", "partnerId", "assignedUserId"];
     const billingFields = ["billingCardholderName", "billingCardLast4", "billingCardType", "billingCardExpiration", "billingAddress", "billingNotes"];
-    const allowedFields = hasAccountsEdit ? allAccountFields : ["partnerId"];
+    const allowedFields = hasAccountsEdit ? allAccountFields : ["partnerId", "assignedUserId"];
 
     const unknownKeys = bodyKeys.filter(k => ![...allAccountFields, ...billingFields].includes(k));
     if (unknownKeys.length > 0) {
@@ -2556,6 +2582,14 @@ export async function registerRoutes(
       if (isNaN(partnerId)) return res.status(400).json({ message: "Invalid partner ID" });
       const partner = await storage.getPartner(partnerId);
       if (!partner) return res.status(400).json({ message: "Partner not found" });
+      updates.assignedUserId = null;
+    }
+    if ("assignedUserId" in updates && updates.assignedUserId !== null) {
+      const uid = Number(updates.assignedUserId);
+      if (isNaN(uid)) return res.status(400).json({ message: "Invalid user ID" });
+      const u = await storage.getUser(uid);
+      if (!u) return res.status(400).json({ message: "User not found" });
+      updates.partnerId = null;
     }
     if (("address" in updates || "city" in updates || "state" in updates || "zip" in updates)) {
       const currentAccount = await storage.getCleaningAccount(Number(req.params.id));
@@ -4047,9 +4081,11 @@ ${signature}`;
       const walkthroughs = await storage.getFinalWalkthroughs(filters);
       const allPartners = await storage.getPartners();
       const allAccounts = await storage.getCleaningAccounts();
+      const allUsers = await storage.getUsers();
       const enriched = walkthroughs.map(fw => ({
         ...fw,
-        partnerName: allPartners.find(p => p.id === fw.partnerId)?.name || "Unknown",
+        partnerName: fw.partnerId ? (allPartners.find(p => p.id === fw.partnerId)?.name || "Unknown") : null,
+        assignedUserName: fw.assignedUserId ? (allUsers.find(u => u.id === fw.assignedUserId)?.name || "Unknown") : null,
         accountName: allAccounts.find(a => a.id === fw.accountId)?.name || "Unknown",
       }));
       res.json(enriched);
@@ -4079,41 +4115,55 @@ ${signature}`;
     }
   });
 
-  app.post("/api/final-walkthroughs", requireAuth, upload.array("files", 10), async (req: Request, res: Response) => {
+  app.post("/api/final-walkthroughs", requireAuth, (req: Request, res: Response, next: any) => {
+    req.setTimeout(600000);
+    res.setTimeout(600000);
+    next();
+  }, largeVideoUpload.array("files", 10), async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "final_walkthroughs", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const files = req.files as Express.Multer.File[];
       if (!files || files.length === 0) return res.status(400).json({ message: "No files uploaded" });
-      const partnerId = Number(req.body.partnerId);
+      const partnerId = req.body.partnerId ? Number(req.body.partnerId) : null;
+      const assignedUserId = req.body.assignedUserId ? Number(req.body.assignedUserId) : null;
       const accountId = Number(req.body.accountId);
-      if (!partnerId || !accountId) return res.status(400).json({ message: "Partner and account required" });
+      if (!accountId) return res.status(400).json({ message: "Account required" });
+      if (!partnerId && !assignedUserId) return res.status(400).json({ message: "Partner or team member required" });
+
+      const requestingUser = await storage.getUser(req.session.userId!);
+      if (!requestingUser) return res.status(401).json({ message: "Not authenticated" });
+      if (requestingUser.role !== "admin") {
+        const account = await storage.getCleaningAccount(accountId);
+        if (!account) return res.status(404).json({ message: "Account not found" });
+        const isAssignedUser = (account as any).assignedUserId === req.session.userId;
+        const isAssignedPartner = account.partnerId && partnerId === account.partnerId;
+        if (!isAssignedUser && !isAssignedPartner) {
+          return res.status(403).json({ message: "You can only upload walkthroughs for accounts assigned to you" });
+        }
+      }
 
       const ts = Date.now();
+      const idPrefix = partnerId || assignedUserId;
       let finalFilename: string;
       let originalName: string;
 
       if (files.length === 1) {
-        finalFilename = `walkthrough_${partnerId}_${accountId}_${ts}_${files[0].originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-        fs.writeFileSync(path.join(walkthroughsDir, finalFilename), files[0].buffer);
+        finalFilename = `walkthrough_${idPrefix}_${accountId}_${ts}_${files[0].originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+        const destPath = path.join(walkthroughsDir, finalFilename);
+        fs.renameSync(files[0].path, destPath);
         originalName = files[0].originalname;
       } else {
-        const tempFiles: string[] = [];
-        for (let i = 0; i < files.length; i++) {
-          const tempName = `temp_${partnerId}_${ts}_${i}${path.extname(files[i].originalname) || ".mp4"}`;
-          const tempPath = path.join(walkthroughsDir, tempName);
-          fs.writeFileSync(tempPath, files[i].buffer);
-          tempFiles.push(tempPath);
-        }
-        const listFile = path.join(walkthroughsDir, `concat_${partnerId}_${ts}.txt`);
+        const tempFiles: string[] = files.map(f => f.path);
+        const listFile = path.join(walkthroughsDir, `concat_${idPrefix}_${ts}.txt`);
         const listContent = tempFiles.map(f => `file '${f}'`).join("\n");
         fs.writeFileSync(listFile, listContent);
-        finalFilename = `walkthrough_${partnerId}_${accountId}_${ts}_combined.mp4`;
+        finalFilename = `walkthrough_${idPrefix}_${accountId}_${ts}_combined.mp4`;
         const outputPath = path.join(walkthroughsDir, finalFilename);
-        const { execSync } = require("child_process");
+        const { execFileSync } = require("child_process");
         try {
-          execSync(`ffmpeg -f concat -safe 0 -i "${listFile}" -c copy "${outputPath}" -y`, { timeout: 120000 });
+          execFileSync("ffmpeg", ["-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", outputPath, "-y"], { timeout: 120000 });
         } catch (ffErr: any) {
-          execSync(`ffmpeg -f concat -safe 0 -i "${listFile}" -c:v libx264 -c:a aac "${outputPath}" -y`, { timeout: 300000 });
+          execFileSync("ffmpeg", ["-f", "concat", "-safe", "0", "-i", listFile, "-c:v", "libx264", "-c:a", "aac", outputPath, "-y"], { timeout: 300000 });
         }
         for (const tf of tempFiles) { try { fs.unlinkSync(tf); } catch {} }
         try { fs.unlinkSync(listFile); } catch {}
@@ -4122,6 +4172,7 @@ ${signature}`;
 
       const fw = await storage.createFinalWalkthrough({
         partnerId,
+        assignedUserId,
         accountId,
         filename: finalFilename,
         originalName,

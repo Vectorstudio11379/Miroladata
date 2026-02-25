@@ -246,6 +246,7 @@ export const cleaningAccounts = pgTable("cleaning_accounts", {
   billingAddress: text("billing_address"),
   billingNotes: text("billing_notes"),
   partnerId: integer("partner_id").references(() => partners.id),
+  assignedUserId: integer("assigned_user_id").references(() => users.id),
   createdById: integer("created_by_id").references(() => users.id),
   stripeCustomerId: text("stripe_customer_id"),
   latitude: doublePrecision("latitude"),
@@ -832,7 +833,8 @@ export type OpsCallRecording = typeof opsCallRecordings.$inferSelect;
 
 export const finalWalkthroughs = pgTable("final_walkthroughs", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-  partnerId: integer("partner_id").references(() => partners.id, { onDelete: "cascade" }).notNull(),
+  partnerId: integer("partner_id").references(() => partners.id, { onDelete: "cascade" }),
+  assignedUserId: integer("assigned_user_id").references(() => users.id),
   accountId: integer("account_id").references(() => cleaningAccounts.id, { onDelete: "cascade" }).notNull(),
   filename: text("filename").notNull(),
   originalName: text("original_name").notNull(),

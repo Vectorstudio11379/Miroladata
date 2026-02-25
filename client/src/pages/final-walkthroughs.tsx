@@ -2,6 +2,7 @@ import { useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/lib/auth";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,26 +12,33 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Progress } from "@/components/ui/progress";
 import {
-  Video, Trash2, Building2, Users, Calendar, Filter, Upload, Clock,
+  Video, Trash2, Building2, Users, Calendar, Filter, Upload, Clock, User,
 } from "lucide-react";
 import type { FinalWalkthrough, Partner, CleaningAccount } from "@shared/schema";
 
 type EnrichedWalkthrough = FinalWalkthrough & {
-  partnerName: string;
+  partnerName: string | null;
+  assignedUserName: string | null;
   accountName: string;
 };
 
 export default function FinalWalkthroughsPage() {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const [filterPartner, setFilterPartner] = useState<string>("all");
   const [filterAccount, setFilterAccount] = useState<string>("all");
   const [deleteTarget, setDeleteTarget] = useState<EnrichedWalkthrough | null>(null);
   const [showUploadDialog, setShowUploadDialog] = useState(false);
+  const [uploadMode, setUploadMode] = useState<"partner" | "team">("partner");
   const [uploadPartnerId, setUploadPartnerId] = useState("");
+  const [uploadUserId, setUploadUserId] = useState("");
   const [uploadAccountId, setUploadAccountId] = useState("");
   const [uploadNotes, setUploadNotes] = useState("");
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const queryParams = new URLSearchParams();
@@ -55,6 +63,20 @@ export default function FinalWalkthroughsPage() {
     queryKey: ["/api/cleaning-accounts"],
   });
 
+  const { data: usTeamMembers } = useQuery<{ id: number; name: string; role: string }[]>({
+    queryKey: ["/api/us-team-members"],
+  });
+
+  const myAccounts = accounts?.filter(a => {
+    if (isAdmin) return true;
+    if ((a as any).assignedUserId === user?.id) return true;
+    if (a.partnerId) {
+      const myPartner = partners?.find(p => (p as any).userId === user?.id);
+      if (myPartner && a.partnerId === myPartner.id) return true;
+    }
+    return false;
+  }) || [];
+
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
       await apiRequest("DELETE", `/api/final-walkthroughs/${id}`);
@@ -68,46 +90,110 @@ export default function FinalWalkthroughsPage() {
 
   const uploadMutation = useMutation({
     mutationFn: async () => {
-      if (uploadFiles.length === 0 || !uploadPartnerId || !uploadAccountId) throw new Error("Missing required fields");
+      if (uploadFiles.length === 0 || !uploadAccountId) throw new Error("Missing required fields");
+      const effectiveMode = isAdmin ? uploadMode : "team";
+      const effectiveUserId = isAdmin ? uploadUserId : String(user?.id);
+      if (effectiveMode === "partner" && !uploadPartnerId) throw new Error("Select a partner");
+      if (effectiveMode === "team" && !effectiveUserId) throw new Error("Select a team member");
+
       const formData = new FormData();
       uploadFiles.forEach(f => formData.append("files", f));
-      formData.append("partnerId", uploadPartnerId);
+      if (effectiveMode === "partner") {
+        formData.append("partnerId", uploadPartnerId);
+      } else {
+        formData.append("assignedUserId", effectiveUserId);
+      }
       formData.append("accountId", uploadAccountId);
       if (uploadNotes) formData.append("notes", uploadNotes);
-      const res = await fetch("/api/final-walkthroughs", {
-        method: "POST",
-        body: formData,
+
+      return new Promise<any>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.withCredentials = true;
+        xhr.open("POST", "/api/final-walkthroughs");
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) {
+            setUploadProgress(Math.round((e.loaded / e.total) * 100));
+          }
+        };
+        xhr.onload = () => {
+          setUploadProgress(null);
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(JSON.parse(xhr.responseText));
+          } else {
+            try {
+              const err = JSON.parse(xhr.responseText);
+              reject(new Error(err.message || "Upload failed"));
+            } catch {
+              reject(new Error("Upload failed"));
+            }
+          }
+        };
+        xhr.onerror = () => {
+          setUploadProgress(null);
+          reject(new Error("Network error during upload"));
+        };
+        xhr.send(formData);
       });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.message || "Upload failed");
-      }
-      return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/final-walkthroughs"] });
       toast({ title: "Walkthrough uploaded successfully" });
       setShowUploadDialog(false);
-      setUploadPartnerId("");
-      setUploadAccountId("");
-      setUploadNotes("");
-      setUploadFiles([]);
+      resetUploadForm();
     },
     onError: (err: Error) => {
       toast({ title: "Upload failed", description: err.message, variant: "destructive" });
     },
   });
 
-  const partnerAccounts = accounts?.filter(a => a.partnerId === Number(uploadPartnerId)) || [];
+  const resetUploadForm = () => {
+    setUploadPartnerId("");
+    setUploadUserId("");
+    setUploadAccountId("");
+    setUploadNotes("");
+    setUploadFiles([]);
+    setUploadProgress(null);
+    setUploadMode("partner");
+  };
 
-  const handlePartnerChange = (val: string) => {
-    setUploadPartnerId(val);
+  const uploadAccountOptions = (() => {
+    if (!isAdmin) return myAccounts;
+    if (uploadMode === "partner" && uploadPartnerId) {
+      return accounts?.filter(a => a.partnerId === Number(uploadPartnerId)) || [];
+    }
+    if (uploadMode === "team" && uploadUserId) {
+      return accounts?.filter(a => (a as any).assignedUserId === Number(uploadUserId)) || [];
+    }
+    return [];
+  })();
+
+  const handleModeChange = (mode: "partner" | "team") => {
+    setUploadMode(mode);
+    setUploadPartnerId("");
+    setUploadUserId("");
     setUploadAccountId("");
   };
+
+  const handleAssigneeChange = (val: string) => {
+    if (uploadMode === "partner") {
+      setUploadPartnerId(val);
+    } else {
+      setUploadUserId(val);
+    }
+    setUploadAccountId("");
+  };
+
+  const totalUploadSize = uploadFiles.reduce((sum, f) => sum + f.size, 0);
 
   const formatDate = (d: string | Date) => {
     const date = new Date(d);
     return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  };
+
+  const getSubmitterLabel = (fw: EnrichedWalkthrough) => {
+    if (fw.partnerName) return { label: fw.partnerName, type: "Partner" };
+    if (fw.assignedUserName) return { label: fw.assignedUserName, type: "US Team" };
+    return { label: "Unknown", type: "" };
   };
 
   return (
@@ -118,10 +204,10 @@ export default function FinalWalkthroughsPage() {
             <Video className="w-6 h-6 text-primary" />
             Final Walkthroughs
           </h1>
-          <p className="text-sm text-muted-foreground mt-1">Post-cleaning walkthrough videos uploaded by partners</p>
+          <p className="text-sm text-muted-foreground mt-1">Post-cleaning walkthrough videos uploaded by partners and team members</p>
         </div>
         <Button
-          onClick={() => setShowUploadDialog(true)}
+          onClick={() => { resetUploadForm(); setShowUploadDialog(true); }}
           className="bg-primary hover:bg-primary/90"
           data-testid="button-upload-walkthrough"
         >
@@ -178,62 +264,71 @@ export default function FinalWalkthroughsPage() {
             <p className="text-sm text-muted-foreground mt-2">
               {filterPartner !== "all" || filterAccount !== "all"
                 ? "No walkthroughs match the selected filters."
-                : "Partners will upload walkthrough videos after cleaning their assigned accounts."}
+                : "Partners and team members will upload walkthrough videos after cleaning their assigned accounts."}
             </p>
           </CardContent>
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {walkthroughs.map(fw => (
-            <Card key={fw.id} data-testid={`card-walkthrough-${fw.id}`}>
-              <CardContent className="p-4 space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <Badge variant="outline" className="flex items-center gap-1" data-testid={`badge-partner-${fw.id}`}>
-                        <Users className="w-3 h-3" /> {fw.partnerName}
-                      </Badge>
-                      <Badge variant="secondary" className="flex items-center gap-1" data-testid={`badge-account-${fw.id}`}>
-                        <Building2 className="w-3 h-3" /> {fw.accountName}
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground flex items-center gap-1">
-                      <Calendar className="w-3 h-3" />
-                      {formatDate(fw.createdAt)}
-                    </p>
-                    {fw.cleaningDurationMinutes != null && (
+          {walkthroughs.map(fw => {
+            const submitter = getSubmitterLabel(fw);
+            return (
+              <Card key={fw.id} data-testid={`card-walkthrough-${fw.id}`}>
+                <CardContent className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {fw.partnerName ? (
+                          <Badge variant="outline" className="flex items-center gap-1" data-testid={`badge-partner-${fw.id}`}>
+                            <Users className="w-3 h-3" /> {fw.partnerName}
+                          </Badge>
+                        ) : fw.assignedUserName ? (
+                          <Badge variant="outline" className="flex items-center gap-1 border-orange-500 text-orange-400" data-testid={`badge-user-${fw.id}`}>
+                            <User className="w-3 h-3" /> {fw.assignedUserName} (US Team)
+                          </Badge>
+                        ) : null}
+                        <Badge variant="secondary" className="flex items-center gap-1" data-testid={`badge-account-${fw.id}`}>
+                          <Building2 className="w-3 h-3" /> {fw.accountName}
+                        </Badge>
+                      </div>
                       <p className="text-xs text-muted-foreground flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        Cleaning time: {fw.cleaningDurationMinutes >= 60
-                          ? `${Math.floor(fw.cleaningDurationMinutes / 60)}h ${fw.cleaningDurationMinutes % 60}m`
-                          : `${fw.cleaningDurationMinutes}m`}
+                        <Calendar className="w-3 h-3" />
+                        {formatDate(fw.createdAt)}
                       </p>
-                    )}
+                      {fw.cleaningDurationMinutes != null && (
+                        <p className="text-xs text-muted-foreground flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          Cleaning time: {fw.cleaningDurationMinutes >= 60
+                            ? `${Math.floor(fw.cleaningDurationMinutes / 60)}h ${fw.cleaningDurationMinutes % 60}m`
+                            : `${fw.cleaningDurationMinutes}m`}
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="text-destructive shrink-0"
+                      onClick={() => setDeleteTarget(fw)}
+                      data-testid={`button-delete-walkthrough-${fw.id}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="text-destructive shrink-0"
-                    onClick={() => setDeleteTarget(fw)}
-                    data-testid={`button-delete-walkthrough-${fw.id}`}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </Button>
-                </div>
-                <video
-                  controls
-                  className="w-full rounded-md bg-black"
-                  src={`/api/final-walkthroughs/${fw.id}/video`}
-                  preload="metadata"
-                  data-testid={`video-walkthrough-${fw.id}`}
-                />
-                {fw.notes && (
-                  <p className="text-sm text-muted-foreground bg-muted/30 rounded p-2">{fw.notes}</p>
-                )}
-                <p className="text-xs text-muted-foreground truncate">{fw.originalName}</p>
-              </CardContent>
-            </Card>
-          ))}
+                  <video
+                    controls
+                    className="w-full rounded-md bg-black"
+                    src={`/api/final-walkthroughs/${fw.id}/video`}
+                    preload="metadata"
+                    data-testid={`video-walkthrough-${fw.id}`}
+                  />
+                  {fw.notes && (
+                    <p className="text-sm text-muted-foreground bg-muted/30 rounded p-2">{fw.notes}</p>
+                  )}
+                  <p className="text-xs text-muted-foreground truncate">{fw.originalName}</p>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
 
@@ -243,7 +338,7 @@ export default function FinalWalkthroughsPage() {
             <AlertDialogHeader>
               <AlertDialogTitle>Delete Walkthrough</AlertDialogTitle>
               <AlertDialogDescription>
-                Delete this walkthrough video from {deleteTarget.partnerName} for {deleteTarget.accountName}? This cannot be undone.
+                Delete this walkthrough video for {deleteTarget.accountName}? This cannot be undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -261,7 +356,7 @@ export default function FinalWalkthroughsPage() {
       )}
 
       {showUploadDialog && (
-        <Dialog open onOpenChange={() => setShowUploadDialog(false)}>
+        <Dialog open onOpenChange={() => { setShowUploadDialog(false); resetUploadForm(); }}>
           <DialogContent>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
@@ -270,47 +365,81 @@ export default function FinalWalkthroughsPage() {
               </DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
-              <div className="space-y-2">
-                <Label>Partner</Label>
-                <Select value={uploadPartnerId} onValueChange={handlePartnerChange}>
-                  <SelectTrigger data-testid="select-upload-partner">
-                    <SelectValue placeholder="Select a partner" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {partners?.map(p => (
-                      <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              {isAdmin ? (
+                <>
+                  <div className="flex gap-2">
+                    <Button
+                      variant={uploadMode === "partner" ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => handleModeChange("partner")}
+                      data-testid="button-upload-mode-partner"
+                    >
+                      Partner
+                    </Button>
+                    <Button
+                      variant={uploadMode === "team" ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => handleModeChange("team")}
+                      data-testid="button-upload-mode-team"
+                    >
+                      US Team Member
+                    </Button>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>{uploadMode === "partner" ? "Partner" : "Team Member"}</Label>
+                    <Select
+                      value={uploadMode === "partner" ? uploadPartnerId : uploadUserId}
+                      onValueChange={handleAssigneeChange}
+                    >
+                      <SelectTrigger data-testid="select-upload-assignee">
+                        <SelectValue placeholder={uploadMode === "partner" ? "Select a partner" : "Select a team member"} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {uploadMode === "partner"
+                          ? partners?.map(p => (
+                              <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
+                            ))
+                          : usTeamMembers?.map(u => (
+                              <SelectItem key={u.id} value={String(u.id)}>{u.name}</SelectItem>
+                            ))
+                        }
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">Uploading as: <span className="font-medium text-foreground">{user?.name}</span></p>
+              )}
               <div className="space-y-2">
                 <Label>Account</Label>
-                {uploadPartnerId ? (
-                  partnerAccounts.length > 0 ? (
+                {(isAdmin ? (uploadMode === "partner" ? uploadPartnerId : uploadUserId) : true) ? (
+                  uploadAccountOptions.length > 0 ? (
                     <Select value={uploadAccountId} onValueChange={setUploadAccountId}>
                       <SelectTrigger data-testid="select-upload-account">
                         <SelectValue placeholder="Select an account" />
                       </SelectTrigger>
                       <SelectContent>
-                        {partnerAccounts.map(a => (
+                        {uploadAccountOptions.map(a => (
                           <SelectItem key={a.id} value={String(a.id)}>{a.name}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                   ) : (
-                    <p className="text-sm text-muted-foreground">No accounts assigned to this partner.</p>
+                    <p className="text-sm text-muted-foreground">
+                      {isAdmin ? "No accounts assigned to this selection." : "No accounts assigned to you."}
+                    </p>
                   )
                 ) : (
-                  <p className="text-sm text-muted-foreground">Select a partner first.</p>
+                  <p className="text-sm text-muted-foreground">Select {uploadMode === "partner" ? "a partner" : "a team member"} first.</p>
                 )}
               </div>
               <div className="space-y-2">
                 <Label>Video Files</Label>
-                <p className="text-xs text-muted-foreground">You can select multiple clips — they'll be automatically combined into one video.</p>
+                <p className="text-xs text-muted-foreground">You can select multiple clips — they'll be automatically combined into one video. Max 500MB total.</p>
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="video/*"
+                  accept="video/*,.mov,.mp4,.m4v,.avi,.mkv,.webm"
                   multiple
                   className="block w-full text-sm text-muted-foreground file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:bg-primary file:text-primary-foreground hover:file:bg-primary/90 cursor-pointer"
                   onChange={(e) => setUploadFiles(e.target.files ? Array.from(e.target.files) : [])}
@@ -321,6 +450,10 @@ export default function FinalWalkthroughsPage() {
                     {uploadFiles.map((f, i) => (
                       <p key={i}>{f.name} ({(f.size / 1024 / 1024).toFixed(1)} MB)</p>
                     ))}
+                    <p className="font-medium">Total: {(totalUploadSize / 1024 / 1024).toFixed(1)} MB</p>
+                    {totalUploadSize > 500 * 1024 * 1024 && (
+                      <p className="text-red-400">Total file size exceeds 500MB limit.</p>
+                    )}
                     {uploadFiles.length > 1 && (
                       <p className="text-amber-400">These {uploadFiles.length} clips will be combined into one video.</p>
                     )}
@@ -336,13 +469,30 @@ export default function FinalWalkthroughsPage() {
                   data-testid="input-upload-notes"
                 />
               </div>
+              {uploadProgress !== null && (
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>Uploading...</span>
+                    <span>{uploadProgress}%</span>
+                  </div>
+                  <Progress value={uploadProgress} className="h-2" />
+                </div>
+              )}
               <Button
                 className="w-full"
                 onClick={() => uploadMutation.mutate()}
-                disabled={!uploadPartnerId || !uploadAccountId || uploadFiles.length === 0 || uploadMutation.isPending}
+                disabled={
+                  !uploadAccountId ||
+                  uploadFiles.length === 0 ||
+                  totalUploadSize > 500 * 1024 * 1024 ||
+                  uploadMutation.isPending ||
+                  (isAdmin && ((uploadMode === "partner" && !uploadPartnerId) || (uploadMode === "team" && !uploadUserId)))
+                }
                 data-testid="button-submit-walkthrough"
               >
-                {uploadMutation.isPending ? (uploadFiles.length > 1 ? "Combining & Uploading..." : "Uploading...") : "Upload Walkthrough"}
+                {uploadMutation.isPending
+                  ? (uploadFiles.length > 1 ? "Combining & Uploading..." : "Uploading...")
+                  : "Upload Walkthrough"}
               </Button>
             </div>
           </DialogContent>

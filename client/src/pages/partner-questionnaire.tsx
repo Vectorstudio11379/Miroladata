@@ -76,17 +76,26 @@ const emptyForm: FormData = {
   references: "", referencePhone: "", partnershipExpectations: "",
 };
 
-function FormField({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
+function FormField({ label, required, error, children }: { label: string; required?: boolean; error?: boolean; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">
       <Label className="text-white text-sm font-semibold">
         {label}
         {required && <span className="text-red-400 ml-1">*</span>}
       </Label>
-      {children}
+      <div className={error ? "ring-2 ring-red-500 rounded-md" : ""}>
+        {children}
+      </div>
     </div>
   );
 }
+
+function isUnauthorizedError(err: any): boolean {
+  const msg = (err?.message || "").toLowerCase();
+  return msg.includes("unauthorized") || msg.includes("401");
+}
+
+const SESSION_EXPIRED_MSG = "Your session has expired. Please log in again and retry.";
 
 export default function PartnerQuestionnaire() {
   const { user, logout } = useAuth();
@@ -94,6 +103,7 @@ export default function PartnerQuestionnaire() {
   const [form, setForm] = useState<FormData>(emptyForm);
   const [initialized, setInitialized] = useState(false);
   const [autoSaveStatus, setAutoSaveStatus] = useState<"" | "saving" | "saved">("");
+  const [fieldErrors, setFieldErrors] = useState<Set<string>>(new Set());
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const formRef = useRef<FormData>(emptyForm);
 
@@ -152,7 +162,9 @@ export default function PartnerQuestionnaire() {
       }
       return true;
     } catch (err: any) {
-      if (!silent) {
+      if (isUnauthorizedError(err)) {
+        toast({ title: "Session Expired", description: SESSION_EXPIRED_MSG, variant: "destructive", duration: Infinity });
+      } else if (!silent) {
         toast({ title: "Error saving", description: err.message, variant: "destructive" });
       }
       return false;
@@ -184,14 +196,28 @@ export default function PartnerQuestionnaire() {
       toast({ title: "Draft saved", description: "Your progress has been saved." });
     },
     onError: (err: any) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      if (isUnauthorizedError(err)) {
+        toast({ title: "Session Expired", description: SESSION_EXPIRED_MSG, variant: "destructive", duration: Infinity });
+      } else {
+        toast({ title: "Error", description: err.message, variant: "destructive" });
+      }
     },
   });
 
   const submitMutation = useMutation({
     mutationFn: async () => {
-      await apiRequest("POST", "/api/partner-questionnaire", form);
-      await apiRequest("POST", "/api/partner-questionnaire/submit", form);
+      try {
+        await apiRequest("POST", "/api/partner-questionnaire", form);
+      } catch (err: any) {
+        if (isUnauthorizedError(err)) throw new Error(SESSION_EXPIRED_MSG);
+        throw err;
+      }
+      try {
+        await apiRequest("POST", "/api/partner-questionnaire/submit", form);
+      } catch (err: any) {
+        if (isUnauthorizedError(err)) throw new Error(SESSION_EXPIRED_MSG);
+        throw err;
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/partner-questionnaire"] });
@@ -199,7 +225,11 @@ export default function PartnerQuestionnaire() {
       toast({ title: "Submitted", description: "Your questionnaire has been submitted for review." });
     },
     onError: (err: any) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      if (isUnauthorizedError(err)) {
+        toast({ title: "Session Expired", description: SESSION_EXPIRED_MSG, variant: "destructive", duration: Infinity });
+      } else {
+        toast({ title: "Error", description: err.message, variant: "destructive" });
+      }
     },
   });
 
@@ -253,13 +283,29 @@ export default function PartnerQuestionnaire() {
     },
   });
 
-  const update = (key: keyof FormData, value: any) => setForm(f => ({ ...f, [key]: value }));
+  const update = (key: keyof FormData, value: any) => {
+    setForm(f => ({ ...f, [key]: value }));
+    setFieldErrors(prev => {
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+  };
 
   const toggleArrayItem = (key: "servicesProvided" | "facilityTypes" | "operatingDays", item: string) => {
-    setForm(f => ({
-      ...f,
-      [key]: f[key].includes(item) ? f[key].filter(i => i !== item) : [...f[key], item],
-    }));
+    setForm(f => {
+      const updated = f[key].includes(item) ? f[key].filter(i => i !== item) : [...f[key], item];
+      if (updated.length > 0) {
+        setFieldErrors(prev => {
+          if (!prev.has(key)) return prev;
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+      }
+      return { ...f, [key]: updated };
+    });
   };
 
   const handleSubmit = () => {
@@ -274,29 +320,80 @@ export default function PartnerQuestionnaire() {
     ];
     const missingText = requiredText.filter(f => !form[f]);
 
-    const missingArrays: string[] = [];
-    if (form.servicesProvided.length === 0) missingArrays.push("Services Provided");
-    if (form.facilityTypes.length === 0) missingArrays.push("Facility Types");
-    if (form.operatingDays.length === 0) missingArrays.push("Operating Days");
+    const missingArrayKeys: string[] = [];
+    const missingArrayLabels: string[] = [];
+    if (form.servicesProvided.length === 0) { missingArrayKeys.push("servicesProvided"); missingArrayLabels.push("Services Provided"); }
+    if (form.facilityTypes.length === 0) { missingArrayKeys.push("facilityTypes"); missingArrayLabels.push("Facility Types"); }
+    if (form.operatingDays.length === 0) { missingArrayKeys.push("operatingDays"); missingArrayLabels.push("Operating Days"); }
 
-    const missingDocs: string[] = [];
+    const missingDocKeys: string[] = [];
+    const missingDocLabels: string[] = [];
     if (questionnaire) {
-      if (!(questionnaire as any).driverLicenseFile) missingDocs.push("Driver's License");
-      if (!(questionnaire as any).w9File) missingDocs.push("W-9 Form");
-      if (!(questionnaire as any).insuranceFile) missingDocs.push("Insurance Certificate");
+      if (!(questionnaire as any).driverLicenseFile) { missingDocKeys.push("driverLicenseFile"); missingDocLabels.push("Driver's License"); }
+      if (!(questionnaire as any).w9File) { missingDocKeys.push("w9File"); missingDocLabels.push("W-9 Form"); }
+      if (!(questionnaire as any).insuranceFile) { missingDocKeys.push("insuranceFile"); missingDocLabels.push("Insurance Certificate"); }
     } else {
-      missingDocs.push("Driver's License", "W-9 Form", "Insurance Certificate");
+      missingDocKeys.push("driverLicenseFile", "w9File", "insuranceFile");
+      missingDocLabels.push("Driver's License", "W-9 Form", "Insurance Certificate");
     }
 
-    const totalMissing = missingText.length + missingArrays.length + missingDocs.length;
+    const allMissingKeys = new Set<string>([...missingText, ...missingArrayKeys, ...missingDocKeys]);
+    const totalMissing = allMissingKeys.size;
+
     if (totalMissing > 0) {
+      setFieldErrors(allMissingKeys);
+
+      const testIdMap: Record<string, string> = {
+        serviceType: "input-service-type",
+        companyOrIndividual: "select-company-individual",
+        companyName: "input-company-name",
+        mainEmail: "input-main-email",
+        mainPhone: "input-main-phone",
+        mailingAddress: "input-mailing-address",
+        mailingZip: "input-mailing-zip",
+        yearOfFormation: "input-year-formation",
+        companyType: "select-company-type",
+        cleaningStaffSize: "select-staff-size",
+        employeeType: "select-employee-type",
+        startAvailability: "input-start-availability",
+        servicesProvided: "check-service-commercial-cleaning",
+        facilityTypes: "check-facility-office-buildings",
+        township: "input-township",
+        operatingDays: "check-day-monday",
+        operatingHours: "input-operating-hours",
+        mainContactName: "input-main-contact-name",
+        mainContactPosition: "input-main-contact-position",
+        mainContactPhone: "input-main-contact-phone",
+        mainContactEmail: "input-main-contact-email",
+        references: "input-references",
+        referencePhone: "input-reference-phone",
+        partnershipExpectations: "input-partnership-expectations",
+        driverLicenseFile: "input-upload-driverLicenseFile",
+        w9File: "input-upload-w9File",
+        insuranceFile: "input-upload-insuranceFile",
+      };
+
+      const allMissingOrdered = [...missingText, ...missingArrayKeys, ...missingDocKeys];
+      for (const key of allMissingOrdered) {
+        const testId = testIdMap[key];
+        if (testId) {
+          const el = document.querySelector(`[data-testid="${testId}"]`);
+          if (el) {
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            break;
+          }
+        }
+      }
+
       const parts: string[] = [];
       if (missingText.length > 0) parts.push(`${missingText.length} required field(s) not filled in`);
-      if (missingArrays.length > 0) parts.push(`select at least one: ${missingArrays.join(", ")}`);
-      if (missingDocs.length > 0) parts.push(`upload required: ${missingDocs.join(", ")}`);
-      toast({ title: "Missing required fields", description: parts.join(". ") + ".", variant: "destructive" });
+      if (missingArrayLabels.length > 0) parts.push(`Select at least one: ${missingArrayLabels.join(", ")}`);
+      if (missingDocLabels.length > 0) parts.push(`Upload required: ${missingDocLabels.join(", ")}`);
+      toast({ title: `${totalMissing} missing required field(s)`, description: parts.join(". ") + ".", variant: "destructive" });
       return;
     }
+
+    setFieldErrors(new Set());
     submitMutation.mutate();
   };
 
@@ -381,10 +478,10 @@ export default function PartnerQuestionnaire() {
           </CardHeader>
           <CardContent className="pt-6 space-y-5">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <FormField label="Service Type" required>
+              <FormField label="Service Type" required error={fieldErrors.has("serviceType")}>
                 <Input value={form.serviceType} onChange={e => update("serviceType", e.target.value)} placeholder="e.g., Commercial Cleaning" className={inputStyles} data-testid="input-service-type" />
               </FormField>
-              <FormField label="Company or Individual" required>
+              <FormField label="Company or Individual" required error={fieldErrors.has("companyOrIndividual")}>
                 <Select value={form.companyOrIndividual} onValueChange={v => update("companyOrIndividual", v)}>
                   <SelectTrigger className={selectStyles} data-testid="select-company-individual"><SelectValue placeholder="Select..." /></SelectTrigger>
                   <SelectContent>
@@ -393,16 +490,16 @@ export default function PartnerQuestionnaire() {
                   </SelectContent>
                 </Select>
               </FormField>
-              <FormField label="Company Name" required>
+              <FormField label="Company Name" required error={fieldErrors.has("companyName")}>
                 <Input value={form.companyName} onChange={e => update("companyName", e.target.value)} placeholder="Company name" className={inputStyles} data-testid="input-company-name" />
               </FormField>
-              <FormField label="Main Email" required>
+              <FormField label="Main Email" required error={fieldErrors.has("mainEmail")}>
                 <Input type="email" value={form.mainEmail} onChange={e => update("mainEmail", e.target.value)} placeholder="email@example.com" className={inputStyles} data-testid="input-main-email" />
               </FormField>
-              <FormField label="Main Phone" required>
+              <FormField label="Main Phone" required error={fieldErrors.has("mainPhone")}>
                 <Input value={form.mainPhone} onChange={e => update("mainPhone", e.target.value)} placeholder="(555) 123-4567" className={inputStyles} data-testid="input-main-phone" />
               </FormField>
-              <FormField label="Mailing Address" required>
+              <FormField label="Mailing Address" required error={fieldErrors.has("mailingAddress")}>
                 <AddressAutocomplete
                   data-testid="input-mailing-address"
                   value={form.mailingAddress}
@@ -415,13 +512,13 @@ export default function PartnerQuestionnaire() {
                   className={inputStyles}
                 />
               </FormField>
-              <FormField label="Mailing Zip" required>
+              <FormField label="Mailing Zip" required error={fieldErrors.has("mailingZip")}>
                 <Input value={form.mailingZip} onChange={e => update("mailingZip", e.target.value)} placeholder="12345" className={inputStyles} data-testid="input-mailing-zip" />
               </FormField>
-              <FormField label="Year of Formation" required>
+              <FormField label="Year of Formation" required error={fieldErrors.has("yearOfFormation")}>
                 <Input value={form.yearOfFormation} onChange={e => update("yearOfFormation", e.target.value)} placeholder="e.g., 2020" className={inputStyles} data-testid="input-year-formation" />
               </FormField>
-              <FormField label="Company Type" required>
+              <FormField label="Company Type" required error={fieldErrors.has("companyType")}>
                 <Select value={form.companyType} onValueChange={v => update("companyType", v)}>
                   <SelectTrigger className={selectStyles} data-testid="select-company-type"><SelectValue placeholder="Select..." /></SelectTrigger>
                   <SelectContent>
@@ -433,7 +530,7 @@ export default function PartnerQuestionnaire() {
                   </SelectContent>
                 </Select>
               </FormField>
-              <FormField label="Cleaning Staff Size" required>
+              <FormField label="Cleaning Staff Size" required error={fieldErrors.has("cleaningStaffSize")}>
                 <Select value={form.cleaningStaffSize} onValueChange={v => update("cleaningStaffSize", v)}>
                   <SelectTrigger className={selectStyles} data-testid="select-staff-size"><SelectValue placeholder="Select..." /></SelectTrigger>
                   <SelectContent>
@@ -446,7 +543,7 @@ export default function PartnerQuestionnaire() {
                   </SelectContent>
                 </Select>
               </FormField>
-              <FormField label="Employee Type" required>
+              <FormField label="Employee Type" required error={fieldErrors.has("employeeType")}>
                 <Select value={form.employeeType} onValueChange={v => update("employeeType", v)}>
                   <SelectTrigger className={selectStyles} data-testid="select-employee-type"><SelectValue placeholder="Select..." /></SelectTrigger>
                   <SelectContent>
@@ -456,7 +553,7 @@ export default function PartnerQuestionnaire() {
                   </SelectContent>
                 </Select>
               </FormField>
-              <FormField label="Earliest Start Date" required>
+              <FormField label="Earliest Start Date" required error={fieldErrors.has("startAvailability")}>
                 <Input type="date" value={form.startAvailability} onChange={e => update("startAvailability", e.target.value)} className={inputStyles} data-testid="input-start-availability" />
               </FormField>
             </div>
@@ -471,7 +568,7 @@ export default function PartnerQuestionnaire() {
           <CardContent className="pt-6 space-y-6">
             <div>
               <Label className="text-white text-sm font-semibold mb-3 block">Services Provided <span className="text-red-400">*</span></Label>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+              <div className={`grid grid-cols-2 md:grid-cols-3 gap-3 p-3 rounded-md ${fieldErrors.has("servicesProvided") ? "ring-2 ring-red-500" : ""}`}>
                 {SERVICES_OPTIONS.map(s => (
                   <label key={s} className="flex items-center gap-2.5 text-sm cursor-pointer text-neutral-200 hover:text-white transition-colors">
                     <Checkbox checked={form.servicesProvided.includes(s)} onCheckedChange={() => toggleArrayItem("servicesProvided", s)} data-testid={`check-service-${s.toLowerCase().replace(/\s+/g, "-")}`} className="border-neutral-500 data-[state=checked]:bg-red-600 data-[state=checked]:border-red-600" />
@@ -482,7 +579,7 @@ export default function PartnerQuestionnaire() {
             </div>
             <div>
               <Label className="text-white text-sm font-semibold mb-3 block">Facility Types Served <span className="text-red-400">*</span></Label>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+              <div className={`grid grid-cols-2 md:grid-cols-3 gap-3 p-3 rounded-md ${fieldErrors.has("facilityTypes") ? "ring-2 ring-red-500" : ""}`}>
                 {FACILITY_TYPE_OPTIONS.map(f => (
                   <label key={f} className="flex items-center gap-2.5 text-sm cursor-pointer text-neutral-200 hover:text-white transition-colors">
                     <Checkbox checked={form.facilityTypes.includes(f)} onCheckedChange={() => toggleArrayItem("facilityTypes", f)} data-testid={`check-facility-${f.toLowerCase().replace(/[\s/]+/g, "-")}`} className="border-neutral-500 data-[state=checked]:bg-red-600 data-[state=checked]:border-red-600" />
@@ -499,12 +596,12 @@ export default function PartnerQuestionnaire() {
             <CardTitle className="text-lg text-white">Location & Availability</CardTitle>
           </CardHeader>
           <CardContent className="pt-6 space-y-5">
-            <FormField label="Township / Service Area" required>
+            <FormField label="Township / Service Area" required error={fieldErrors.has("township")}>
               <Input value={form.township} onChange={e => update("township", e.target.value)} placeholder="Enter your township or service area" className={inputStyles} data-testid="input-township" />
             </FormField>
             <div>
               <Label className="text-white text-sm font-semibold mb-3 block">Operating Days <span className="text-red-400">*</span></Label>
-              <div className="flex flex-wrap gap-3">
+              <div className={`flex flex-wrap gap-3 p-3 rounded-md ${fieldErrors.has("operatingDays") ? "ring-2 ring-red-500" : ""}`}>
                 {DAYS_OF_WEEK.map(d => (
                   <label key={d} className="flex items-center gap-2 text-sm cursor-pointer text-neutral-200 hover:text-white transition-colors">
                     <Checkbox checked={form.operatingDays.includes(d)} onCheckedChange={() => toggleArrayItem("operatingDays", d)} data-testid={`check-day-${d.toLowerCase()}`} className="border-neutral-500 data-[state=checked]:bg-red-600 data-[state=checked]:border-red-600" />
@@ -520,7 +617,7 @@ export default function PartnerQuestionnaire() {
                   Available 24/7
                 </label>
               </div>
-              <FormField label="Operating Hours" required>
+              <FormField label="Operating Hours" required error={fieldErrors.has("operatingHours")}>
                 <Input value={form.operatingHours} onChange={e => update("operatingHours", e.target.value)} placeholder="e.g., 6am - 10pm" className={inputStyles} data-testid="input-operating-hours" />
               </FormField>
             </div>
@@ -533,16 +630,16 @@ export default function PartnerQuestionnaire() {
           </CardHeader>
           <CardContent className="pt-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <FormField label="Name" required>
+              <FormField label="Name" required error={fieldErrors.has("mainContactName")}>
                 <Input value={form.mainContactName} onChange={e => update("mainContactName", e.target.value)} placeholder="Full name" className={inputStyles} data-testid="input-main-contact-name" />
               </FormField>
-              <FormField label="Position" required>
+              <FormField label="Position" required error={fieldErrors.has("mainContactPosition")}>
                 <Input value={form.mainContactPosition} onChange={e => update("mainContactPosition", e.target.value)} placeholder="e.g., Owner" className={inputStyles} data-testid="input-main-contact-position" />
               </FormField>
-              <FormField label="Phone" required>
+              <FormField label="Phone" required error={fieldErrors.has("mainContactPhone")}>
                 <Input value={form.mainContactPhone} onChange={e => update("mainContactPhone", e.target.value)} placeholder="(555) 123-4567" className={inputStyles} data-testid="input-main-contact-phone" />
               </FormField>
-              <FormField label="Email" required>
+              <FormField label="Email" required error={fieldErrors.has("mainContactEmail")}>
                 <Input type="email" value={form.mainContactEmail} onChange={e => update("mainContactEmail", e.target.value)} placeholder="contact@example.com" className={inputStyles} data-testid="input-main-contact-email" />
               </FormField>
             </div>
@@ -578,10 +675,10 @@ export default function PartnerQuestionnaire() {
             <CardDescription className="text-neutral-400">Please provide 2-3 professional references</CardDescription>
           </CardHeader>
           <CardContent className="pt-6 space-y-5">
-            <FormField label="References" required>
+            <FormField label="References" required error={fieldErrors.has("references")}>
               <Textarea value={form.references} onChange={e => update("references", e.target.value)} placeholder="Name, company, relationship, and contact info for each reference..." rows={4} className={inputStyles} data-testid="input-references" />
             </FormField>
-            <FormField label="Reference Phone (primary)" required>
+            <FormField label="Reference Phone (primary)" required error={fieldErrors.has("referencePhone")}>
               <Input value={form.referencePhone} onChange={e => update("referencePhone", e.target.value)} placeholder="(555) 123-4567" className={inputStyles} data-testid="input-reference-phone" />
             </FormField>
           </CardContent>
@@ -595,8 +692,9 @@ export default function PartnerQuestionnaire() {
           <CardContent className="pt-6 space-y-3">
             {DOC_FIELDS.map(({ key, label }) => {
               const hasFile = questionnaire && (questionnaire as any)[key];
+              const docHasError = !hasFile && fieldErrors.has(key);
               return (
-                <div key={key} className="flex items-center justify-between p-4 bg-neutral-800 rounded-lg border border-neutral-700">
+                <div key={key} className={`flex items-center justify-between p-4 bg-neutral-800 rounded-lg border ${docHasError ? "ring-2 ring-red-500 border-red-500" : "border-neutral-700"}`}>
                   <div className="flex items-center gap-3">
                     <FileText className="h-5 w-5 text-neutral-400" />
                     <div>
@@ -648,7 +746,9 @@ export default function PartnerQuestionnaire() {
             <CardDescription className="text-neutral-400">What do you expect from this partnership?</CardDescription>
           </CardHeader>
           <CardContent className="pt-6">
-            <Textarea value={form.partnershipExpectations} onChange={e => update("partnershipExpectations", e.target.value)} placeholder="Describe your expectations, goals, and anything else you'd like us to know..." rows={4} className={inputStyles} data-testid="input-partnership-expectations" />
+            <div className={fieldErrors.has("partnershipExpectations") ? "ring-2 ring-red-500 rounded-md" : ""}>
+              <Textarea value={form.partnershipExpectations} onChange={e => update("partnershipExpectations", e.target.value)} placeholder="Describe your expectations, goals, and anything else you'd like us to know..." rows={4} className={inputStyles} data-testid="input-partnership-expectations" />
+            </div>
           </CardContent>
         </Card>
 

@@ -183,11 +183,12 @@ export default function PhysicalSalesPage() {
   const generateProposalMutation = useMutation({
     mutationFn: async (id: number) => {
       const res = await apiRequest("POST", `/api/sales/walkthroughs/${id}/generate-proposal`);
-      return res.json();
+      return { id, data: await res.json() };
     },
-    onSuccess: () => {
+    onSuccess: ({ id }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs"] });
-      toast({ title: "Proposal generated successfully" });
+      toast({ title: "Proposal finished successfully" });
+      window.open(`/api/sales/walkthroughs/${id}/proposal-pdf`, "_blank");
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -870,7 +871,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
               {canEdit ? (
                 <Button className="w-full justify-start" onClick={onGenerateProposal} disabled={proposalPending} data-testid="button-generate-proposal">
                   <FileText className="w-4 h-4 mr-2" />
-                  {proposalPending ? "Generating..." : "Generate Proposal"}
+                  {proposalPending ? "Finishing..." : "Finish Proposal"}
                 </Button>
               ) : (
                 <p className="text-xs text-muted-foreground">You need Edit access to generate proposals.</p>

@@ -429,6 +429,8 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
   const { data: accounts, isLoading } = useQuery<CleaningAccount[]>({ queryKey: ["/api/cleaning-accounts"] });
   const { data: partners } = useQuery<Partner[]>({ queryKey: ["/api/partners"] });
   const partnerMap = new Map((partners || []).map(p => [p.id, p.name]));
+  const { data: usTeamMembers } = useQuery<{ id: number; name: string; role: string }[]>({ queryKey: ["/api/us-team-members"] });
+  const usTeamMap = new Map((usTeamMembers || []).map(u => [u.id, u.name]));
 
   const activeAccounts = (accounts || []).filter(a => a.status === "active");
   const totalRevenue = activeAccounts.reduce((sum, a) => sum + parseMoney(a.grossRevenue), 0);
@@ -570,7 +572,13 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
                           {account.partnerId && partnerMap.get(account.partnerId) && (
                             <span className="flex items-center gap-1" data-testid={`text-account-partner-${account.id}`}>
                               <User className="w-3 h-3" />
-                              {partnerMap.get(account.partnerId)}
+                              Partner: {partnerMap.get(account.partnerId)}
+                            </span>
+                          )}
+                          {(account as any).assignedUserId && usTeamMap.get((account as any).assignedUserId) && (
+                            <span className="flex items-center gap-1 text-orange-400" data-testid={`text-account-user-${account.id}`}>
+                              <User className="w-3 h-3" />
+                              {usTeamMap.get((account as any).assignedUserId)} (US Team)
                             </span>
                           )}
                         </div>
@@ -828,6 +836,8 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   const { user } = useAuth();
   const { data: partners } = useQuery<Partner[]>({ queryKey: ["/api/partners"] });
   const partnerMap = new Map((partners || []).map(p => [p.id, p.name]));
+  const { data: usTeamMembers } = useQuery<{ id: number; name: string; role: string }[]>({ queryKey: ["/api/us-team-members"] });
+  const usTeamMap = new Map((usTeamMembers || []).map(u => [u.id, u.name]));
 
   const { data: sensitiveViewAccess } = useQuery<{ hasAccess: boolean }>({
     queryKey: ["/api/me/check-subsection-access", "CLEANING_OPS", "sensitive_details", "VIEW"],
@@ -860,6 +870,8 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   const [showDelete, setShowDelete] = useState(false);
   const [showAssignPartner, setShowAssignPartner] = useState(false);
   const [assignPartnerId, setAssignPartnerId] = useState("");
+  const [assignMode, setAssignMode] = useState<"partner" | "team">("partner");
+  const [assignUserId, setAssignUserId] = useState("");
   const [editForm, setEditForm] = useState<Record<string, any>>({});
   const [editSchedule, setEditSchedule] = useState<CleaningScheduleEntry[]>([]);
   const [editingBilling, setEditingBilling] = useState(false);
@@ -916,15 +928,32 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
     },
   });
 
-  const unassignPartnerMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("PATCH", `/api/cleaning-accounts/${id}`, { partnerId: null });
+  const assignUserMutation = useMutation({
+    mutationFn: async (assignedUserId: number) => {
+      const res = await apiRequest("PATCH", `/api/cleaning-accounts/${id}`, { assignedUserId });
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts", id] });
       queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts"] });
-      toast({ title: "Partner unassigned" });
+      toast({ title: "Team member assigned" });
+      setShowAssignPartner(false);
+      setAssignUserId("");
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const unassignPartnerMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("PATCH", `/api/cleaning-accounts/${id}`, { partnerId: null, assignedUserId: null });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts", id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts"] });
+      toast({ title: "Assignment removed" });
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -1024,14 +1053,20 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
               {account.partnerId && partnerMap.get(account.partnerId) && (
                 <Badge variant="outline" className="flex items-center gap-1" data-testid="text-detail-partner">
                   <User className="w-3 h-3" />
-                  {partnerMap.get(account.partnerId)}
+                  Partner: {partnerMap.get(account.partnerId)}
+                </Badge>
+              )}
+              {(account as any).assignedUserId && usTeamMap.get((account as any).assignedUserId) && (
+                <Badge variant="outline" className="flex items-center gap-1 border-orange-500 text-orange-400" data-testid="text-detail-assigned-user">
+                  <User className="w-3 h-3" />
+                  {usTeamMap.get((account as any).assignedUserId)} (US Team)
                 </Badge>
               )}
             </div>
           </div>
         </div>
         <div className="flex gap-2">
-          {account.partnerId ? (
+          {(account.partnerId || (account as any).assignedUserId) ? (
             <Button
               variant="outline"
               onClick={() => unassignPartnerMutation.mutate()}
@@ -1039,16 +1074,16 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
               data-testid="button-unassign-partner"
             >
               <UserMinus className="w-4 h-4 mr-2" />
-              {unassignPartnerMutation.isPending ? "Unassigning..." : "Unassign Partner"}
+              {unassignPartnerMutation.isPending ? "Removing..." : "Remove Assignment"}
             </Button>
           ) : (
             <Button
               variant="outline"
-              onClick={() => setShowAssignPartner(true)}
+              onClick={() => { setAssignMode("partner"); setShowAssignPartner(true); }}
               data-testid="button-assign-partner"
             >
               <UserPlus className="w-4 h-4 mr-2" />
-              Assign to Partner
+              Assign
             </Button>
           )}
           <Button variant="outline" onClick={startEdit} data-testid="button-edit-account">
@@ -1386,43 +1421,95 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
       )}
 
       {showAssignPartner && (
-        <Dialog open onOpenChange={() => { setShowAssignPartner(false); setAssignPartnerId(""); }}>
+        <Dialog open onOpenChange={() => { setShowAssignPartner(false); setAssignPartnerId(""); setAssignUserId(""); }}>
           <DialogContent>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-primary" />
-                Assign Partner to {account.name}
+                Assign to {account.name}
               </DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
-              {(partners || []).filter(p => p.status === "active").length === 0 ? (
-                <p className="text-sm text-muted-foreground py-4 text-center">No active partners available. Add a partner first.</p>
+              <div className="flex gap-2">
+                <Button
+                  variant={assignMode === "partner" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => { setAssignMode("partner"); setAssignUserId(""); }}
+                  data-testid="button-mode-partner"
+                >
+                  Partner
+                </Button>
+                <Button
+                  variant={assignMode === "team" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => { setAssignMode("team"); setAssignPartnerId(""); }}
+                  data-testid="button-mode-team"
+                >
+                  US Team Member
+                </Button>
+              </div>
+              {assignMode === "partner" ? (
+                (partners || []).filter(p => p.status === "active").length === 0 ? (
+                  <p className="text-sm text-muted-foreground py-4 text-center">No active partners available. Add a partner first.</p>
+                ) : (
+                  <>
+                    <div className="space-y-2">
+                      <Label>Select Partner</Label>
+                      <Select value={assignPartnerId} onValueChange={setAssignPartnerId}>
+                        <SelectTrigger data-testid="select-assign-partner">
+                          <SelectValue placeholder="Choose a partner..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(partners || []).filter(p => p.status === "active").map(p => (
+                            <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex gap-2 justify-end">
+                      <Button variant="outline" onClick={() => { setShowAssignPartner(false); setAssignPartnerId(""); }}>Cancel</Button>
+                      <Button
+                        onClick={() => assignPartnerMutation.mutate(Number(assignPartnerId))}
+                        disabled={!assignPartnerId || assignPartnerMutation.isPending}
+                        data-testid="button-confirm-assign"
+                      >
+                        {assignPartnerMutation.isPending ? "Assigning..." : "Assign Partner"}
+                      </Button>
+                    </div>
+                  </>
+                )
               ) : (
-                <>
-                  <div className="space-y-2">
-                    <Label>Select Partner</Label>
-                    <Select value={assignPartnerId} onValueChange={setAssignPartnerId}>
-                      <SelectTrigger data-testid="select-assign-partner">
-                        <SelectValue placeholder="Choose a partner..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {(partners || []).filter(p => p.status === "active").map(p => (
-                          <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="flex gap-2 justify-end">
-                    <Button variant="outline" onClick={() => { setShowAssignPartner(false); setAssignPartnerId(""); }}>Cancel</Button>
-                    <Button
-                      onClick={() => assignPartnerMutation.mutate(Number(assignPartnerId))}
-                      disabled={!assignPartnerId || assignPartnerMutation.isPending}
-                      data-testid="button-confirm-assign"
-                    >
-                      {assignPartnerMutation.isPending ? "Assigning..." : "Assign Partner"}
-                    </Button>
-                  </div>
-                </>
+                (usTeamMembers || []).length === 0 ? (
+                  <p className="text-sm text-muted-foreground py-4 text-center">No US team members available.</p>
+                ) : (
+                  <>
+                    <div className="space-y-2">
+                      <Label>Select US Team Member</Label>
+                      <Select value={assignUserId} onValueChange={setAssignUserId}>
+                        <SelectTrigger data-testid="select-assign-user">
+                          <SelectValue placeholder="Choose a team member..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(usTeamMembers || []).map(u => (
+                            <SelectItem key={u.id} value={String(u.id)}>
+                              {u.name} <span className="text-muted-foreground ml-1">({u.role})</span>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex gap-2 justify-end">
+                      <Button variant="outline" onClick={() => { setShowAssignPartner(false); setAssignUserId(""); }}>Cancel</Button>
+                      <Button
+                        onClick={() => assignUserMutation.mutate(Number(assignUserId))}
+                        disabled={!assignUserId || assignUserMutation.isPending}
+                        data-testid="button-confirm-assign-user"
+                      >
+                        {assignUserMutation.isPending ? "Assigning..." : "Assign Team Member"}
+                      </Button>
+                    </div>
+                  </>
+                )
               )}
             </div>
           </DialogContent>
