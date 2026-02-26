@@ -30,6 +30,7 @@ export function getAuthUrl(userId: number): string {
     client_id: RC_CLIENT_ID,
     redirect_uri: RC_REDIRECT_URI,
     state,
+    scope: "RingOut ReadCallLog SMS ReadMessages ReadAccounts CallControl ReadCallRecording",
   });
   return `${RC_SERVER}/restapi/oauth/authorize?${params.toString()}`;
 }
@@ -192,6 +193,7 @@ export async function makeCall(
     from: { phoneNumber: fromNumber },
     to: { phoneNumber: toNumber },
     playPrompt: true,
+    record: true,
   });
 }
 
