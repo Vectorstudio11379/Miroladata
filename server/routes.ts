@@ -32,7 +32,7 @@ const largeVideoUpload = multer({
       cb(null, `temp_upload_${Date.now()}_${safe}`);
     },
   }),
-  limits: { fileSize: 500 * 1024 * 1024 },
+  limits: { fileSize: 1024 * 1024 * 1024 },
 });
 
 function getDistanceMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -4122,8 +4122,8 @@ ${signature}`;
   });
 
   app.post("/api/final-walkthroughs", requireAuth, (req: Request, res: Response, next: any) => {
-    req.setTimeout(600000);
-    res.setTimeout(600000);
+    req.setTimeout(900000);
+    res.setTimeout(900000);
     next();
   }, largeVideoUpload.array("files", 10), async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "final_walkthroughs", "EDIT"))) return res.status(403).json({ message: "No access" });
@@ -4143,7 +4143,8 @@ ${signature}`;
         if (!account) return res.status(404).json({ message: "Account not found" });
         const isAssignedUser = (account as any).assignedUserId === req.session.userId;
         const isAssignedPartner = account.partnerId && partnerId === account.partnerId;
-        if (!isAssignedUser && !isAssignedPartner) {
+        const isSelfSubmitting = assignedUserId === req.session.userId;
+        if (!isAssignedUser && !isAssignedPartner && !isSelfSubmitting) {
           return res.status(403).json({ message: "You can only upload walkthroughs for accounts assigned to you" });
         }
       }
@@ -5732,6 +5733,33 @@ ${signature}`;
     res.json({ key: process.env.GOOGLE_MAPS_API_KEY || "" });
   });
 
+  const geocodeCache = new Map<string, { lat: number; lng: number } | null>();
+  const GEOCODE_CACHE_MAX = 500;
+
+  async function serverGeocode(address: string): Promise<{ lat: number; lng: number } | null> {
+    if (!address || !process.env.GOOGLE_MAPS_API_KEY) return null;
+    if (geocodeCache.has(address)) return geocodeCache.get(address) || null;
+    try {
+      const geoRes = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${process.env.GOOGLE_MAPS_API_KEY}`);
+      const geoData = await geoRes.json();
+      if (geoData.results?.[0]) {
+        const loc = geoData.results[0].geometry.location;
+        const coords = { lat: loc.lat, lng: loc.lng };
+        if (geocodeCache.size >= GEOCODE_CACHE_MAX) {
+          const firstKey = geocodeCache.keys().next().value;
+          if (firstKey) geocodeCache.delete(firstKey);
+        }
+        geocodeCache.set(address, coords);
+        return coords;
+      }
+      geocodeCache.set(address, null);
+      return null;
+    } catch {
+      geocodeCache.set(address, null);
+      return null;
+    }
+  }
+
   app.get("/api/admin/map-data", requireAuth, async (_req: Request, res: Response) => {
     try {
       const markers: any[] = [];
@@ -5743,12 +5771,21 @@ ${signature}`;
       for (const a of accounts) {
         if (a.address) {
           const schedule = (a.cleaningSchedule as any[]) || [];
+          const fullAddr = [a.address, a.city, a.state, a.zip].filter(Boolean).join(", ");
+          let lat = a.latitude || null;
+          let lng = a.longitude || null;
+          if (lat == null || lng == null) {
+            const coords = await serverGeocode(fullAddr);
+            if (coords) { lat = coords.lat; lng = coords.lng; }
+          }
           markers.push({
             type: "building",
             label: a.name || a.address,
-            address: [a.address, a.city, a.state, a.zip].filter(Boolean).join(", "),
+            address: fullAddr,
             status: a.status || "active",
             color: "gold",
+            lat,
+            lng,
             details: {
               buildingType: a.buildingType || null,
               contactName: a.contactName || null,
@@ -5770,12 +5807,16 @@ ${signature}`;
         const pq = p.userId ? await storage.getPartnerQuestionnaireByUserId(p.userId) : null;
         const addr = pq?.mailingAddress || p.region;
         if (addr) {
+          const fullAddr = pq ? [pq.mailingAddress, pq.township, pq.mailingZip].filter(Boolean).join(", ") : p.region || "";
+          const coords = await serverGeocode(fullAddr);
           markers.push({
             type: "cleaner",
             label: p.name,
-            address: pq ? [pq.mailingAddress, pq.township, pq.mailingZip].filter(Boolean).join(", ") : p.region || "",
+            address: fullAddr,
             status: p.status || "active",
             color: "red",
+            lat: coords?.lat || null,
+            lng: coords?.lng || null,
             details: {
               email: p.email || null,
               phone: p.phone || null,
@@ -5789,12 +5830,16 @@ ${signature}`;
       const walkthroughs = await storage.getWalkthroughs();
       for (const w of walkthroughs) {
         if (w.facilityAddress) {
+          const fullAddr = [w.facilityAddress, w.facilityCity, w.facilityState, w.facilityZip].filter(Boolean).join(", ");
+          const coords = await serverGeocode(fullAddr);
           markers.push({
             type: "proposal",
             label: w.facilityName || w.facilityAddress,
-            address: [w.facilityAddress, w.facilityCity, w.facilityState, w.facilityZip].filter(Boolean).join(", "),
+            address: fullAddr,
             status: w.status,
             color: "green",
+            lat: coords?.lat || null,
+            lng: coords?.lng || null,
             details: {
               contactName: w.pocName || null,
               contactPhone: w.pocPhone || null,
@@ -5809,12 +5854,15 @@ ${signature}`;
       const bookings = await storage.getSalesBookings();
       for (const b of bookings) {
         if (b.facilityAddress) {
+          const coords = await serverGeocode(b.facilityAddress);
           markers.push({
             type: "meeting",
             label: b.facilityName || b.facilityAddress,
             address: b.facilityAddress,
             status: b.status === "scheduled" ? "Booked" : b.status || "Pending",
             color: "blue",
+            lat: coords?.lat || null,
+            lng: coords?.lng || null,
             details: {
               pocName: b.pocName || null,
               meetingDate: b.walkthroughDate || null,
@@ -5828,12 +5876,16 @@ ${signature}`;
       const nigerianMembers = await storage.getNigerianTeamMembers();
       for (const m of nigerianMembers) {
         if (m.address) {
+          const fullAddr = [m.address, m.city, m.state].filter(Boolean).join(", ");
+          const coords = await serverGeocode(fullAddr);
           markers.push({
             type: "nigerian_team",
             label: m.name,
-            address: [m.address, m.city, m.state].filter(Boolean).join(", "),
+            address: fullAddr,
             status: m.status || "active",
             color: "purple",
+            lat: coords?.lat || null,
+            lng: coords?.lng || null,
             details: {
               email: m.email || null,
               phone: m.phone || null,

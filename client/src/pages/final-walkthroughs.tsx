@@ -435,7 +435,7 @@ export default function FinalWalkthroughsPage() {
               </div>
               <div className="space-y-2">
                 <Label>Video Files</Label>
-                <p className="text-xs text-muted-foreground">You can select multiple clips — they'll be automatically combined into one video. Max 500MB total.</p>
+                <p className="text-xs text-muted-foreground">You can select multiple clips — they'll be automatically combined into one video. Max 1GB total.</p>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -465,8 +465,8 @@ export default function FinalWalkthroughsPage() {
                       );
                     })}
                     <p className="font-medium">Total: {(totalUploadSize / 1024 / 1024).toFixed(1)} MB</p>
-                    {totalUploadSize > 500 * 1024 * 1024 && (
-                      <p className="text-red-400">Total file size exceeds 500MB limit.</p>
+                    {totalUploadSize > 1024 * 1024 * 1024 && (
+                      <p className="text-red-400">Total file size exceeds 1GB limit.</p>
                     )}
                     {uploadFiles.length > 1 && (
                       <p className="text-amber-400">These {uploadFiles.length} clips will be combined into one video.</p>
@@ -498,7 +498,7 @@ export default function FinalWalkthroughsPage() {
                 disabled={
                   !uploadAccountId ||
                   uploadFiles.length === 0 ||
-                  totalUploadSize > 500 * 1024 * 1024 ||
+                  totalUploadSize > 1024 * 1024 * 1024 ||
                   uploadMutation.isPending ||
                   (isAdmin && ((uploadMode === "partner" && !uploadPartnerId) || (uploadMode === "team" && !uploadUserId)))
                 }

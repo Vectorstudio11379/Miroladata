@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { APIProvider, Map, AdvancedMarker, InfoWindow, useMapsLibrary, useMap } from "@vis.gl/react-google-maps";
 import { Card, CardContent } from "@/components/ui/card";
@@ -14,8 +14,8 @@ type MapMarker = {
   address: string;
   status: string;
   color: string;
-  lat?: number;
-  lng?: number;
+  lat?: number | null;
+  lng?: number | null;
   details?: Record<string, any>;
 };
 
@@ -50,7 +50,7 @@ function MarkerPin({ type }: { type: string }) {
   );
 }
 
-function GeocodedMap({ markers, apiKey }: { markers: MapMarker[]; apiKey: string }) {
+function MapContent({ markers }: { markers: MapMarker[] }) {
   const [geocodedMarkers, setGeocodedMarkers] = useState<MapMarker[]>([]);
   const [selectedMarker, setSelectedMarker] = useState<MapMarker | null>(null);
   const [filters, setFilters] = useState<Record<string, boolean>>({
@@ -60,29 +60,40 @@ function GeocodedMap({ markers, apiKey }: { markers: MapMarker[]; apiKey: string
     meeting: true,
     nigerian_team: true,
   });
-  const geocodeCache = useRef<Record<string, { lat: number; lng: number } | null>>({});
-  const [geocoding, setGeocoding] = useState(true);
+  const [geocoding, setGeocoding] = useState(false);
   const map = useMap();
   const hasFittedBounds = useRef(false);
-
+  const coreLib = useMapsLibrary("core");
   const geocodingLib = useMapsLibrary("geocoding");
+  const geocodeCache = useRef<Record<string, { lat: number; lng: number } | null>>({});
 
   useEffect(() => {
-    if (!geocodingLib || !markers.length) {
-      if (!markers.length) setGeocoding(false);
+    const preGeocoded = markers.filter(m => m.lat != null && m.lng != null);
+    const needsGeocoding = markers.filter(m => m.lat == null || m.lng == null);
+
+    if (needsGeocoding.length === 0) {
+      setGeocodedMarkers(preGeocoded);
+      setGeocoding(false);
       return;
     }
 
+    if (preGeocoded.length > 0) {
+      setGeocodedMarkers(preGeocoded);
+    }
+
+    if (!geocodingLib) return;
+
+    setGeocoding(true);
     const geocoder = new geocodingLib.Geocoder();
     let cancelled = false;
 
     async function run() {
-      const results: MapMarker[] = [];
+      const results: MapMarker[] = [...preGeocoded];
       const batchSize = 5;
 
-      for (let i = 0; i < markers.length; i += batchSize) {
+      for (let i = 0; i < needsGeocoding.length; i += batchSize) {
         if (cancelled) return;
-        const batch = markers.slice(i, i + batchSize);
+        const batch = needsGeocoding.slice(i, i + batchSize);
         const promises = batch.map(async (marker) => {
           if (!marker.address) return null;
           if (geocodeCache.current[marker.address]) {
@@ -108,7 +119,7 @@ function GeocodedMap({ markers, apiKey }: { markers: MapMarker[]; apiKey: string
         const batchResults = await Promise.all(promises);
         results.push(...batchResults.filter(Boolean) as MapMarker[]);
         if (!cancelled) setGeocodedMarkers([...results]);
-        if (i + batchSize < markers.length) {
+        if (i + batchSize < needsGeocoding.length) {
           await new Promise(r => setTimeout(r, 200));
         }
       }
@@ -119,11 +130,10 @@ function GeocodedMap({ markers, apiKey }: { markers: MapMarker[]; apiKey: string
     return () => { cancelled = true; };
   }, [geocodingLib, markers]);
 
-  const coreLib = useMapsLibrary("core");
+  const markersWithCoords = geocodedMarkers.filter(m => m.lat != null && m.lng != null);
 
   useEffect(() => {
-    if (!map || !coreLib || geocoding || hasFittedBounds.current) return;
-    const markersWithCoords = geocodedMarkers.filter(m => m.lat && m.lng);
+    if (!map || !coreLib || hasFittedBounds.current || geocoding) return;
     if (markersWithCoords.length === 0) return;
     hasFittedBounds.current = true;
     if (markersWithCoords.length === 1) {
@@ -134,9 +144,9 @@ function GeocodedMap({ markers, apiKey }: { markers: MapMarker[]; apiKey: string
     const bounds = new coreLib.LatLngBounds();
     markersWithCoords.forEach(m => bounds.extend({ lat: m.lat!, lng: m.lng! }));
     map.fitBounds(bounds, 60);
-  }, [map, coreLib, geocoding, geocodedMarkers]);
+  }, [map, coreLib, geocoding, markersWithCoords]);
 
-  const filteredMarkers = geocodedMarkers.filter(m => filters[m.type]);
+  const filteredMarkers = markersWithCoords.filter(m => filters[m.type]);
 
   const center = filteredMarkers.length > 0
     ? { lat: filteredMarkers.reduce((s, m) => s + (m.lat || 0), 0) / filteredMarkers.length, lng: filteredMarkers.reduce((s, m) => s + (m.lng || 0), 0) / filteredMarkers.length }
@@ -152,7 +162,7 @@ function GeocodedMap({ markers, apiKey }: { markers: MapMarker[]; apiKey: string
       <div className="flex flex-wrap gap-2 p-3 bg-card border-b">
         {Object.entries(MARKER_CONFIG).map(([type, config]) => {
           const Icon = config.icon;
-          const count = geocodedMarkers.filter(m => m.type === type).length;
+          const count = markersWithCoords.filter(m => m.type === type).length;
           return (
             <Button
               key={type}
@@ -185,18 +195,16 @@ function GeocodedMap({ markers, apiKey }: { markers: MapMarker[]; apiKey: string
           style={{ width: "100%", height: "100%" }}
         >
           {filteredMarkers.map((marker, idx) => (
-            marker.lat && marker.lng ? (
-              <AdvancedMarker
-                key={`${marker.type}-${idx}`}
-                position={{ lat: marker.lat, lng: marker.lng }}
-                onClick={() => setSelectedMarker(marker)}
-              >
-                <MarkerPin type={marker.type} />
-              </AdvancedMarker>
-            ) : null
+            <AdvancedMarker
+              key={`${marker.type}-${idx}`}
+              position={{ lat: marker.lat!, lng: marker.lng! }}
+              onClick={() => setSelectedMarker(marker)}
+            >
+              <MarkerPin type={marker.type} />
+            </AdvancedMarker>
           ))}
 
-          {selectedMarker && selectedMarker.lat && selectedMarker.lng && (
+          {selectedMarker && selectedMarker.lat != null && selectedMarker.lng != null && (
             <InfoWindow
               position={{ lat: selectedMarker.lat, lng: selectedMarker.lng }}
               onCloseClick={() => setSelectedMarker(null)}
@@ -229,7 +237,7 @@ function GeocodedMap({ markers, apiKey }: { markers: MapMarker[]; apiKey: string
                         priceQuote: "Price Quote", meetingDate: "Meeting Date", pocName: "POC",
                         pocPhone: "POC Phone", pocEmail: "POC Email", meetingTime: "Time",
                         appSetter: "App Setter",
-                        position: "Position", hierarchyLevel: "Level", startDate: "Start Date",
+                        position: "Position", hierarchyLevel: "Level",
                       };
                       const displayLabel = labels[key] || key;
                       let displayValue = String(value);
@@ -323,7 +331,7 @@ export default function MiroMapPage() {
 
       <div className="flex-1">
         <APIProvider apiKey={apiKey}>
-          <GeocodedMap markers={markers || []} apiKey={apiKey} />
+          <MapContent markers={markers || []} />
         </APIProvider>
       </div>
     </div>
