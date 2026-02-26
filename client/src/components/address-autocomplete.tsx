@@ -129,6 +129,13 @@ export function AddressAutocomplete({
     });
 
     autocompleteRef.current = ac;
+
+    return () => {
+      if (autocompleteRef.current) {
+        google.maps.event.clearInstanceListeners(autocompleteRef.current);
+        autocompleteRef.current = null;
+      }
+    };
   }, [ready, onChange, onPlaceSelect]);
 
   return (
