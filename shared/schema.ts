@@ -387,6 +387,7 @@ export const physicalSalesWalkthroughs = pgTable("physical_sales_walkthroughs", 
   emailSubject: text("email_subject"),
   emailBody: text("email_body"),
   proposalPdfUrl: text("proposal_pdf_url"),
+  proposalShareToken: text("proposal_share_token"),
   proposalGeneratedAt: timestamp("proposal_generated_at"),
   attachments: jsonb("attachments").$type<{filename: string, originalName: string, size: number, uploadedAt: string}[]>(),
   accountId: integer("account_id").references(() => cleaningAccounts.id),
@@ -394,7 +395,7 @@ export const physicalSalesWalkthroughs = pgTable("physical_sales_walkthroughs", 
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-export const insertWalkthroughSchema = createInsertSchema(physicalSalesWalkthroughs).omit({ id: true, createdAt: true, updatedAt: true, proposalGeneratedAt: true, accountId: true });
+export const insertWalkthroughSchema = createInsertSchema(physicalSalesWalkthroughs).omit({ id: true, createdAt: true, updatedAt: true, proposalGeneratedAt: true, proposalShareToken: true, accountId: true });
 export type Walkthrough = typeof physicalSalesWalkthroughs.$inferSelect;
 export type InsertWalkthrough = z.infer<typeof insertWalkthroughSchema>;
 

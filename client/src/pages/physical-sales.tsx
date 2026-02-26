@@ -806,7 +806,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
 
   const sendViaWhatsApp = (mode: "proposal" | "email" | "both" = "email") => {
     const phone = "2347031605934";
-    const proposalLink = data.proposalPdfUrl ? `${window.location.origin}/api/sales/walkthroughs/${data.id}/proposal-pdf` : "";
+    const proposalLink = data.proposalShareToken ? `${window.location.origin}/api/public/proposal/${data.proposalShareToken}` : "";
     const emailText = (data.emailBody || "").trim();
     let messageText = "";
     if (mode === "proposal" && proposalLink) {
@@ -1136,11 +1136,11 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
               variant="outline"
               className="w-full justify-start text-green-600 hover:text-green-700 hover:bg-green-50 dark:hover:bg-green-950/20"
               onClick={() => sendViaWhatsApp("proposal")}
-              disabled={!data.proposalPdfUrl}
+              disabled={!data.proposalShareToken}
               data-testid="button-whatsapp-proposal"
             >
               <FileText className="w-4 h-4 mr-2" /> Send Proposal PDF
-              {!data.proposalPdfUrl && <span className="ml-auto text-xs text-muted-foreground">(not generated)</span>}
+              {!data.proposalShareToken && <span className="ml-auto text-xs text-muted-foreground">(not generated)</span>}
             </Button>
             <Button
               variant="outline"
@@ -1155,11 +1155,11 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
             <Button
               className="w-full justify-start bg-green-600 hover:bg-green-700 text-white"
               onClick={() => sendViaWhatsApp("both")}
-              disabled={!data.proposalPdfUrl || !data.emailBody}
+              disabled={!data.proposalShareToken || !data.emailBody}
               data-testid="button-whatsapp-both"
             >
               <Send className="w-4 h-4 mr-2" /> Send Both
-              {(!data.proposalPdfUrl || !data.emailBody) && <span className="ml-auto text-xs text-muted-foreground">(requires both)</span>}
+              {(!data.proposalShareToken || !data.emailBody) && <span className="ml-auto text-xs text-muted-foreground">(requires both)</span>}
             </Button>
           </div>
         </DialogContent>

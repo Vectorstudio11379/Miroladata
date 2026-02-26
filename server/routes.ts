@@ -3589,9 +3589,11 @@ ${signature}`;
       const filename = `proposal_${walkthrough.id}_${Date.now()}.pdf`;
       fs.writeFileSync(path.join(proposalUploadDir, filename), pdfBuffer);
 
+      const shareToken = walkthrough.proposalShareToken || randomUUID();
       const newStatus = walkthrough.status === "draft" ? "proposal_generated" : walkthrough.status;
       await storage.updateWalkthrough(Number(req.params.id), {
         proposalPdfUrl: filename,
+        proposalShareToken: shareToken,
         proposalGeneratedAt: new Date(),
         status: newStatus,
         updatedAt: new Date(),
@@ -3617,6 +3619,20 @@ ${signature}`;
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `inline; filename="Proposal_${walkthrough.facilityName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf"`);
     fs.createReadStream(filePath).pipe(res);
+  });
+
+  app.get("/api/public/proposal/:token", async (req: Request, res: Response) => {
+    try {
+      const walkthrough = await storage.getWalkthroughByShareToken(req.params.token);
+      if (!walkthrough || !walkthrough.proposalPdfUrl) return res.status(404).json({ message: "Proposal not found" });
+      const filePath = path.join(proposalUploadDir, walkthrough.proposalPdfUrl);
+      if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `inline; filename="Proposal_${walkthrough.facilityName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf"`);
+      fs.createReadStream(filePath).pipe(res);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
   });
 
   // =================== WALKTHROUGH HISTORY ===================

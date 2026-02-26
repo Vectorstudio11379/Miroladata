@@ -214,6 +214,7 @@ export interface IStorage {
 
   getWalkthroughs(filters?: { status?: string; search?: string; salespersonUserId?: number }): Promise<Walkthrough[]>;
   getWalkthrough(id: number): Promise<Walkthrough | undefined>;
+  getWalkthroughByShareToken(token: string): Promise<Walkthrough | undefined>;
   createWalkthrough(data: InsertWalkthrough): Promise<Walkthrough>;
   updateWalkthrough(id: number, data: Partial<Walkthrough>): Promise<Walkthrough | undefined>;
   deleteWalkthrough(id: number): Promise<void>;
@@ -1183,6 +1184,11 @@ export class DatabaseStorage implements IStorage {
 
   async getWalkthrough(id: number): Promise<Walkthrough | undefined> {
     const [wt] = await db.select().from(physicalSalesWalkthroughs).where(eq(physicalSalesWalkthroughs.id, id));
+    return wt;
+  }
+
+  async getWalkthroughByShareToken(token: string): Promise<Walkthrough | undefined> {
+    const [wt] = await db.select().from(physicalSalesWalkthroughs).where(eq(physicalSalesWalkthroughs.proposalShareToken, token));
     return wt;
   }
 
