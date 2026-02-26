@@ -7348,7 +7348,7 @@ ${signature}`;
         teamMemberName: p.teamMemberId ? members.find(m => m.id === p.teamMemberId)?.name : null,
         userName: p.userId ? allUsers.find(u => u.id === p.userId)?.name : null,
         partnerName: p.partnerId ? allPartners.find(pr => pr.id === p.partnerId)?.name : null,
-        loggedByName: allUsers.find(u => u.id === p.loggedById)?.username || "Unknown",
+        loggedByName: allUsers.find(u => u.id === p.loggedById)?.name || "Unknown",
       }));
       res.json(enriched);
     } catch (err: any) {
