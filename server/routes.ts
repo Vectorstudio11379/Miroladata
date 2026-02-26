@@ -3274,9 +3274,11 @@ export async function registerRoutes(
   // =================== SALESPERSON PROFILES ===================
 
   app.get("/api/sales/profiles", requireAuth, async (req: Request, res: Response) => {
-    if (!(await checkSalesAccess(req.session.userId!, "VIEW", "sales_team"))) return res.status(403).json({ message: "No access" });
+    const hasSalesTeamAccess = await checkSalesAccess(req.session.userId!, "VIEW", "sales_team");
+    const hasAppointmentAccess = await checkSalesAccess(req.session.userId!, "VIEW", "appointment_setting");
+    if (!hasSalesTeamAccess && !hasAppointmentAccess) return res.status(403).json({ message: "No access" });
     const user = await storage.getUser(req.session.userId!);
-    if (user?.role === "admin") {
+    if (user?.role === "admin" || hasAppointmentAccess) {
       const profiles = await storage.getSalespersonProfiles();
       return res.json(profiles);
     }
@@ -3971,12 +3973,24 @@ ${signature}`;
     if (!(await checkSalesAccess(req.session.userId!, "EDIT", "sales_calendar"))) return res.status(403).json({ message: "No access" });
     const booking = await storage.getSalesBooking(Number(req.params.id));
     if (!booking) return res.status(404).json({ message: "Booking not found" });
+    const user = await storage.getUser(req.session.userId!);
+    const isAdmin = user?.role === "admin";
+    if (!isAdmin && booking.createdById !== req.session.userId) {
+      return res.status(403).json({ message: "Only the booking creator or an admin can edit this booking" });
+    }
     const updated = await storage.updateSalesBooking(Number(req.params.id), req.body);
     res.json(updated);
   });
 
   app.delete("/api/sales/bookings/:id", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSalesAccess(req.session.userId!, "EDIT", "sales_calendar"))) return res.status(403).json({ message: "No access" });
+    const booking = await storage.getSalesBooking(Number(req.params.id));
+    if (!booking) return res.status(404).json({ message: "Booking not found" });
+    const user = await storage.getUser(req.session.userId!);
+    const isAdmin = user?.role === "admin";
+    if (!isAdmin && booking.createdById !== req.session.userId) {
+      return res.status(403).json({ message: "Only the booking creator or an admin can delete this booking" });
+    }
     const recordings = await storage.getSalesBookingRecordings(Number(req.params.id));
     for (const rec of recordings) {
       const fp = path.join(recordingsDir, rec.filename);
@@ -6481,6 +6495,46 @@ ${signature}`;
       res.write(`data: ${JSON.stringify({ sessionId: sid })}\n\n`);
 
       const { streamMiroBrainResponse } = await import("./mirobrain");
+
+      let userCtx: import("./mirobrain").UserContext | undefined;
+      if (currentUser) {
+        const isAdmin = currentUser.role === "admin";
+        const allSections = await storage.getSections();
+        const operationsSection = allSections.find(s => s.sectionType === "OPERATIONS");
+        const adminSection = allSections.find(s => s.sectionType === "ADMIN");
+        const salesSection = allSections.find(s => s.sectionType === "SALES");
+
+        const canSeeAccounts = isAdmin || (operationsSection ? await checkSectionAccess(userId, operationsSection.id) : false);
+        const canSeeComplaints = isAdmin || (operationsSection ? await checkSubsectionAccess(userId, "OPERATIONS", "complaints", "VIEW") : false);
+        const canSeePartners = isAdmin || await checkVirtualSectionAccess(userId, "ADMIN", "manage_partners", "VIEW");
+        const canSeeSales = isAdmin || (salesSection ? await checkSectionAccess(userId, salesSection.id) : false);
+        const canSeeTeam = isAdmin || await checkVirtualSectionAccess(userId, "ADMIN", "manage_team", "VIEW");
+        const canSeeNigerianTeam = isAdmin || await checkVirtualSectionAccess(userId, "ADMIN", "nigerian_team", "VIEW");
+        const dataSections = allSections.filter(s => s.sectionType === "DATA");
+        let canSeeLeads = isAdmin;
+        if (!isAdmin) {
+          for (const ds of dataSections) {
+            if (await checkSectionAccess(userId, ds.id)) {
+              canSeeLeads = true;
+              break;
+            }
+          }
+        }
+
+        userCtx = {
+          userId,
+          name: currentUser.name,
+          role: currentUser.role,
+          canSeeAccounts,
+          canSeePartners,
+          canSeeComplaints,
+          canSeeSales,
+          canSeeTeam,
+          canSeeNigerianTeam,
+          canSeeLeads,
+        };
+      }
+
       let fullResponse = "";
       const tokenLimitMsg = "This conversation has grown very long and exceeded the AI's memory capacity. Please start a new chat session to continue — your knowledge base and past learning will still be available.";
 
@@ -6493,7 +6547,7 @@ ${signature}`;
       try {
         stream = await streamMiroBrainResponse(enrichedMessage, conversationHistory, pastContext, (phase) => {
           res.write(`data: ${JSON.stringify({ phase })}\n\n`);
-        });
+        }, userCtx);
       } catch (initErr: any) {
         if (isTokenError(initErr)) {
           res.write(`data: ${JSON.stringify({ content: tokenLimitMsg })}\n\n`);

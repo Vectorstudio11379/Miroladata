@@ -5,6 +5,7 @@ interface AddressAutocompleteProps {
   value: string;
   onChange: (value: string) => void;
   onPlaceSelect?: (place: {
+    name: string;
     address: string;
     city: string;
     state: string;
@@ -69,7 +70,7 @@ export function AddressAutocomplete({
   value,
   onChange,
   onPlaceSelect,
-  placeholder = "Start typing an address...",
+  placeholder = "Start typing an address or business name...",
   className,
   disabled,
   "data-testid": testId,
@@ -78,6 +79,7 @@ export function AddressAutocomplete({
   const autocompleteRef = useRef<any>(null);
   const onChangeRef = useRef(onChange);
   const onPlaceSelectRef = useRef(onPlaceSelect);
+  const isGoogleUpdatingRef = useRef(false);
   const [ready, setReady] = useState(false);
 
   onChangeRef.current = onChange;
@@ -95,42 +97,59 @@ export function AddressAutocomplete({
   }, []);
 
   useEffect(() => {
+    if (inputRef.current && !isGoogleUpdatingRef.current) {
+      inputRef.current.value = value;
+    }
+  }, [value]);
+
+  useEffect(() => {
     if (!ready || !inputRef.current || autocompleteRef.current) return;
     const google = (window as any).google;
     if (!google?.maps?.places) return;
 
     const ac = new google.maps.places.Autocomplete(inputRef.current, {
-      types: ["address"],
       componentRestrictions: { country: "us" },
+      fields: ["address_components", "formatted_address", "name", "geometry"],
     });
 
     ac.addListener("place_changed", () => {
       const place = ac.getPlace();
-      if (!place?.address_components) return;
+      if (!place) return;
+
+      isGoogleUpdatingRef.current = true;
 
       let street = "";
       let city = "";
       let state = "";
       let zip = "";
+      const placeName = place.name || "";
 
-      for (const comp of place.address_components) {
-        const types = comp.types;
-        if (types.includes("street_number")) street = comp.long_name + " ";
-        if (types.includes("route")) street += comp.long_name;
-        if (types.includes("locality")) city = comp.long_name;
-        if (types.includes("administrative_area_level_1")) state = comp.short_name;
-        if (types.includes("postal_code")) zip = comp.long_name;
+      if (place.address_components) {
+        for (const comp of place.address_components) {
+          const types = comp.types;
+          if (types.includes("street_number")) street = comp.long_name + " ";
+          if (types.includes("route")) street += comp.long_name;
+          if (types.includes("locality")) city = comp.long_name;
+          if (types.includes("administrative_area_level_1")) state = comp.short_name;
+          if (types.includes("postal_code")) zip = comp.long_name;
+        }
       }
 
       const fullAddress = place.formatted_address || [street.trim(), city, state, zip].filter(Boolean).join(", ");
+
       onChangeRef.current(fullAddress);
       onPlaceSelectRef.current?.({
+        name: placeName,
         address: street.trim(),
         city,
         state,
         zip,
         fullAddress,
       });
+
+      setTimeout(() => {
+        isGoogleUpdatingRef.current = false;
+      }, 100);
     });
 
     autocompleteRef.current = ac;
@@ -148,13 +167,13 @@ export function AddressAutocomplete({
   }, []);
 
   return (
-    <Input
+    <input
       ref={inputRef}
       type="text"
-      value={value}
+      defaultValue={value}
       onChange={handleChange}
       placeholder={placeholder}
-      className={className}
+      className={`flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${className || ""}`}
       disabled={disabled}
       data-testid={testId}
     />

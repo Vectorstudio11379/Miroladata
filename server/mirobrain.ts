@@ -107,6 +107,19 @@ async function fetchWeatherData(location: string): Promise<string | null> {
   }
 }
 
+export interface UserContext {
+  userId: number;
+  name: string;
+  role: string;
+  canSeeAccounts: boolean;
+  canSeePartners: boolean;
+  canSeeComplaints: boolean;
+  canSeeSales: boolean;
+  canSeeTeam: boolean;
+  canSeeNigerianTeam: boolean;
+  canSeeLeads: boolean;
+}
+
 interface AppStats {
   totalLeads: number;
   cleanLeads: number;
@@ -276,30 +289,57 @@ GUIDELINES:
 - You have memory of past conversations. Use this to build on previous advice, track what was discussed before, and show continuity. If the user references something from a previous conversation, use your memory to provide context-aware responses.
 - When you notice patterns across multiple conversations (e.g., recurring complaints, growing metrics), proactively mention these trends.`;
 
-function buildStatsContext(stats: AppStats): string {
-  const setterLeader = stats.nigerianTeamDetails.find(m => m.isAppointmentSetterLeader);
-  const nigerianByLevel: Record<string, string[]> = {};
-  for (const m of stats.nigerianTeamDetails) {
-    const level = m.hierarchyLevel || "agent";
-    if (!nigerianByLevel[level]) nigerianByLevel[level] = [];
-    nigerianByLevel[level].push(m.name + (m.position ? ` (${m.position})` : ""));
+function buildStatsContext(stats: AppStats, userCtx?: UserContext): string {
+  const isAdmin = userCtx?.role === "admin";
+  const lines: string[] = [];
+
+  if (!userCtx || isAdmin || userCtx.canSeeLeads) {
+    lines.push(`- Data Management: ${stats.totalLeads} total leads (${stats.cleanLeads} clean, ${stats.flaggedLeads} flagged), organized in ${stats.totalSections} sections with ${stats.totalTables} tables`);
   }
 
-  return `
-CURRENT APP DATA SNAPSHOT:
-- Data Management: ${stats.totalLeads} total leads (${stats.cleanLeads} clean, ${stats.flaggedLeads} flagged), organized in ${stats.totalSections} sections with ${stats.totalTables} tables
-- Cleaning Accounts: ${stats.totalAccounts} total (${stats.accountsWithSchedule} with schedules, ${stats.accountsWithoutSchedule} without schedules)
-- Monthly Revenue: $${stats.accountRevenue.total.toFixed(2)} total, $${stats.accountRevenue.avg.toFixed(2)} average per account
-- Partners: ${stats.totalPartners} total (${stats.activePartners} active)${stats.activePartnerNames.length > 0 ? ` — Active: ${stats.activePartnerNames.join(", ")}` : ""}
-- Complaints: ${stats.totalComplaints} total (${stats.openComplaints} unresolved)${Object.keys(stats.complaintsByType).length > 0 ? ` — Types: ${Object.entries(stats.complaintsByType).map(([k, v]) => `${k}: ${v}`).join(", ")}` : ""}
-- Sales Pipeline: ${stats.totalSalespersons} salespersons, ${stats.totalWalkthroughs} walkthroughs (${stats.wonWalkthroughs} won, ${stats.lostWalkthroughs} lost, ${stats.pendingWalkthroughs} pending)${Object.keys(stats.walkthroughsByStatus).length > 0 ? ` — Status breakdown: ${Object.entries(stats.walkthroughsByStatus).map(([k, v]) => `${k}: ${v}`).join(", ")}` : ""}
-- Appointment Setting: ${stats.totalAppointmentMembers} members, ${stats.totalBookings} bookings${setterLeader ? ` — Appointment Setter Leader: ${setterLeader.name}` : ""}
-- Follow-Up Calls: ${stats.totalFollowUpCalls} sales follow-ups, ${stats.totalOpsCalls} ops calls
-- Final Walkthroughs (Videos): ${stats.totalFinalWalkthroughs} uploaded
-- Team: ${stats.totalTeamMembers} US team members, ${stats.totalNigerianTeam} Nigerian team members
-- US Team Members: ${stats.teamMembers.map(m => m.name).join(", ") || "None"}
-- Nigerian Team: ${Object.entries(nigerianByLevel).map(([level, names]) => `${level.charAt(0).toUpperCase() + level.slice(1)}s: ${names.join(", ")}`).join("; ") || "None"}
-- Activity: ${stats.recentActivityCount} actions logged in the last 7 days`;
+  if (!userCtx || isAdmin || userCtx.canSeeAccounts) {
+    lines.push(`- Cleaning Accounts: ${stats.totalAccounts} total (${stats.accountsWithSchedule} with schedules, ${stats.accountsWithoutSchedule} without schedules)`);
+    lines.push(`- Monthly Revenue: $${stats.accountRevenue.total.toFixed(2)} total, $${stats.accountRevenue.avg.toFixed(2)} average per account`);
+    lines.push(`- Final Walkthroughs (Videos): ${stats.totalFinalWalkthroughs} uploaded`);
+  }
+
+  if (!userCtx || isAdmin || userCtx.canSeePartners) {
+    lines.push(`- Partners: ${stats.totalPartners} total (${stats.activePartners} active)${stats.activePartnerNames.length > 0 ? ` — Active: ${stats.activePartnerNames.join(", ")}` : ""}`);
+  }
+
+  if (!userCtx || isAdmin || userCtx.canSeeComplaints) {
+    lines.push(`- Complaints: ${stats.totalComplaints} total (${stats.openComplaints} unresolved)${Object.keys(stats.complaintsByType).length > 0 ? ` — Types: ${Object.entries(stats.complaintsByType).map(([k, v]) => `${k}: ${v}`).join(", ")}` : ""}`);
+  }
+
+  if (!userCtx || isAdmin || userCtx.canSeeSales) {
+    lines.push(`- Sales Pipeline: ${stats.totalSalespersons} salespersons, ${stats.totalWalkthroughs} walkthroughs (${stats.wonWalkthroughs} won, ${stats.lostWalkthroughs} lost, ${stats.pendingWalkthroughs} pending)${Object.keys(stats.walkthroughsByStatus).length > 0 ? ` — Status breakdown: ${Object.entries(stats.walkthroughsByStatus).map(([k, v]) => `${k}: ${v}`).join(", ")}` : ""}`);
+    const setterLeader = stats.nigerianTeamDetails.find(m => m.isAppointmentSetterLeader);
+    lines.push(`- Appointment Setting: ${stats.totalAppointmentMembers} members, ${stats.totalBookings} bookings${setterLeader ? ` — Appointment Setter Leader: ${setterLeader.name}` : ""}`);
+    lines.push(`- Follow-Up Calls: ${stats.totalFollowUpCalls} sales follow-ups, ${stats.totalOpsCalls} ops calls`);
+  }
+
+  if (!userCtx || isAdmin || userCtx.canSeeTeam) {
+    lines.push(`- Team: ${stats.totalTeamMembers} US team members, ${stats.totalNigerianTeam} Nigerian team members`);
+    lines.push(`- US Team Members: ${stats.teamMembers.map(m => m.name).join(", ") || "None"}`);
+  }
+
+  if (!userCtx || isAdmin || userCtx.canSeeNigerianTeam) {
+    const nigerianByLevel: Record<string, string[]> = {};
+    for (const m of stats.nigerianTeamDetails) {
+      const level = m.hierarchyLevel || "agent";
+      if (!nigerianByLevel[level]) nigerianByLevel[level] = [];
+      nigerianByLevel[level].push(m.name + (m.position ? ` (${m.position})` : ""));
+    }
+    lines.push(`- Nigerian Team: ${Object.entries(nigerianByLevel).map(([level, names]) => `${level.charAt(0).toUpperCase() + level.slice(1)}s: ${names.join(", ")}`).join("; ") || "None"}`);
+  }
+
+  lines.push(`- Activity: ${stats.recentActivityCount} actions logged in the last 7 days`);
+
+  if (lines.length === 1) {
+    lines.unshift("- You have limited data access based on your role. Ask me anything about your specific area of work!");
+  }
+
+  return `\nCURRENT APP DATA SNAPSHOT:\n${lines.join("\n")}`;
 }
 
 function buildMemorySection(
@@ -353,6 +393,7 @@ export async function streamMiroBrainResponse(
   conversationHistory: Array<{ role: "user" | "assistant"; content: string }>,
   pastContext?: Array<{ role: string; content: string; createdAt?: Date | string }>,
   onPhase?: (phase: string) => void,
+  userCtx?: UserContext,
 ): Promise<AsyncIterable<string>> {
   const weatherLocation = detectWeatherQuery(userMessage);
   const [stats, knowledgeContext, weatherData] = await Promise.all([
@@ -360,11 +401,27 @@ export async function streamMiroBrainResponse(
     gatherKnowledgeBase(),
     weatherLocation ? fetchWeatherData(weatherLocation) : Promise.resolve(null),
   ]);
-  const statsContext = buildStatsContext(stats);
+  const statsContext = buildStatsContext(stats, userCtx);
   const memorySection = buildMemorySection(pastContext, conversationHistory);
   const webContext = weatherData ? `\n\n${weatherData}` : "";
 
-  const systemMsg = { role: "system" as const, content: SYSTEM_PROMPT };
+  let personalizedPrompt = SYSTEM_PROMPT;
+  if (userCtx) {
+    personalizedPrompt += `\n\nUSER CONTEXT:
+- You are speaking with: ${userCtx.name}
+- Their role: ${userCtx.role}
+- You should personalize your responses to their specific role and responsibilities
+- Only provide information and insights relevant to the data they have access to
+- Do NOT reference or reveal business data (revenue, account counts, partner details, team lists, etc.) that is not included in the data snapshot — if it's not there, they don't have permission to see it
+- Build a personal relationship with this user over time — remember their preferences, challenges, and goals from past conversations
+
+IMPORTANT BEHAVIOR:
+- Always end your response with a thoughtful, relevant follow-up question to learn more about this person — their work challenges, goals, preferences, or how they're doing. This helps you become a better personal advisor for them over time.
+- Make these questions genuine and varied — ask about their day, their biggest challenge this week, what they'd like to improve, what tools help them most, etc.
+- Never repeat the same question in consecutive messages.`;
+  }
+
+  const systemMsg = { role: "system" as const, content: personalizedPrompt };
   const currentUserMsg = {
     role: "user" as const,
     content: `${statsContext}${knowledgeContext}${memorySection}${webContext}\n\nUser Question: ${userMessage}`,

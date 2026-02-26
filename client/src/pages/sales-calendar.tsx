@@ -352,6 +352,9 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
               onChange={v => update("facilityAddress", v)}
               onPlaceSelect={place => {
                 update("facilityAddress", place.fullAddress);
+                if (place.name && !form.facilityName.trim()) {
+                  update("facilityName", place.name);
+                }
               }}
             />
           </div>
@@ -597,10 +600,12 @@ function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: 
                   {booking.facilityName}
                 </span>
                 <div className="flex items-center gap-1">
+                  {(isAdmin || isMyBooking) && (
                   <Button variant="ghost" size="sm" onClick={() => onEdit(booking)} data-testid="button-edit-booking-detail">
                     <Pencil className="w-4 h-4" />
                   </Button>
-                  {isAdmin && (
+                  )}
+                  {(isAdmin || isMyBooking) && (
                     <Button variant="ghost" size="sm" onClick={() => onDelete(booking)} data-testid="button-delete-booking-detail">
                       <Trash2 className="w-4 h-4" />
                     </Button>
