@@ -8091,6 +8091,37 @@ ${signature}`;
     }
   });
 
+  app.get("/api/miroscrape/queue/:id/results", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const item = await storage.getScrapeQueueItem(Number(req.params.id));
+      if (!item) return res.status(404).json({ message: "Queue item not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && item.userId !== req.session.userId!) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+      if (!item.sessionIds || item.sessionIds.length === 0) {
+        return res.json({ queueItem: item, leads: [] });
+      }
+      const allLeads: any[] = [];
+      for (const sid of item.sessionIds) {
+        const sessionLeads = await storage.getScrapedLeads(Number(sid));
+        allLeads.push(...sessionLeads);
+      }
+      const seen = new Set<string>();
+      const leads: any[] = [];
+      for (const lead of allLeads) {
+        const key = `${(lead.businessName || "").toLowerCase().trim()}|${(lead.phone || "").replace(/\D/g, "")}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          leads.push(lead);
+        }
+      }
+      res.json({ queueItem: item, leads });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.delete("/api/miroscrape/queue/:id", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
     try {
       const item = await storage.getScrapeQueueItem(Number(req.params.id));

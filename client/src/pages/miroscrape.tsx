@@ -125,7 +125,7 @@ interface QueueItem {
   completedAt: string | null;
 }
 
-function BatchQueueBuilder({ onViewResults }: { onViewResults: (sessionIds: number[]) => void }) {
+function BatchQueueBuilder({ onViewResults }: { onViewResults: (queueItemId: number, item: QueueItem) => void }) {
   const { toast } = useToast();
   const [tasks, setTasks] = useState<BatchTask[]>([]);
   const [taskState, setTaskState] = useState("");
@@ -313,7 +313,7 @@ function BatchQueueBuilder({ onViewResults }: { onViewResults: (sessionIds: numb
                     </div>
                     <div className="flex items-center gap-2">
                       {item.status === "completed" && item.sessionIds && item.sessionIds.length > 0 && (
-                        <Button size="sm" variant="outline" onClick={() => onViewResults(item.sessionIds!)} data-testid={`button-view-results-${item.id}`}>
+                        <Button size="sm" variant="outline" onClick={() => onViewResults(item.id, item)} data-testid={`button-view-results-${item.id}`}>
                           <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" /> View Results
                         </Button>
                       )}
@@ -363,6 +363,8 @@ export default function MiroscrapePage() {
   const [showCleanPrompt, setShowCleanPrompt] = useState(false);
   const [savedTableId, setSavedTableId] = useState<number | null>(null);
   const [viewingSessionId, setViewingSessionId] = useState<number | null>(null);
+  const [viewingQueueId, setViewingQueueId] = useState<number | null>(null);
+  const [viewingQueueItem, setViewingQueueItem] = useState<QueueItem | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -382,6 +384,16 @@ export default function MiroscrapePage() {
   const { data: viewData } = useQuery<{ session: ScrapeSession; leads: ScrapedLead[] }>({
     queryKey: [`/api/miroscrape/sessions/${viewingSessionId}`],
     enabled: !!viewingSessionId,
+  });
+
+  const { data: queueResultsData } = useQuery<{ queueItem: QueueItem; leads: ScrapedLead[] }>({
+    queryKey: ["/api/miroscrape/queue", viewingQueueId, "results"],
+    queryFn: async () => {
+      const res = await fetch(`/api/miroscrape/queue/${viewingQueueId}/results`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch queue results");
+      return res.json();
+    },
+    enabled: !!viewingQueueId,
   });
 
   const deleteMutation = useMutation({
@@ -701,7 +713,7 @@ export default function MiroscrapePage() {
     URL.revokeObjectURL(url);
   };
 
-  const displayLeads = viewingSessionId && viewData ? viewData.leads : currentResults;
+  const displayLeads = viewingQueueId && queueResultsData ? queueResultsData.leads : viewingSessionId && viewData ? viewData.leads : currentResults;
   const displaySession = viewingSessionId && viewData ? viewData.session : currentSession;
 
   const formatTime = (seconds: number): string => {
@@ -857,11 +869,11 @@ export default function MiroscrapePage() {
             </>
           ) : (
             <BatchQueueBuilder
-              onViewResults={(sessionIds: number[]) => {
-                if (sessionIds.length > 0) {
-                  setViewingSessionId(sessionIds[0]);
-                  setShowHistory(true);
-                }
+              onViewResults={(queueItemId: number, item: QueueItem) => {
+                setViewingQueueId(queueItemId);
+                setViewingQueueItem(item);
+                setViewingSessionId(null);
+                setShowHistory(false);
               }}
             />
           )}
@@ -905,24 +917,34 @@ export default function MiroscrapePage() {
         </CardContent>
       </Card>
 
-      {displaySession && displayLeads && (
+      {((displaySession && displayLeads) || (viewingQueueId && queueResultsData && queueResultsData.leads)) && (
         <div className="space-y-4">
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div className="flex items-center gap-3 flex-wrap">
               <h2 className="text-lg font-semibold" data-testid="text-results-heading">
-                Results: {displaySession.businessType} in {displaySession.zipCode}, {displaySession.state}
+                {viewingQueueId && viewingQueueItem
+                  ? `Results: ${viewingQueueItem.businessType} in ${viewingQueueItem.state}`
+                  : displaySession
+                    ? `Results: ${displaySession.businessType} in ${displaySession.zipCode}, ${displaySession.state}`
+                    : "Results"}
               </h2>
               <Badge variant="secondary" className="flex items-center gap-1">
                 <Building2 className="w-3 h-3" />
-                {displayLeads.length} businesses found
+                {displayLeads?.length || 0} businesses found
               </Badge>
-              {multiStats && (
+              {viewingQueueId && viewingQueueItem && (
+                <Badge variant="outline" className="flex items-center gap-1 text-xs" data-testid="badge-batch-stats">
+                  <Layers className="w-3 h-3" />
+                  {viewingQueueItem.zipCodes.length} zips · Batch Queue Results
+                </Badge>
+              )}
+              {!viewingQueueId && multiStats && (
                 <Badge variant="outline" className="flex items-center gap-1 text-xs" data-testid="badge-multi-stats">
                   <Layers className="w-3 h-3" />
                   {multiStats.totalZips} zips · {multiStats.duplicatesRemoved} duplicates removed
                 </Badge>
               )}
-              {displaySession.expandedKeywords && displaySession.expandedKeywords.length > 0 && (
+              {!viewingQueueId && displaySession?.expandedKeywords && displaySession.expandedKeywords.length > 0 && (
                 <div className="flex items-center gap-1 flex-wrap">
                   <span className="text-xs text-muted-foreground">Keywords:</span>
                   {displaySession.expandedKeywords.map((kw, i) => (
@@ -950,6 +972,11 @@ export default function MiroscrapePage() {
               )}
             </div>
             <div className="flex gap-2">
+              {viewingQueueId && (
+                <Button variant="ghost" size="sm" onClick={() => { setViewingQueueId(null); setViewingQueueItem(null); }} data-testid="button-close-batch-results">
+                  ← Back
+                </Button>
+              )}
               <Button variant="outline" size="sm" onClick={() => exportCSV(displayLeads)} data-testid="button-export-csv">
                 <Download className="w-4 h-4 mr-2" />
                 Export CSV
@@ -957,7 +984,12 @@ export default function MiroscrapePage() {
               <Button
                 size="sm"
                 onClick={() => {
-                  setSaveSheetName(`${displaySession.businessType} - ${displaySession.zipCode} ${displaySession.state}`);
+                  const name = viewingQueueId && viewingQueueItem
+                    ? `${viewingQueueItem.businessType} - ${viewingQueueItem.state}`
+                    : displaySession
+                      ? `${displaySession.businessType} - ${displaySession.zipCode} ${displaySession.state}`
+                      : "Scraped Leads";
+                  setSaveSheetName(name);
                   setShowSaveDialog(true);
                 }}
                 data-testid="button-save-to-sheet"
@@ -968,7 +1000,7 @@ export default function MiroscrapePage() {
             </div>
           </div>
 
-          {displayLeads.length > 0 ? (
+          {displayLeads && displayLeads.length > 0 ? (
             <div>
               <TopScrollbar tableScrollRef={tableScrollRef} />
               <div
@@ -1245,9 +1277,11 @@ export default function MiroscrapePage() {
               <Button
                 className="w-full"
                 onClick={() => {
-                  const basePayload = multiSessionIds
-                    ? { sessionIds: multiSessionIds }
-                    : { sessionId: displaySession!.id };
+                  const basePayload = viewingQueueId && viewingQueueItem?.sessionIds
+                    ? { sessionIds: viewingQueueItem.sessionIds }
+                    : multiSessionIds
+                      ? { sessionIds: multiSessionIds }
+                      : { sessionId: displaySession!.id };
                   if (saveMode === "existing") {
                     saveMutation.mutate({ ...basePayload, existingTableId: Number(selectedTableId) });
                   } else {
