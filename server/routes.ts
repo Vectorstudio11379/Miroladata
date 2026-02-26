@@ -9064,12 +9064,15 @@ ${signature}`;
     try {
       const { code, state } = req.query;
       if (!code || !state) {
-        return res.status(400).json({ message: "Missing code or state parameter" });
+        res.setHeader("Content-Type", "text/html");
+        return res.send(`<!DOCTYPE html><html><body style="background:#111;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center"><h2 style="color:#e53e3e">Connection Failed</h2><p>Missing authorization parameters.</p><button onclick="window.close()" style="margin-top:16px;padding:8px 24px;background:#e53e3e;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:14px">Close</button></div></body></html>`);
       }
       await rcModule.handleCallback(String(code), String(state));
-      res.json({ ok: true });
+      res.setHeader("Content-Type", "text/html");
+      res.send(`<!DOCTYPE html><html><body style="background:#111;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center"><h2 style="color:#22c55e">Connected!</h2><p>RingCentral connected successfully. This window will close automatically.</p></div><script>try{window.opener.postMessage({type:'rc-auth-success'},'*')}catch(e){}setTimeout(function(){window.close()},1500)</script></body></html>`);
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.setHeader("Content-Type", "text/html");
+      res.send(`<!DOCTYPE html><html><body style="background:#111;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center"><h2 style="color:#e53e3e">Connection Failed</h2><p>${err.message.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p><button onclick="window.close()" style="margin-top:16px;padding:8px 24px;background:#e53e3e;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:14px">Close</button></div></body></html>`);
     }
   });
 

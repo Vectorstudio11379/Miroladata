@@ -85,39 +85,35 @@ export default function RingCentralPage() {
         }
 
         setConnecting(true);
-        const interval = setInterval(async () => {
-          try {
-            if (popup.closed) {
-              clearInterval(interval);
-              setConnecting(false);
-              reject(new Error("Auth window was closed"));
-              return;
-            }
-            const currentUrl = popup.location?.href;
-            if (currentUrl && currentUrl.includes("code=")) {
-              clearInterval(interval);
-              const urlParams = new URLSearchParams(popup.location.search);
-              const code = urlParams.get("code");
-              const state = urlParams.get("state");
-              popup.close();
-              setConnecting(false);
 
-              if (code && state) {
-                await apiRequest("GET", `/api/ringcentral/callback?code=${code}&state=${state}`);
-                resolve();
-              } else {
-                reject(new Error("Missing code or state"));
-              }
-            }
-          } catch {
+        const onMessage = (event: MessageEvent) => {
+          if (event.data?.type === "rc-auth-success") {
+            cleanup();
+            resolve();
           }
-        }, 500);
+        };
 
-        setTimeout(() => {
-          clearInterval(interval);
-          setConnecting(false);
+        const closedCheck = setInterval(() => {
+          if (popup.closed) {
+            cleanup();
+            reject(new Error("Auth window was closed"));
+          }
+        }, 1000);
+
+        const timeout = setTimeout(() => {
+          cleanup();
           if (!popup.closed) popup.close();
+          reject(new Error("Connection timed out"));
         }, 120000);
+
+        function cleanup() {
+          window.removeEventListener("message", onMessage);
+          clearInterval(closedCheck);
+          clearTimeout(timeout);
+          setConnecting(false);
+        }
+
+        window.addEventListener("message", onMessage);
       });
     },
     onSuccess: () => {
