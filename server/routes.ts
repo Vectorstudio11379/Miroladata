@@ -3433,8 +3433,8 @@ export async function registerRoutes(
       const { areas, ...updateData } = req.body;
       const allowedFields = ["facilityName", "facilityAddress", "facilityCity", "facilityState", "facilityZip",
         "pocName", "pocTitle", "pocPhone", "pocEmail", "facilitySchedule", "cleaningSchedule",
-        "pcaSummary", "priceQuote", "status", "meetingDate", "meetingTime",
-        "internalNotes", "distanceMiles", "mileagePay", "emailSubject", "emailBody"];
+        "pcaSummary", "priceQuote", "quoteDetails", "status", "meetingDate", "meetingTime",
+        "internalNotes", "distanceMiles", "mileagePay", "emailSubject", "emailBody", "salespersonUserId"];
       const updates: Record<string, any> = {};
       for (const key of allowedFields) {
         if (key in updateData) updates[key] = updateData[key];

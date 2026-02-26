@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -258,6 +258,7 @@ export default function PhysicalSalesPage() {
         error={detailError}
         isAdmin={isAdmin}
         canEdit={canEdit}
+        profiles={profiles || []}
         onBack={goBack}
         onEdit={() => openEdit(selectedId)}
         onDelete={() => detail && setDeleteTarget(detail)}
@@ -708,12 +709,13 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
   );
 }
 
-function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, onEdit, onDelete, onGenerateProposal, onGenerateEmail, onFinish, onUnfinish, proposalPending, emailPending, finishPending, showEmailDraft, setShowEmailDraft }: {
+function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, profiles, onBack, onEdit, onDelete, onGenerateProposal, onGenerateEmail, onFinish, onUnfinish, proposalPending, emailPending, finishPending, showEmailDraft, setShowEmailDraft }: {
   data?: WalkthroughWithAreas | null;
   isLoading: boolean;
   error: Error | null;
   isAdmin: boolean;
   canEdit: boolean;
+  profiles: SalespersonProfile[];
   onBack: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -731,8 +733,39 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
   const [, navigate] = useLocation();
   const [showTransferDialog, setShowTransferDialog] = useState(false);
   const [showWhatsAppDialog, setShowWhatsAppDialog] = useState(false);
+  const [editedSubject, setEditedSubject] = useState(data?.emailSubject || "");
+  const [editedBody, setEditedBody] = useState(data?.emailBody || "");
+  const [emailEdited, setEmailEdited] = useState(false);
+
+  useEffect(() => {
+    if (!emailEdited && data) {
+      setEditedSubject(data.emailSubject || "");
+      setEditedBody(data.emailBody || "");
+    }
+  }, [data?.emailSubject, data?.emailBody]);
 
   const isFinished = data?.status !== "draft";
+
+  const assignedProfile = profiles.find(p => p.userId === data?.salespersonUserId);
+  const salespersonName = assignedProfile?.fullName || "Unassigned";
+
+  const saveEmailMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("PATCH", `/api/sales/walkthroughs/${data!.id}`, {
+        emailSubject: editedSubject,
+        emailBody: editedBody,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs", data!.id] });
+      setEmailEdited(false);
+      toast({ title: "Email draft saved" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error saving email", description: err.message, variant: "destructive" });
+    },
+  });
 
   const existingAccountCheck = useQuery<{ exists: boolean; account?: { id: number; name: string; address: string } }>({
     queryKey: ['/api/sales/walkthroughs', data?.id, 'check-existing-account'],
@@ -799,7 +832,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
   const fullAddress = [data.facilityAddress, data.facilityCity, data.facilityState, data.facilityZip].filter(Boolean).join(", ");
 
   const copyEmail = () => {
-    const text = `Subject: ${data.emailSubject}\n\n${data.emailBody}`;
+    const text = `Subject: ${editedSubject || data.emailSubject}\n\n${editedBody || data.emailBody}`;
     navigator.clipboard.writeText(text);
     toast({ title: "Email draft copied to clipboard" });
   };
@@ -807,7 +840,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
   const sendViaWhatsApp = (mode: "proposal" | "email" | "both" = "email") => {
     const phone = "2347031605934";
     const proposalLink = data.proposalShareToken ? `${window.location.origin}/api/public/proposal/${data.proposalShareToken}` : "";
-    const emailText = (data.emailBody || "").trim();
+    const emailText = (editedBody || data.emailBody || "").trim();
     let messageText = "";
     if (mode === "proposal" && proposalLink) {
       messageText = `Here is the cleaning proposal for ${data.facilityName}:\n\n${proposalLink}`;
@@ -853,6 +886,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
             <CardHeader><CardTitle className="text-lg flex items-center gap-2"><Building2 className="w-5 h-5" /> Facility Details</CardTitle></CardHeader>
             <CardContent>
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+                <DetailRow label="Sales Representative" value={salespersonName} icon={<User className="w-3.5 h-3.5" />} />
                 {fullAddress && <DetailRow label="Address" value={fullAddress} icon={<MapPin className="w-3.5 h-3.5" />} />}
                 {data.facilitySchedule && <DetailRow label="Facility Schedule" value={data.facilitySchedule} icon={<Clock className="w-3.5 h-3.5" />} />}
                 {data.cleaningSchedule && Array.isArray(data.cleaningSchedule) && data.cleaningSchedule.length > 0 && (
@@ -961,6 +995,11 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
                   <Lock className="w-4 h-4 mr-2" /> Generate Email Draft
                 </Button>
               ) : null}
+              {data.emailBody && isFinished && (
+                <Button variant="outline" className="w-full justify-start" onClick={() => setShowEmailDraft(true)} data-testid="button-view-email">
+                  <Pencil className="w-4 h-4 mr-2" /> View / Edit Email Draft
+                </Button>
+              )}
               {(data.emailBody || data.proposalPdfUrl) && isFinished && (
                 <Button variant="outline" className="w-full justify-start text-green-600 hover:text-green-700 hover:bg-green-50 dark:hover:bg-green-950/20" onClick={() => setShowWhatsAppDialog(true)} data-testid="button-send-whatsapp">
                   <SiWhatsapp className="w-4 h-4 mr-2" /> Send via WhatsApp
@@ -1097,7 +1136,10 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
         </AlertDialogContent>
       </AlertDialog>
 
-      <Dialog open={showEmailDraft} onOpenChange={setShowEmailDraft}>
+      <Dialog open={showEmailDraft} onOpenChange={(open) => {
+        if (!open) setEmailEdited(false);
+        setShowEmailDraft(open);
+      }}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Email Draft</DialogTitle>
@@ -1105,13 +1147,28 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
           <div className="space-y-4">
             <div>
               <Label className="text-xs text-muted-foreground">Subject</Label>
-              <p className="font-medium text-sm mt-1" data-testid="text-email-subject">{data.emailSubject}</p>
+              <Input
+                value={editedSubject}
+                onChange={(e) => { setEditedSubject(e.target.value); setEmailEdited(true); }}
+                className="mt-1"
+                data-testid="input-email-subject"
+              />
             </div>
             <div>
               <Label className="text-xs text-muted-foreground">Body</Label>
-              <pre className="mt-1 text-sm whitespace-pre-wrap bg-muted/50 p-4 rounded-lg" data-testid="text-email-body">{data.emailBody}</pre>
+              <Textarea
+                value={editedBody}
+                onChange={(e) => { setEditedBody(e.target.value); setEmailEdited(true); }}
+                className="mt-1 min-h-[250px] text-sm font-mono"
+                data-testid="input-email-body"
+              />
             </div>
             <div className="flex flex-col sm:flex-row gap-2">
+              {emailEdited && (
+                <Button onClick={() => saveEmailMutation.mutate()} disabled={saveEmailMutation.isPending} className="flex-1" variant="outline" data-testid="button-save-email">
+                  <Pencil className="w-4 h-4 mr-2" /> {saveEmailMutation.isPending ? "Saving..." : "Save Changes"}
+                </Button>
+              )}
               <Button onClick={copyEmail} className="flex-1" data-testid="button-copy-email">
                 <Copy className="w-4 h-4 mr-2" /> Copy to Clipboard
               </Button>
