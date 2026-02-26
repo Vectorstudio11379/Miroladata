@@ -82,6 +82,8 @@ import {
   dailyReports, dailyReportAssignments,
   type DailyReport, type InsertDailyReport,
   type DailyReportAssignment, type InsertDailyReportAssignment,
+  partnerNotificationPreferences,
+  type PartnerNotificationPreference, type InsertPartnerNotificationPreference,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -426,6 +428,12 @@ export interface IStorage {
   createDailyReportAssignment(data: InsertDailyReportAssignment): Promise<DailyReportAssignment>;
   updateDailyReportAssignment(id: number, data: Partial<DailyReportAssignment>): Promise<DailyReportAssignment | undefined>;
   getDailyReportAssignmentByMember(nigerianMemberId: number): Promise<DailyReportAssignment | undefined>;
+
+  getPartnerNotificationPreferences(): Promise<PartnerNotificationPreference[]>;
+  getPartnerNotificationPreferencesByEvent(eventType: string): Promise<PartnerNotificationPreference[]>;
+  createPartnerNotificationPreference(data: InsertPartnerNotificationPreference): Promise<PartnerNotificationPreference>;
+  deletePartnerNotificationPreference(id: number): Promise<void>;
+  updateFinalWalkthroughReview(id: number, data: { approvalStatus: string; reviewedById: number; reviewedAt: Date; reviewNotes?: string }): Promise<FinalWalkthrough | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2276,6 +2284,30 @@ export class DatabaseStorage implements IStorage {
   async getDailyReportAssignmentByMember(nigerianMemberId: number): Promise<DailyReportAssignment | undefined> {
     const [assignment] = await db.select().from(dailyReportAssignments).where(eq(dailyReportAssignments.nigerianMemberId, nigerianMemberId));
     return assignment;
+  }
+
+  async getPartnerNotificationPreferences(): Promise<PartnerNotificationPreference[]> {
+    return db.select().from(partnerNotificationPreferences).orderBy(partnerNotificationPreferences.userId);
+  }
+
+  async getPartnerNotificationPreferencesByEvent(eventType: string): Promise<PartnerNotificationPreference[]> {
+    return db.select().from(partnerNotificationPreferences).where(
+      and(eq(partnerNotificationPreferences.eventType, eventType), eq(partnerNotificationPreferences.enabled, true))
+    );
+  }
+
+  async createPartnerNotificationPreference(data: InsertPartnerNotificationPreference): Promise<PartnerNotificationPreference> {
+    const [pref] = await db.insert(partnerNotificationPreferences).values(data).returning();
+    return pref;
+  }
+
+  async deletePartnerNotificationPreference(id: number): Promise<void> {
+    await db.delete(partnerNotificationPreferences).where(eq(partnerNotificationPreferences.id, id));
+  }
+
+  async updateFinalWalkthroughReview(id: number, data: { approvalStatus: string; reviewedById: number; reviewedAt: Date; reviewNotes?: string }): Promise<FinalWalkthrough | undefined> {
+    const [updated] = await db.update(finalWalkthroughs).set(data).where(eq(finalWalkthroughs.id, id)).returning();
+    return updated;
   }
 }
 

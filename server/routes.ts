@@ -4227,12 +4227,38 @@ ${signature}`;
     res.json(partner || null);
   });
 
+  function getTranscodedPath(originalPath: string): string {
+    const parsed = path.parse(originalPath);
+    return path.join(parsed.dir, `${parsed.name}_transcoded.mp4`);
+  }
+
   function serveVideoFile(req: Request, res: Response, filePath: string, originalName: string) {
+    const ext = path.extname(filePath).toLowerCase();
+    const origExt = path.extname(originalName).toLowerCase();
+
+    if ((ext === ".mov" || origExt === ".mov") && ext !== ".mp4") {
+      const transcodedPath = getTranscodedPath(filePath);
+      if (!fs.existsSync(transcodedPath)) {
+        try {
+          const { execFileSync } = require("child_process");
+          execFileSync("ffmpeg", ["-i", filePath, "-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart", transcodedPath, "-y"], { timeout: 600000 });
+        } catch (ffErr: any) {
+          console.error("[VIDEO] Transcoding failed:", ffErr.message);
+          return serveRawVideo(req, res, filePath, originalName);
+        }
+      }
+      return serveRawVideo(req, res, transcodedPath, originalName.replace(/\.mov$/i, ".mp4"));
+    }
+
+    serveRawVideo(req, res, filePath, originalName);
+  }
+
+  function serveRawVideo(req: Request, res: Response, filePath: string, originalName: string) {
     const stat = fs.statSync(filePath);
     const fileSize = stat.size;
     const range = req.headers.range;
-    const ext = path.extname(originalName).toLowerCase();
-    const contentType = ext === ".webm" ? "video/webm" : ext === ".mov" ? "video/quicktime" : "video/mp4";
+    const ext = path.extname(filePath).toLowerCase();
+    const contentType = ext === ".webm" ? "video/webm" : "video/mp4";
 
     if (range) {
       const parts = range.replace(/bytes=/, "").split("-");
@@ -4259,6 +4285,30 @@ ${signature}`;
     }
   }
 
+  async function notifyPartnerSubscribers(eventType: string, title: string, message: string, link?: string) {
+    try {
+      const subscribers = await storage.getPartnerNotificationPreferencesByEvent(eventType);
+      for (const sub of subscribers) {
+        const notif = await storage.createNotification({
+          userId: sub.userId,
+          type: "partner_activity",
+          title,
+          message,
+          link: link || "/cleaning/final-walkthroughs",
+        });
+        broadcastNotification(sub.userId, {
+          id: notif.id,
+          type: notif.type,
+          title: notif.title,
+          message: notif.message,
+          link: notif.link,
+        });
+      }
+    } catch (err: any) {
+      console.error("[PARTNER NOTIFY] Error:", err.message);
+    }
+  }
+
   app.get("/api/final-walkthroughs", requireAuth, async (req: Request, res: Response) => {
     const user = await storage.getUser(req.session.userId!);
     if (!user) return res.status(401).json({ message: "Not authenticated" });
@@ -4278,6 +4328,7 @@ ${signature}`;
         partnerName: fw.partnerId ? (allPartners.find(p => p.id === fw.partnerId)?.name || "Unknown") : null,
         assignedUserName: fw.assignedUserId ? (allUsers.find(u => u.id === fw.assignedUserId)?.name || "Unknown") : null,
         accountName: allAccounts.find(a => a.id === fw.accountId)?.name || "Unknown",
+        reviewedByName: fw.reviewedById ? (allUsers.find(u => u.id === fw.reviewedById)?.name || "Unknown") : null,
       }));
       res.json(enriched);
     } catch (err: any) {
@@ -4370,6 +4421,9 @@ ${signature}`;
         originalName,
         notes: req.body.notes || null,
       });
+      const acctInfo = await storage.getCleaningAccount(accountId);
+      const uploaderName = assignedUserId ? (await storage.getUser(assignedUserId))?.name : partnerId ? (await storage.getPartners()).find(p => p.id === partnerId)?.name : "Someone";
+      notifyPartnerSubscribers("walkthrough_uploaded", "Walkthrough Uploaded", `${uploaderName || "Someone"} uploaded a walkthrough for ${acctInfo?.name || "an account"}`, "/cleaning/final-walkthroughs");
       res.status(201).json(fw);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -4532,6 +4586,134 @@ ${signature}`;
     }
   });
 
+  app.patch("/api/final-walkthroughs/:id/review", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!user) return res.status(401).json({ message: "Not authenticated" });
+    const isAdmin = user.role === "admin";
+    const canApprove = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "approve_walkthroughs", "EDIT");
+    if (!isAdmin && !canApprove) return res.status(403).json({ message: "No permission to review walkthroughs" });
+    try {
+      const { status, notes } = req.body;
+      if (!status || !["approved", "denied"].includes(status)) return res.status(400).json({ message: "Status must be 'approved' or 'denied'" });
+      const fw = await storage.getFinalWalkthrough(Number(req.params.id));
+      if (!fw) return res.status(404).json({ message: "Walkthrough not found" });
+      const updated = await storage.updateFinalWalkthroughReview(fw.id, {
+        approvalStatus: status,
+        reviewedById: req.session.userId!,
+        reviewedAt: new Date(),
+        reviewNotes: status === "denied" ? (notes || null) : null,
+      });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/final-walkthroughs/approval-stats", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!user) return res.status(401).json({ message: "Not authenticated" });
+    if (user.role !== "admin" && !(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "final_walkthroughs", "VIEW"))) {
+      return res.status(403).json({ message: "No access" });
+    }
+    try {
+      const allWalkthroughs = await storage.getFinalWalkthroughs({});
+      const allPartners = await storage.getPartners();
+      const allUsers = await storage.getAllUsers();
+      const stats: Record<string, { name: string; type: string; approved: number; denied: number; pending: number }> = {};
+      for (const fw of allWalkthroughs) {
+        let key: string;
+        let name: string;
+        let type: string;
+        if (fw.partnerId) {
+          key = `partner_${fw.partnerId}`;
+          name = allPartners.find(p => p.id === fw.partnerId)?.name || "Unknown Partner";
+          type = "Partner";
+        } else if (fw.assignedUserId) {
+          key = `user_${fw.assignedUserId}`;
+          name = allUsers.find(u => u.id === fw.assignedUserId)?.name || "Unknown";
+          type = "US Team";
+        } else {
+          continue;
+        }
+        if (!stats[key]) stats[key] = { name, type, approved: 0, denied: 0, pending: 0 };
+        if (fw.approvalStatus === "approved") stats[key].approved++;
+        else if (fw.approvalStatus === "denied") stats[key].denied++;
+        else stats[key].pending++;
+      }
+      res.json(Object.values(stats));
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/partner-notification-users", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!user) return res.status(401).json({ message: "Not authenticated" });
+    const isAdmin = user.role === "admin";
+    const canManage = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "partner_notifications", "VIEW");
+    if (!isAdmin && !canManage) return res.status(403).json({ message: "No access" });
+    try {
+      const allUsers = await storage.getAllUsers();
+      const eligible = allUsers
+        .filter(u => u.role === "admin" || u.role === "user")
+        .map(u => ({ id: u.id, name: u.name, role: u.role }));
+      res.json(eligible);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/partner-notification-preferences", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!user) return res.status(401).json({ message: "Not authenticated" });
+    const isAdmin = user.role === "admin";
+    const canManage = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "partner_notifications", "VIEW");
+    if (!isAdmin && !canManage) return res.status(403).json({ message: "No access" });
+    try {
+      const prefs = await storage.getPartnerNotificationPreferences();
+      const allUsers = await storage.getAllUsers();
+      const enriched = prefs.map(p => ({
+        ...p,
+        userName: allUsers.find(u => u.id === p.userId)?.name || "Unknown",
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/partner-notification-preferences", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!user) return res.status(401).json({ message: "Not authenticated" });
+    const isAdmin = user.role === "admin";
+    const canManage = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "partner_notifications", "EDIT");
+    if (!isAdmin && !canManage) return res.status(403).json({ message: "No access" });
+    try {
+      const { userId, eventType } = req.body;
+      if (!userId || !eventType) return res.status(400).json({ message: "userId and eventType required" });
+      const validEvents = ["questionnaire_submitted", "walkthrough_uploaded", "clean_started", "clean_ended"];
+      if (!validEvents.includes(eventType)) return res.status(400).json({ message: "Invalid event type" });
+      const pref = await storage.createPartnerNotificationPreference({ userId: Number(userId), eventType, enabled: true });
+      res.status(201).json(pref);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/partner-notification-preferences/:id", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!user) return res.status(401).json({ message: "Not authenticated" });
+    const isAdmin = user.role === "admin";
+    const canManage = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "partner_notifications", "EDIT");
+    if (!isAdmin && !canManage) return res.status(403).json({ message: "No access" });
+    try {
+      await storage.deletePartnerNotificationPreference(Number(req.params.id));
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.post("/api/partner/final-walkthroughs", requireAuth, upload.array("files", 10), async (req: Request, res: Response) => {
     try {
       const allPartners = await storage.getPartners();
@@ -4594,6 +4776,7 @@ ${signature}`;
         notes: req.body.notes || null,
         cleaningDurationMinutes,
       });
+      notifyPartnerSubscribers("walkthrough_uploaded", "Walkthrough Uploaded", `${partner.name} uploaded a walkthrough for ${account.name || "an account"}`, "/cleaning/final-walkthroughs");
       res.status(201).json(fw);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -4661,6 +4844,7 @@ ${signature}`;
       if (existing) return res.status(400).json({ message: "Clean already in progress for this account" });
 
       const clean = await storage.createActiveClean({ partnerId: partner.id, accountId });
+      notifyPartnerSubscribers("clean_started", "Clean Started", `${partner.name} started cleaning at ${account.name || "an account"}`, "/cleaning/accounts");
       res.status(201).json(clean);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -4680,6 +4864,9 @@ ${signature}`;
       if (!clean) return res.status(404).json({ message: "No active clean found" });
 
       const ended = await storage.endActiveClean(clean.id);
+      const accounts = await storage.getCleaningAccounts();
+      const acct = accounts.find(a => a.id === accountId);
+      notifyPartnerSubscribers("clean_ended", "Clean Ended", `${partner.name} finished cleaning at ${acct?.name || "an account"}`, "/cleaning/accounts");
       res.json(ended);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -5130,6 +5317,8 @@ ${signature}`;
         submittedAt: new Date(),
         adminNotes: null,
       });
+      const submitter = await storage.getUser(req.session.userId!);
+      notifyPartnerSubscribers("questionnaire_submitted", "Questionnaire Submitted", `${submitter?.name || "A partner"} has submitted their questionnaire`, "/cleaning/partners");
       res.json(stripBase64FromQuestionnaire(updated));
     } catch (err: any) {
       res.status(500).json({ message: err.message });

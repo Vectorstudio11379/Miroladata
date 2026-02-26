@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -13,17 +13,34 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Progress } from "@/components/ui/progress";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Video, Trash2, Building2, Users, Calendar, Filter, Upload, Clock, User,
+  CheckCircle, XCircle, Bell, Shield, BarChart3,
 } from "lucide-react";
 import { GeoDenialDialog } from "@/components/geo-denial";
 import type { FinalWalkthrough, Partner, CleaningAccount } from "@shared/schema";
+
+type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
 
 type EnrichedWalkthrough = FinalWalkthrough & {
   partnerName: string | null;
   assignedUserName: string | null;
   accountName: string;
+  reviewedByName: string | null;
 };
+
+type ApprovalStat = { name: string; type: string; approved: number; denied: number; pending: number };
+
+type NotificationPref = { id: number; userId: number; eventType: string; enabled: boolean; userName: string };
+
+const EVENT_TYPES = [
+  { key: "questionnaire_submitted", label: "Questionnaire Submitted" },
+  { key: "walkthrough_uploaded", label: "Walkthrough Uploaded" },
+  { key: "clean_started", label: "Clean Started" },
+  { key: "clean_ended", label: "Clean Ended" },
+];
 
 export default function FinalWalkthroughsPage() {
   const { toast } = useToast();
@@ -31,7 +48,12 @@ export default function FinalWalkthroughsPage() {
   const isAdmin = user?.role === "admin";
   const [filterPartner, setFilterPartner] = useState<string>("all");
   const [filterAccount, setFilterAccount] = useState<string>("all");
+  const [filterApproval, setFilterApproval] = useState<string>("all");
   const [deleteTarget, setDeleteTarget] = useState<EnrichedWalkthrough | null>(null);
+  const [denyTarget, setDenyTarget] = useState<EnrichedWalkthrough | null>(null);
+  const [denyNotes, setDenyNotes] = useState("");
+  const [showNotifSettings, setShowNotifSettings] = useState(false);
+  const [activeTab, setActiveTab] = useState("walkthroughs");
   const [showUploadDialog, setShowUploadDialog] = useState(false);
   const [uploadMode, setUploadMode] = useState<"partner" | "team">("partner");
   const [uploadPartnerId, setUploadPartnerId] = useState("");
@@ -70,6 +92,31 @@ export default function FinalWalkthroughsPage() {
     queryKey: ["/api/us-team-members"],
   });
 
+  const { data: myPerms } = useQuery<MyPermissions>({ queryKey: ["/api/my-permissions"] });
+  const canApprove = useMemo(() => {
+    if (!myPerms) return false;
+    if (myPerms.isAdmin) return true;
+    return myPerms.access?.["CLEANING_OPS"]?.["approve_walkthroughs"] === "EDIT";
+  }, [myPerms]);
+  const canManageNotifs = useMemo(() => {
+    if (!myPerms) return false;
+    if (myPerms.isAdmin) return true;
+    const opsAccess = myPerms.access?.["CLEANING_OPS"] || {};
+    return opsAccess["partner_notifications"] === "EDIT" || opsAccess["partner_notifications"] === "VIEW";
+  }, [myPerms]);
+
+  const { data: approvalStats } = useQuery<ApprovalStat[]>({
+    queryKey: ["/api/final-walkthroughs/approval-stats"],
+    enabled: activeTab === "stats",
+  });
+
+  const filteredWalkthroughs = useMemo(() => {
+    if (!walkthroughs) return [];
+    if (filterApproval === "all") return walkthroughs;
+    if (filterApproval === "pending") return walkthroughs.filter(w => !w.approvalStatus);
+    return walkthroughs.filter(w => w.approvalStatus === filterApproval);
+  }, [walkthroughs, filterApproval]);
+
   const myAccounts = accounts?.filter(a => {
     if (isAdmin) return true;
     if ((a as any).assignedUserId === user?.id) return true;
@@ -79,6 +126,20 @@ export default function FinalWalkthroughsPage() {
     }
     return false;
   }) || [];
+
+  const reviewMutation = useMutation({
+    mutationFn: async ({ id, status, notes }: { id: number; status: string; notes?: string }) => {
+      await apiRequest("PATCH", `/api/final-walkthroughs/${id}/review`, { status, notes });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/final-walkthroughs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/final-walkthroughs/approval-stats"] });
+      toast({ title: "Walkthrough reviewed" });
+      setDenyTarget(null);
+      setDenyNotes("");
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
 
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
@@ -322,6 +383,12 @@ export default function FinalWalkthroughsPage() {
     return { label: "Unknown", type: "" };
   };
 
+  const getApprovalBadge = (fw: EnrichedWalkthrough) => {
+    if (fw.approvalStatus === "approved") return <Badge className="bg-green-600 text-white" data-testid={`badge-approved-${fw.id}`}><CheckCircle className="w-3 h-3 mr-1" />Approved</Badge>;
+    if (fw.approvalStatus === "denied") return <Badge className="bg-red-600 text-white" data-testid={`badge-denied-${fw.id}`}><XCircle className="w-3 h-3 mr-1" />Denied</Badge>;
+    return <Badge variant="outline" className="border-yellow-500 text-yellow-400" data-testid={`badge-pending-${fw.id}`}><Clock className="w-3 h-3 mr-1" />Pending Review</Badge>;
+  };
+
   return (
     <div className="p-3 sm:p-4 md:p-6 space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
@@ -332,131 +399,288 @@ export default function FinalWalkthroughsPage() {
           </h1>
           <p className="text-sm text-muted-foreground mt-1">Post-cleaning walkthrough videos uploaded by partners and team members</p>
         </div>
-        <Button
-          onClick={() => { resetUploadForm(); setShowUploadDialog(true); }}
-          className="bg-primary hover:bg-primary/90"
-          data-testid="button-upload-walkthrough"
-        >
-          <Upload className="w-4 h-4 mr-2" />
-          Upload Walkthrough
-        </Button>
-      </div>
-
-      <div className="flex flex-wrap gap-3 items-center">
-        <div className="flex items-center gap-2">
-          <Filter className="w-4 h-4 text-muted-foreground" />
-          <span className="text-sm text-muted-foreground">Filters:</span>
-        </div>
-        <Select value={filterPartner} onValueChange={setFilterPartner}>
-          <SelectTrigger className="w-[200px]" data-testid="select-filter-partner">
-            <Users className="w-4 h-4 mr-2 text-muted-foreground" />
-            <SelectValue placeholder="All Partners" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Partners</SelectItem>
-            {partners?.map(p => (
-              <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={filterAccount} onValueChange={setFilterAccount}>
-          <SelectTrigger className="w-[200px]" data-testid="select-filter-account">
-            <Building2 className="w-4 h-4 mr-2 text-muted-foreground" />
-            <SelectValue placeholder="All Accounts" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Accounts</SelectItem>
-            {accounts?.map(a => (
-              <SelectItem key={a.id} value={String(a.id)}>{a.name}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {(filterPartner !== "all" || filterAccount !== "all") && (
-          <Button variant="ghost" size="sm" onClick={() => { setFilterPartner("all"); setFilterAccount("all"); }} data-testid="button-clear-filters">
-            Clear
+        <div className="flex items-center gap-2 flex-wrap">
+          {canManageNotifs && (
+            <Button
+              variant="outline"
+              onClick={() => setShowNotifSettings(true)}
+              data-testid="button-partner-notifications"
+            >
+              <Bell className="w-4 h-4 mr-2" />
+              Partner Notifications
+            </Button>
+          )}
+          <Button
+            onClick={() => { resetUploadForm(); setShowUploadDialog(true); }}
+            className="bg-primary hover:bg-primary/90"
+            data-testid="button-upload-walkthrough"
+          >
+            <Upload className="w-4 h-4 mr-2" />
+            Upload Walkthrough
           </Button>
-        )}
+        </div>
       </div>
 
-      {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-64" />)}
-        </div>
-      ) : !walkthroughs || walkthroughs.length === 0 ? (
-        <Card>
-          <CardContent className="p-12 text-center">
-            <Video className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-            <h3 className="text-lg font-medium">No Walkthroughs Found</h3>
-            <p className="text-sm text-muted-foreground mt-2">
-              {filterPartner !== "all" || filterAccount !== "all"
-                ? "No walkthroughs match the selected filters."
-                : "Partners and team members will upload walkthrough videos after cleaning their assigned accounts."}
-            </p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {walkthroughs.map(fw => {
-            const submitter = getSubmitterLabel(fw);
-            return (
-              <Card key={fw.id} data-testid={`card-walkthrough-${fw.id}`}>
-                <CardContent className="p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {fw.partnerName ? (
-                          <Badge variant="outline" className="flex items-center gap-1" data-testid={`badge-partner-${fw.id}`}>
-                            <Users className="w-3 h-3" /> {fw.partnerName}
-                          </Badge>
-                        ) : fw.assignedUserName ? (
-                          <Badge variant="outline" className="flex items-center gap-1 border-orange-500 text-orange-400" data-testid={`badge-user-${fw.id}`}>
-                            <User className="w-3 h-3" /> {fw.assignedUserName} (US Team)
-                          </Badge>
-                        ) : null}
-                        <Badge variant="secondary" className="flex items-center gap-1" data-testid={`badge-account-${fw.id}`}>
-                          <Building2 className="w-3 h-3" /> {fw.accountName}
-                        </Badge>
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList>
+          <TabsTrigger value="walkthroughs" data-testid="tab-walkthroughs">
+            <Video className="w-4 h-4 mr-2" />Walkthroughs
+          </TabsTrigger>
+          <TabsTrigger value="stats" data-testid="tab-stats">
+            <BarChart3 className="w-4 h-4 mr-2" />Approval Log
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="walkthroughs" className="space-y-4 mt-4">
+          <div className="flex flex-wrap gap-3 items-center">
+            <div className="flex items-center gap-2">
+              <Filter className="w-4 h-4 text-muted-foreground" />
+              <span className="text-sm text-muted-foreground">Filters:</span>
+            </div>
+            <Select value={filterPartner} onValueChange={setFilterPartner}>
+              <SelectTrigger className="w-[200px]" data-testid="select-filter-partner">
+                <Users className="w-4 h-4 mr-2 text-muted-foreground" />
+                <SelectValue placeholder="All Partners" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Partners</SelectItem>
+                {partners?.map(p => (
+                  <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={filterAccount} onValueChange={setFilterAccount}>
+              <SelectTrigger className="w-[200px]" data-testid="select-filter-account">
+                <Building2 className="w-4 h-4 mr-2 text-muted-foreground" />
+                <SelectValue placeholder="All Accounts" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Accounts</SelectItem>
+                {accounts?.map(a => (
+                  <SelectItem key={a.id} value={String(a.id)}>{a.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={filterApproval} onValueChange={setFilterApproval}>
+              <SelectTrigger className="w-[180px]" data-testid="select-filter-approval">
+                <Shield className="w-4 h-4 mr-2 text-muted-foreground" />
+                <SelectValue placeholder="All Statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Statuses</SelectItem>
+                <SelectItem value="pending">Pending</SelectItem>
+                <SelectItem value="approved">Approved</SelectItem>
+                <SelectItem value="denied">Denied</SelectItem>
+              </SelectContent>
+            </Select>
+            {(filterPartner !== "all" || filterAccount !== "all" || filterApproval !== "all") && (
+              <Button variant="ghost" size="sm" onClick={() => { setFilterPartner("all"); setFilterAccount("all"); setFilterApproval("all"); }} data-testid="button-clear-filters">
+                Clear
+              </Button>
+            )}
+          </div>
+
+          {isLoading ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-64" />)}
+            </div>
+          ) : filteredWalkthroughs.length === 0 ? (
+            <Card>
+              <CardContent className="p-12 text-center">
+                <Video className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
+                <h3 className="text-lg font-medium">No Walkthroughs Found</h3>
+                <p className="text-sm text-muted-foreground mt-2">
+                  {filterPartner !== "all" || filterAccount !== "all" || filterApproval !== "all"
+                    ? "No walkthroughs match the selected filters."
+                    : "Partners and team members will upload walkthrough videos after cleaning their assigned accounts."}
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filteredWalkthroughs.map(fw => {
+                return (
+                  <Card key={fw.id} data-testid={`card-walkthrough-${fw.id}`}>
+                    <CardContent className="p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {fw.partnerName ? (
+                              <Badge variant="outline" className="flex items-center gap-1" data-testid={`badge-partner-${fw.id}`}>
+                                <Users className="w-3 h-3" /> {fw.partnerName}
+                              </Badge>
+                            ) : fw.assignedUserName ? (
+                              <Badge variant="outline" className="flex items-center gap-1 border-orange-500 text-orange-400" data-testid={`badge-user-${fw.id}`}>
+                                <User className="w-3 h-3" /> {fw.assignedUserName} (US Team)
+                              </Badge>
+                            ) : null}
+                            <Badge variant="secondary" className="flex items-center gap-1" data-testid={`badge-account-${fw.id}`}>
+                              <Building2 className="w-3 h-3" /> {fw.accountName}
+                            </Badge>
+                            {getApprovalBadge(fw)}
+                          </div>
+                          <p className="text-xs text-muted-foreground flex items-center gap-1">
+                            <Calendar className="w-3 h-3" />
+                            {formatDate(fw.createdAt)}
+                          </p>
+                          {fw.cleaningDurationMinutes != null && (
+                            <p className="text-xs text-muted-foreground flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              Cleaning time: {fw.cleaningDurationMinutes >= 60
+                                ? `${Math.floor(fw.cleaningDurationMinutes / 60)}h ${fw.cleaningDurationMinutes % 60}m`
+                                : `${fw.cleaningDurationMinutes}m`}
+                            </p>
+                          )}
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="text-destructive shrink-0"
+                          onClick={() => setDeleteTarget(fw)}
+                          data-testid={`button-delete-walkthrough-${fw.id}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
                       </div>
-                      <p className="text-xs text-muted-foreground flex items-center gap-1">
-                        <Calendar className="w-3 h-3" />
-                        {formatDate(fw.createdAt)}
-                      </p>
-                      {fw.cleaningDurationMinutes != null && (
-                        <p className="text-xs text-muted-foreground flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          Cleaning time: {fw.cleaningDurationMinutes >= 60
-                            ? `${Math.floor(fw.cleaningDurationMinutes / 60)}h ${fw.cleaningDurationMinutes % 60}m`
-                            : `${fw.cleaningDurationMinutes}m`}
-                        </p>
+                      <video
+                        controls
+                        className="w-full rounded-md bg-black"
+                        src={`/api/final-walkthroughs/${fw.id}/video`}
+                        preload="metadata"
+                        data-testid={`video-walkthrough-${fw.id}`}
+                      />
+                      {fw.notes && (
+                        <p className="text-sm text-muted-foreground bg-muted/30 rounded p-2">{fw.notes}</p>
                       )}
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="text-destructive shrink-0"
-                      onClick={() => setDeleteTarget(fw)}
-                      data-testid={`button-delete-walkthrough-${fw.id}`}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  </div>
-                  <video
-                    controls
-                    className="w-full rounded-md bg-black"
-                    src={`/api/final-walkthroughs/${fw.id}/video`}
-                    preload="metadata"
-                    data-testid={`video-walkthrough-${fw.id}`}
-                  />
-                  {fw.notes && (
-                    <p className="text-sm text-muted-foreground bg-muted/30 rounded p-2">{fw.notes}</p>
-                  )}
-                  <p className="text-xs text-muted-foreground truncate">{fw.originalName}</p>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+                      <p className="text-xs text-muted-foreground truncate">{fw.originalName}</p>
+
+                      {fw.approvalStatus === "denied" && fw.reviewNotes && (
+                        <div className="bg-red-950/30 border border-red-800/50 rounded p-2 space-y-1">
+                          <p className="text-xs font-medium text-red-400">Denial Notes:</p>
+                          <p className="text-sm text-muted-foreground">{fw.reviewNotes}</p>
+                          {fw.reviewedByName && (
+                            <p className="text-xs text-muted-foreground">Reviewed by: {fw.reviewedByName}</p>
+                          )}
+                        </div>
+                      )}
+                      {fw.approvalStatus === "approved" && fw.reviewedByName && (
+                        <p className="text-xs text-muted-foreground">Approved by: {fw.reviewedByName}</p>
+                      )}
+
+                      {canApprove && (
+                        <div className="flex items-center gap-2 pt-1 border-t">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="border-green-600 text-green-400"
+                            onClick={() => reviewMutation.mutate({ id: fw.id, status: "approved" })}
+                            disabled={reviewMutation.isPending}
+                            data-testid={`button-approve-${fw.id}`}
+                          >
+                            <CheckCircle className="w-3.5 h-3.5 mr-1" />
+                            Approve
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="border-red-600 text-red-400"
+                            onClick={() => { setDenyTarget(fw); setDenyNotes(""); }}
+                            disabled={reviewMutation.isPending}
+                            data-testid={`button-deny-${fw.id}`}
+                          >
+                            <XCircle className="w-3.5 h-3.5 mr-1" />
+                            Deny
+                          </Button>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="stats" className="mt-4">
+          <Card>
+            <CardContent className="p-4">
+              <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
+                <BarChart3 className="w-5 h-5 text-primary" />
+                Walkthrough Approval Log
+              </h3>
+              {!approvalStats || approvalStats.length === 0 ? (
+                <p className="text-sm text-muted-foreground text-center py-8">No walkthrough data yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b">
+                        <th className="text-left p-2">Name</th>
+                        <th className="text-left p-2">Type</th>
+                        <th className="text-center p-2">Approved</th>
+                        <th className="text-center p-2">Denied</th>
+                        <th className="text-center p-2">Pending</th>
+                        <th className="text-center p-2">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {approvalStats.map((stat, i) => (
+                        <tr key={i} className="border-b last:border-0" data-testid={`stat-row-${i}`}>
+                          <td className="p-2 font-medium">{stat.name}</td>
+                          <td className="p-2"><Badge variant="outline" className="text-xs">{stat.type}</Badge></td>
+                          <td className="p-2 text-center text-green-400 font-bold">{stat.approved}</td>
+                          <td className="p-2 text-center text-red-400 font-bold">{stat.denied}</td>
+                          <td className="p-2 text-center text-yellow-400">{stat.pending}</td>
+                          <td className="p-2 text-center font-bold">{stat.approved + stat.denied + stat.pending}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      {denyTarget && (
+        <Dialog open onOpenChange={() => setDenyTarget(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-red-400">
+                <XCircle className="w-5 h-5" />
+                Deny Walkthrough
+              </DialogTitle>
+            </DialogHeader>
+            <p className="text-sm text-muted-foreground">
+              Denying walkthrough for <span className="font-medium text-foreground">{denyTarget.accountName}</span>
+            </p>
+            <div className="space-y-2">
+              <Label>Issues / Notes</Label>
+              <Textarea
+                value={denyNotes}
+                onChange={(e) => setDenyNotes(e.target.value)}
+                placeholder="Describe the issues with this walkthrough..."
+                rows={4}
+                data-testid="input-deny-notes"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setDenyTarget(null)} data-testid="button-cancel-deny">Cancel</Button>
+              <Button
+                variant="destructive"
+                onClick={() => reviewMutation.mutate({ id: denyTarget.id, status: "denied", notes: denyNotes })}
+                disabled={reviewMutation.isPending}
+                data-testid="button-confirm-deny"
+              >
+                Deny Walkthrough
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
+
+      {showNotifSettings && <PartnerNotificationSettings onClose={() => setShowNotifSettings(false)} />}
 
       {deleteTarget && (
         <AlertDialog open onOpenChange={() => setDeleteTarget(null)}>
@@ -645,5 +869,117 @@ export default function FinalWalkthroughsPage() {
         distance={geoDeniedDistance}
       />
     </div>
+  );
+}
+
+function PartnerNotificationSettings({ onClose }: { onClose: () => void }) {
+  const { toast } = useToast();
+  const { data: prefs, isLoading: prefsLoading } = useQuery<NotificationPref[]>({
+    queryKey: ["/api/partner-notification-preferences"],
+  });
+  const { data: allUsers } = useQuery<{ id: number; name: string; role: string }[]>({
+    queryKey: ["/api/partner-notification-users"],
+  });
+
+  const addMutation = useMutation({
+    mutationFn: async ({ userId, eventType }: { userId: number; eventType: string }) => {
+      await apiRequest("POST", "/api/partner-notification-preferences", { userId, eventType });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/partner-notification-preferences"] });
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/partner-notification-preferences/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/partner-notification-preferences"] });
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
+  const eligibleUsers = allUsers || [];
+
+  const hasPref = (userId: number, eventType: string) => {
+    return prefs?.find(p => p.userId === userId && p.eventType === eventType);
+  };
+
+  const togglePref = (userId: number, eventType: string) => {
+    const existing = hasPref(userId, eventType);
+    if (existing) {
+      removeMutation.mutate(existing.id);
+    } else {
+      addMutation.mutate({ userId, eventType });
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Bell className="w-5 h-5 text-primary" />
+            Partner Activity Notifications
+          </DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          Configure which team members receive notifications when partners perform actions.
+          Each person can be subscribed to specific event types.
+        </p>
+        {prefsLoading ? (
+          <div className="space-y-2">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b">
+                  <th className="text-left p-2 min-w-[140px]">Team Member</th>
+                  {EVENT_TYPES.map(et => (
+                    <th key={et.key} className="text-center p-2 text-xs min-w-[100px]">{et.label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {eligibleUsers.map(u => (
+                  <tr key={u.id} className="border-b last:border-0 hover:bg-muted/20" data-testid={`notif-row-${u.id}`}>
+                    <td className="p-2 font-medium">
+                      <div className="flex items-center gap-2">
+                        <User className="w-4 h-4 text-muted-foreground" />
+                        {u.name}
+                        {u.role === "admin" && <Badge variant="outline" className="text-[10px] px-1 py-0">Admin</Badge>}
+                      </div>
+                    </td>
+                    {EVENT_TYPES.map(et => (
+                      <td key={et.key} className="text-center p-2">
+                        <Switch
+                          checked={!!hasPref(u.id, et.key)}
+                          onCheckedChange={() => togglePref(u.id, et.key)}
+                          disabled={addMutation.isPending || removeMutation.isPending}
+                          data-testid={`switch-notif-${u.id}-${et.key}`}
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+                {eligibleUsers.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="text-center p-4 text-muted-foreground">No team members found</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="flex justify-end pt-2">
+          <Button variant="outline" onClick={onClose} data-testid="button-close-notif-settings">Close</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

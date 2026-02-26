@@ -123,6 +123,8 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "cleaning_calendar", label: "Cleaning Calendar" },
     { key: "ops_call_log", label: "Ops Call Log" },
     { key: "final_walkthroughs", label: "Final Walkthroughs" },
+    { key: "approve_walkthroughs", label: "Approve Walkthroughs" },
+    { key: "partner_notifications", label: "Partner Notifications" },
     { key: "quality_checks", label: "Quality Checks" },
     { key: "sensitive_details", label: "Sensitive Details" },
   ],
@@ -850,6 +852,10 @@ export const finalWalkthroughs = pgTable("final_walkthroughs", {
   originalName: text("original_name").notNull(),
   notes: text("notes"),
   cleaningDurationMinutes: integer("cleaning_duration_minutes"),
+  approvalStatus: text("approval_status"),
+  reviewedById: integer("reviewed_by_id").references(() => users.id),
+  reviewedAt: timestamp("reviewed_at"),
+  reviewNotes: text("review_notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -1321,3 +1327,15 @@ export const dailyReports = pgTable("daily_reports", {
 export const insertDailyReportSchema = createInsertSchema(dailyReports).omit({ id: true, createdAt: true, submittedAt: true });
 export type DailyReport = typeof dailyReports.$inferSelect;
 export type InsertDailyReport = z.infer<typeof insertDailyReportSchema>;
+
+export const partnerNotificationPreferences = pgTable("partner_notification_preferences", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  eventType: text("event_type").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertPartnerNotificationPreferenceSchema = createInsertSchema(partnerNotificationPreferences).omit({ id: true, createdAt: true });
+export type PartnerNotificationPreference = typeof partnerNotificationPreferences.$inferSelect;
+export type InsertPartnerNotificationPreference = z.infer<typeof insertPartnerNotificationPreferenceSchema>;
