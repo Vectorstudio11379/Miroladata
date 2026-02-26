@@ -1229,6 +1229,24 @@ export const insertRingcentralSmsLogSchema = createInsertSchema(ringcentralSmsLo
 export type RingcentralSmsLog = typeof ringcentralSmsLogs.$inferSelect;
 export type InsertRingcentralSmsLog = z.infer<typeof insertRingcentralSmsLogSchema>;
 
+export const ringcentralVoicemails = pgTable("ringcentral_voicemails", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  rcMessageId: text("rc_message_id").notNull().unique(),
+  fromNumber: text("from_number"),
+  fromName: text("from_name"),
+  toNumber: text("to_number"),
+  duration: integer("duration"),
+  vmTranscription: text("vm_transcription"),
+  readStatus: text("read_status"),
+  receivedAt: timestamp("received_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertRingcentralVoicemailSchema = createInsertSchema(ringcentralVoicemails).omit({ id: true, createdAt: true });
+export type RingcentralVoicemail = typeof ringcentralVoicemails.$inferSelect;
+export type InsertRingcentralVoicemail = z.infer<typeof insertRingcentralVoicemailSchema>;
+
 export const setterFeedback = pgTable("setter_feedback", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   fromUserId: integer("from_user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),

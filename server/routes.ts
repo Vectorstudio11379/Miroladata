@@ -7,7 +7,7 @@ import multer from "multer";
 import Papa from "papaparse";
 import { screenRow, checkDuplicates } from "./rules-engine";
 import { checkWrongState, checkCleanerDuplicate, checkWrongBusinessType } from "./cleaner-engine";
-import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema, insertWalkthroughSchema, insertSalespersonProfileSchema, insertSowAreaSchema, insertSowTaskSchema, ringcentralCallLogs, mirobrainUsageLogs, mirobrainKnowledge } from "@shared/schema";
+import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema, insertWalkthroughSchema, insertSalespersonProfileSchema, insertSowAreaSchema, insertSowTaskSchema, ringcentralCallLogs, ringcentralVoicemails, mirobrainUsageLogs, mirobrainKnowledge } from "@shared/schema";
 import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
@@ -8621,10 +8621,43 @@ ${signature}`;
     }
   });
 
+  app.post("/api/ringcentral/sync-sms", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const daysBack = req.body.daysBack ? Number(req.body.daysBack) : 7;
+      const synced = await rcModule.syncSmsMessages(req.session.userId!, daysBack);
+      res.json({ synced });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/ringcentral/sms-logs", requireAuth, async (req: Request, res: Response) => {
     try {
       const logs = await storage.getRcSmsLogs(req.session.userId!);
       res.json(logs);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/voicemails", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const vms = await db
+        .select()
+        .from(ringcentralVoicemails)
+        .where(eq(ringcentralVoicemails.userId, req.session.userId!))
+        .orderBy(sql`${ringcentralVoicemails.receivedAt} DESC NULLS LAST`);
+      res.json(vms);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/ringcentral/sync-voicemails", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const daysBack = req.body.daysBack ? Number(req.body.daysBack) : 7;
+      const synced = await rcModule.syncVoicemails(req.session.userId!, daysBack);
+      res.json({ synced });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -8748,7 +8781,23 @@ ${signature}`;
             console.log(`[RC SYNC] Synced ${synced} calls for user ${userId}`);
           }
         } catch (err: any) {
-          console.error(`[RC SYNC] Failed for user ${userId}:`, err.message);
+          console.error(`[RC SYNC] Call sync failed for user ${userId}:`, err.message);
+        }
+        try {
+          const smsSynced = await rcModule.syncSmsMessages(userId, 7);
+          if (smsSynced > 0) {
+            console.log(`[RC SYNC] Synced ${smsSynced} SMS for user ${userId}`);
+          }
+        } catch (err: any) {
+          console.error(`[RC SYNC] SMS sync failed for user ${userId}:`, err.message);
+        }
+        try {
+          const vmSynced = await rcModule.syncVoicemails(userId, 7);
+          if (vmSynced > 0) {
+            console.log(`[RC SYNC] Synced ${vmSynced} voicemails for user ${userId}`);
+          }
+        } catch (err: any) {
+          console.error(`[RC SYNC] Voicemail sync failed for user ${userId}:`, err.message);
         }
       }
     } catch (err) {

@@ -17,9 +17,9 @@ import {
 import {
   Phone, PhoneCall, PhoneIncoming, PhoneOutgoing, PhoneOff,
   MessageSquare, RefreshCw, Loader2, Link2, Link2Off,
-  Send, Clock, BarChart3, Hash,
+  Send, Clock, BarChart3, Hash, Voicemail, Search, Building2, Users,
 } from "lucide-react";
-import type { RingcentralCallLog, RingcentralSmsLog } from "@shared/schema";
+import type { RingcentralCallLog, RingcentralSmsLog, RingcentralVoicemail } from "@shared/schema";
 
 type RCStatus = {
   connected: boolean;
@@ -165,6 +165,10 @@ export default function RingCentralPage() {
               <MessageSquare className="w-4 h-4 mr-1" />
               SMS
             </TabsTrigger>
+            <TabsTrigger value="voicemail" data-testid="tab-voicemail">
+              <Voicemail className="w-4 h-4 mr-1" />
+              Voicemail
+            </TabsTrigger>
             <TabsTrigger value="stats" data-testid="tab-stats">
               <BarChart3 className="w-4 h-4 mr-1" />
               Stats
@@ -181,6 +185,10 @@ export default function RingCentralPage() {
 
           <TabsContent value="sms">
             <SmsTab defaultNumber={defaultNumber} phoneNumbers={phoneNumbers || []} />
+          </TabsContent>
+
+          <TabsContent value="voicemail">
+            <VoicemailTab />
           </TabsContent>
 
           <TabsContent value="stats">
@@ -423,6 +431,8 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
 function CallLogsTab() {
   const { toast } = useToast();
   const [filterDirection, setFilterDirection] = useState("all");
+  const [filterDateRange, setFilterDateRange] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const { data: callLogs, isLoading } = useQuery<RingcentralCallLog[]>({
     queryKey: ["/api/ringcentral/call-logs"],
@@ -441,9 +451,36 @@ function CallLogsTab() {
 
   const filteredLogs = useMemo(() => {
     if (!callLogs) return [];
-    if (filterDirection === "all") return callLogs;
-    return callLogs.filter(l => l.direction === filterDirection);
-  }, [callLogs, filterDirection]);
+    let filtered = callLogs;
+
+    if (filterDirection !== "all") {
+      filtered = filtered.filter(l => l.direction === filterDirection);
+    }
+
+    if (filterDateRange !== "all") {
+      const now = new Date();
+      let cutoff: Date;
+      if (filterDateRange === "today") {
+        cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      } else if (filterDateRange === "7days") {
+        cutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      } else {
+        cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      }
+      filtered = filtered.filter(l => l.startTime && new Date(l.startTime) >= cutoff);
+    }
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      filtered = filtered.filter(l =>
+        (l.fromNumber && l.fromNumber.toLowerCase().includes(q)) ||
+        (l.toNumber && l.toNumber.toLowerCase().includes(q)) ||
+        (l.contactName && l.contactName.toLowerCase().includes(q))
+      );
+    }
+
+    return filtered;
+  }, [callLogs, filterDirection, filterDateRange, searchQuery]);
 
   function formatDuration(seconds: number | null | undefined): string {
     if (!seconds) return "-";
@@ -471,14 +508,35 @@ function CallLogsTab() {
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <CardTitle className="text-base">Call Log</CardTitle>
           <div className="flex items-center gap-2 flex-wrap">
+            <div className="relative">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Search phone or contact..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-9 w-[200px]"
+                data-testid="input-rc-search"
+              />
+            </div>
             <Select value={filterDirection} onValueChange={setFilterDirection}>
-              <SelectTrigger className="w-[140px]" data-testid="filter-rc-direction">
+              <SelectTrigger className="w-[130px]" data-testid="filter-rc-direction">
                 <SelectValue placeholder="Direction" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="all">All Directions</SelectItem>
                 <SelectItem value="Inbound">Inbound</SelectItem>
                 <SelectItem value="Outbound">Outbound</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={filterDateRange} onValueChange={setFilterDateRange}>
+              <SelectTrigger className="w-[130px]" data-testid="filter-rc-date-range">
+                <SelectValue placeholder="Date Range" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Time</SelectItem>
+                <SelectItem value="today">Today</SelectItem>
+                <SelectItem value="7days">Last 7 Days</SelectItem>
+                <SelectItem value="30days">Last 30 Days</SelectItem>
               </SelectContent>
             </Select>
             <Button
@@ -505,17 +563,19 @@ function CallLogsTab() {
         ) : !filteredLogs.length ? (
           <div className="text-center py-12">
             <Phone className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
-            <p className="text-muted-foreground">No call logs found</p>
-            <Button
-              variant="outline"
-              className="mt-3"
-              onClick={() => syncMutation.mutate()}
-              disabled={syncMutation.isPending}
-              data-testid="button-sync-first"
-            >
-              <RefreshCw className="w-4 h-4 mr-2" />
-              Sync Call Logs
-            </Button>
+            <p className="text-muted-foreground">{searchQuery || filterDirection !== "all" || filterDateRange !== "all" ? "No matching calls found" : "No call logs found"}</p>
+            {!searchQuery && filterDirection === "all" && filterDateRange === "all" && (
+              <Button
+                variant="outline"
+                className="mt-3"
+                onClick={() => syncMutation.mutate()}
+                disabled={syncMutation.isPending}
+                data-testid="button-sync-first"
+              >
+                <RefreshCw className="w-4 h-4 mr-2" />
+                Sync Call Logs
+              </Button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
@@ -527,6 +587,7 @@ function CallLogsTab() {
                   <TableHead>From</TableHead>
                   <TableHead>To</TableHead>
                   <TableHead>Contact</TableHead>
+                  <TableHead>Linked</TableHead>
                   <TableHead>Duration</TableHead>
                   <TableHead>Result</TableHead>
                   <TableHead>Recording</TableHead>
@@ -560,6 +621,31 @@ function CallLogsTab() {
                     <TableCell className="text-sm text-muted-foreground">
                       {log.contactName || "-"}
                     </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col gap-0.5">
+                        {log.linkedSetterId && (
+                          <Badge variant="outline" className="text-xs whitespace-nowrap" data-testid={`badge-linked-setter-${log.id}`}>
+                            <Users className="w-3 h-3 mr-1" />
+                            Setter #{log.linkedSetterId}
+                          </Badge>
+                        )}
+                        {log.linkedAccountId && (
+                          <Badge variant="outline" className="text-xs whitespace-nowrap" data-testid={`badge-linked-account-${log.id}`}>
+                            <Building2 className="w-3 h-3 mr-1" />
+                            Account #{log.linkedAccountId}
+                          </Badge>
+                        )}
+                        {log.linkedPartnerId && (
+                          <Badge variant="outline" className="text-xs whitespace-nowrap" data-testid={`badge-linked-partner-${log.id}`}>
+                            <Link2 className="w-3 h-3 mr-1" />
+                            Partner #{log.linkedPartnerId}
+                          </Badge>
+                        )}
+                        {!log.linkedSetterId && !log.linkedAccountId && !log.linkedPartnerId && (
+                          <span className="text-xs text-muted-foreground">-</span>
+                        )}
+                      </div>
+                    </TableCell>
                     <TableCell className="text-sm" data-testid={`text-rc-duration-${log.id}`}>
                       <span className="flex items-center gap-1">
                         <Clock className="w-3 h-3 text-muted-foreground" />
@@ -574,7 +660,7 @@ function CallLogsTab() {
                     <TableCell>
                       {log.recordingUrl ? (
                         <audio controls preload="none" className="h-8 max-w-[180px]" data-testid={`audio-recording-${log.id}`}>
-                          <source src={log.recordingUrl} />
+                          <source src={`/api/ringcentral/recordings/${log.id}/audio`} />
                         </audio>
                       ) : (
                         <span className="text-xs text-muted-foreground">-</span>
@@ -695,10 +781,13 @@ function SmsTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneN
 
       <Card data-testid="card-sms-history">
         <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <MessageSquare className="w-4 h-4" />
-            SMS History
-          </CardTitle>
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-base flex items-center gap-2">
+              <MessageSquare className="w-4 h-4" />
+              SMS History
+            </CardTitle>
+            <SyncSmsButton />
+          </div>
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -749,6 +838,157 @@ function SmsTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneN
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+function SyncSmsButton() {
+  const { toast } = useToast();
+  const syncMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/ringcentral/sync-sms");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/sms-logs"] });
+      toast({ title: "SMS synced" });
+    },
+    onError: (err: Error) => toast({ title: "Sync failed", description: err.message, variant: "destructive" }),
+  });
+
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={() => syncMutation.mutate()}
+      disabled={syncMutation.isPending}
+      data-testid="button-sync-sms"
+    >
+      {syncMutation.isPending ? (
+        <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+      ) : (
+        <RefreshCw className="w-3 h-3 mr-1" />
+      )}
+      Sync
+    </Button>
+  );
+}
+
+function VoicemailTab() {
+  const { toast } = useToast();
+
+  const { data: voicemails, isLoading } = useQuery<RingcentralVoicemail[]>({
+    queryKey: ["/api/ringcentral/voicemails"],
+  });
+
+  const syncMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/ringcentral/sync-voicemails");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/voicemails"] });
+      toast({ title: "Voicemails synced" });
+    },
+    onError: (err: Error) => toast({ title: "Sync failed", description: err.message, variant: "destructive" }),
+  });
+
+  function formatDate(dateStr: string | Date | null | undefined): string {
+    if (!dateStr) return "-";
+    const d = new Date(dateStr);
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+
+  function formatDuration(seconds: number | null | undefined): string {
+    if (!seconds) return "-";
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${m}:${s.toString().padStart(2, "0")}`;
+  }
+
+  return (
+    <Card data-testid="card-voicemails">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Voicemail className="w-4 h-4" />
+            Voicemails
+          </CardTitle>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => syncMutation.mutate()}
+            disabled={syncMutation.isPending}
+            data-testid="button-sync-voicemails"
+          >
+            {syncMutation.isPending ? (
+              <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+            ) : (
+              <RefreshCw className="w-3 h-3 mr-1" />
+            )}
+            Sync
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <div className="space-y-2">
+            {[1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full" />)}
+          </div>
+        ) : !voicemails?.length ? (
+          <div className="text-center py-12">
+            <Voicemail className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
+            <p className="text-muted-foreground">No voicemails found</p>
+            <Button
+              variant="outline"
+              className="mt-3"
+              onClick={() => syncMutation.mutate()}
+              disabled={syncMutation.isPending}
+              data-testid="button-sync-vm-first"
+            >
+              <RefreshCw className="w-4 h-4 mr-2" />
+              Sync Voicemails
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-3 max-h-[600px] overflow-y-auto">
+            {voicemails.map(vm => (
+              <div
+                key={vm.id}
+                className={`border rounded-md p-4 space-y-2 ${vm.readStatus === "Unread" ? "border-primary/50 bg-primary/5" : ""}`}
+                data-testid={`card-voicemail-${vm.id}`}
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <PhoneIncoming className="w-4 h-4 text-muted-foreground" />
+                    <span className="text-sm font-medium" data-testid={`text-vm-from-${vm.id}`}>
+                      {vm.fromName || vm.fromNumber || "Unknown"}
+                    </span>
+                    {vm.fromName && vm.fromNumber && (
+                      <span className="text-xs text-muted-foreground">({vm.fromNumber})</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {vm.readStatus === "Unread" && (
+                      <Badge variant="default" className="text-xs" data-testid={`badge-vm-unread-${vm.id}`}>New</Badge>
+                    )}
+                    <span className="text-xs text-muted-foreground flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      {formatDuration(vm.duration)}
+                    </span>
+                  </div>
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {formatDate(vm.receivedAt)}
+                </div>
+                {vm.vmTranscription && (
+                  <div className="bg-muted/50 rounded p-2 text-sm" data-testid={`text-vm-transcription-${vm.id}`}>
+                    {vm.vmTranscription}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

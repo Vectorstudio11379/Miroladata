@@ -4,7 +4,10 @@ import {
   ringcentralTokens,
   ringcentralCallLogs,
   ringcentralSmsLogs,
+  ringcentralVoicemails,
   salesAppointmentMembers,
+  cleaningAccounts,
+  partners,
   type RingcentralToken,
 } from "@shared/schema";
 import * as fs from "fs";
@@ -241,6 +244,32 @@ export async function findSetterByPhone(fromNumber: string | undefined, toNumber
   return null;
 }
 
+export async function findAccountByPhone(fromNumber: string | undefined, toNumber: string | undefined): Promise<number | null> {
+  const accounts = await db.select({ id: cleaningAccounts.id, facilityPhone: cleaningAccounts.facilityPhone }).from(cleaningAccounts);
+  for (const account of accounts) {
+    if (!account.facilityPhone) continue;
+    const accNorm = normalizePhone(account.facilityPhone);
+    if (!accNorm) continue;
+    if (normalizePhone(fromNumber) === accNorm || normalizePhone(toNumber) === accNorm) {
+      return account.id;
+    }
+  }
+  return null;
+}
+
+export async function findPartnerByPhone(fromNumber: string | undefined, toNumber: string | undefined): Promise<number | null> {
+  const allPartners = await db.select({ id: partners.id, phone: partners.phone }).from(partners);
+  for (const partner of allPartners) {
+    if (!partner.phone) continue;
+    const partnerNorm = normalizePhone(partner.phone);
+    if (!partnerNorm) continue;
+    if (normalizePhone(fromNumber) === partnerNorm || normalizePhone(toNumber) === partnerNorm) {
+      return partner.id;
+    }
+  }
+  return null;
+}
+
 export async function downloadRecording(userId: number, recordingUrl: string): Promise<Buffer> {
   const accessToken = await getValidToken(userId);
   const response = await fetch(recordingUrl, {
@@ -304,6 +333,36 @@ export async function syncCallLogs(userId: number, daysBack: number = 7): Promis
 
   if (!data || !data.records) return 0;
 
+  const [allSetters, allAccounts, allPartners] = await Promise.all([
+    db.select({ id: salesAppointmentMembers.id, phone: salesAppointmentMembers.phone }).from(salesAppointmentMembers),
+    db.select({ id: cleaningAccounts.id, facilityPhone: cleaningAccounts.facilityPhone }).from(cleaningAccounts),
+    db.select({ id: partners.id, phone: partners.phone }).from(partners),
+  ]);
+
+  const setterPhoneMap = new Map<string, number>();
+  for (const s of allSetters) {
+    const norm = normalizePhone(s.phone);
+    if (norm) setterPhoneMap.set(norm, s.id);
+  }
+  const accountPhoneMap = new Map<string, number>();
+  for (const a of allAccounts) {
+    const norm = normalizePhone(a.facilityPhone);
+    if (norm) accountPhoneMap.set(norm, a.id);
+  }
+  const partnerPhoneMap = new Map<string, number>();
+  for (const p of allPartners) {
+    const norm = normalizePhone(p.phone);
+    if (norm) partnerPhoneMap.set(norm, p.id);
+  }
+
+  function matchPhone(phoneMap: Map<string, number>, from: string | undefined, to: string | undefined): number | null {
+    const fromNorm = normalizePhone(from);
+    const toNorm = normalizePhone(to);
+    if (fromNorm && phoneMap.has(fromNorm)) return phoneMap.get(fromNorm)!;
+    if (toNorm && phoneMap.has(toNorm)) return phoneMap.get(toNorm)!;
+    return null;
+  }
+
   let synced = 0;
 
   for (const record of data.records) {
@@ -322,7 +381,9 @@ export async function syncCallLogs(userId: number, daysBack: number = 7): Promis
       const toNumber = record.to?.phoneNumber || record.to?.name || undefined;
       const recordingUrl = record.recording?.contentUri || undefined;
 
-      const linkedSetterId = await findSetterByPhone(fromNumber, toNumber);
+      const linkedSetterId = matchPhone(setterPhoneMap, fromNumber, toNumber);
+      const linkedAccountId = matchPhone(accountPhoneMap, fromNumber, toNumber);
+      const linkedPartnerId = matchPhone(partnerPhoneMap, fromNumber, toNumber);
 
       const [inserted] = await db.insert(ringcentralCallLogs).values({
         userId,
@@ -338,6 +399,8 @@ export async function syncCallLogs(userId: number, daysBack: number = 7): Promis
         recordingId: record.recording?.id?.toString() || undefined,
         startTime: record.startTime ? new Date(record.startTime) : undefined,
         linkedSetterId,
+        linkedAccountId,
+        linkedPartnerId,
       }).returning();
 
       if (recordingUrl && inserted) {
@@ -347,6 +410,117 @@ export async function syncCallLogs(userId: number, daysBack: number = 7): Promis
       synced++;
     } catch (e) {
     }
+  }
+
+  return synced;
+}
+
+export async function syncSmsMessages(userId: number, daysBack: number = 7): Promise<number> {
+  const dateFrom = new Date();
+  dateFrom.setDate(dateFrom.getDate() - daysBack);
+
+  const params = new URLSearchParams({
+    dateFrom: dateFrom.toISOString(),
+    messageType: "SMS",
+    perPage: "250",
+  });
+
+  let data: any;
+  try {
+    data = await makeApiCall(userId, "GET", `/account/~/extension/~/message-store?${params.toString()}`);
+  } catch {
+    return 0;
+  }
+
+  if (!data || !data.records) return 0;
+
+  let synced = 0;
+
+  for (const record of data.records) {
+    const rcMessageId = record.id?.toString();
+    if (!rcMessageId) continue;
+
+    const existing = await db
+      .select()
+      .from(ringcentralSmsLogs)
+      .where(eq(ringcentralSmsLogs.rcMessageId, rcMessageId));
+
+    if (existing.length > 0) continue;
+
+    try {
+      const direction = record.direction === "Inbound" ? "Inbound" : "Outbound";
+      const fromNumber = record.from?.phoneNumber || record.from?.name || undefined;
+      const toNumber = record.to?.[0]?.phoneNumber || record.to?.[0]?.name || undefined;
+
+      await db.insert(ringcentralSmsLogs).values({
+        userId,
+        rcMessageId,
+        direction,
+        fromNumber,
+        toNumber,
+        contactName: record.from?.name || record.to?.[0]?.name || undefined,
+        messageText: record.subject || undefined,
+        status: record.messageStatus || record.readStatus || "received",
+        sentAt: record.creationTime ? new Date(record.creationTime) : undefined,
+      });
+
+      synced++;
+    } catch {}
+  }
+
+  return synced;
+}
+
+export async function syncVoicemails(userId: number, daysBack: number = 7): Promise<number> {
+  const dateFrom = new Date();
+  dateFrom.setDate(dateFrom.getDate() - daysBack);
+
+  const params = new URLSearchParams({
+    dateFrom: dateFrom.toISOString(),
+    messageType: "VoiceMail",
+    perPage: "100",
+  });
+
+  let data: any;
+  try {
+    data = await makeApiCall(userId, "GET", `/account/~/extension/~/message-store?${params.toString()}`);
+  } catch {
+    return 0;
+  }
+
+  if (!data || !data.records) return 0;
+
+  let synced = 0;
+
+  for (const record of data.records) {
+    const rcMessageId = record.id?.toString();
+    if (!rcMessageId) continue;
+
+    const existing = await db
+      .select()
+      .from(ringcentralVoicemails)
+      .where(eq(ringcentralVoicemails.rcMessageId, rcMessageId));
+
+    if (existing.length > 0) continue;
+
+    try {
+      await db.insert(ringcentralVoicemails).values({
+        userId,
+        rcMessageId,
+        fromNumber: record.from?.phoneNumber || undefined,
+        fromName: record.from?.name || undefined,
+        toNumber: record.to?.[0]?.phoneNumber || undefined,
+        duration: record.vmDuration || record.attachments?.[0]?.vmDuration || 0,
+        vmTranscription: record.vmTranscriptionStatus === "Completed"
+          ? (record.attachments?.find((a: any) => a.type === "AudioTranscription")?.vmTranscriptionText
+            || record.subject
+            || undefined)
+          : undefined,
+        readStatus: record.readStatus || "Unread",
+        receivedAt: record.creationTime ? new Date(record.creationTime) : undefined,
+      });
+      synced++;
+    } catch {}
   }
 
   return synced;
