@@ -87,7 +87,7 @@ export default function RingCentralPage() {
         setConnecting(true);
 
         const onMessage = (event: MessageEvent) => {
-          if (event.data?.type === "rc-auth-success") {
+          if (event.data?.type === "rc-auth-success" && event.source === popup) {
             cleanup();
             resolve();
           }
