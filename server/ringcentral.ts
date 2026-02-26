@@ -35,7 +35,7 @@ export function getAuthUrl(userId: number): string {
     client_id: RC_CLIENT_ID,
     redirect_uri: RC_REDIRECT_URI,
     state,
-    scope: "RingOut ReadCallLog SMS ReadMessages ReadAccounts CallControl ReadCallRecording Fax",
+    scope: "RingOut ReadCallLog SMS ReadMessages ReadAccounts CallControl ReadCallRecording",
   });
   return `${RC_SERVER}/restapi/oauth/authorize?${params.toString()}`;
 }
