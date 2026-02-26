@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ClickToCall } from "@/components/click-to-call";
@@ -11,11 +11,21 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import {
-  Users, Plus, ArrowLeft, Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText, Building2
+  Users, Plus, ArrowLeft, Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText, Building2, Bell
 } from "lucide-react";
 import type { Partner, CleaningAccount } from "@shared/schema";
+
+type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
+type NotificationPref = { id: number; userId: number; eventType: string; enabled: boolean; userName: string };
+const EVENT_TYPES = [
+  { key: "questionnaire_submitted", label: "Questionnaire Submitted" },
+  { key: "walkthrough_uploaded", label: "Walkthrough Uploaded" },
+  { key: "clean_started", label: "Clean Started" },
+  { key: "clean_ended", label: "Clean Ended" },
+];
 
 export default function PartnersPage() {
   const [view, setView] = useState<"list" | "detail" | "add">("list");
@@ -38,6 +48,15 @@ export default function PartnersPage() {
 function PartnerListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id: number) => void }) {
   const { data: partnersList, isLoading } = useQuery<Partner[]>({ queryKey: ["/api/partners"] });
   const { data: allAccounts } = useQuery<CleaningAccount[]>({ queryKey: ["/api/cleaning-accounts"] });
+  const { data: myPerms } = useQuery<MyPermissions>({ queryKey: ["/api/my-permissions"] });
+  const [showNotifSettings, setShowNotifSettings] = useState(false);
+
+  const canManageNotifs = useMemo(() => {
+    if (!myPerms) return false;
+    if (myPerms.isAdmin) return true;
+    const opsAccess = myPerms.access?.["CLEANING_OPS"] || {};
+    return opsAccess["partner_notifications"] === "EDIT" || opsAccess["partner_notifications"] === "VIEW";
+  }, [myPerms]);
 
   const activeCount = (partnersList || []).filter(p => p.status === "active").length;
   const totalCount = (partnersList || []).length;
@@ -59,10 +78,22 @@ function PartnerListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
           </h1>
           <p className="text-muted-foreground mt-1">Manage your cleaning partners</p>
         </div>
-        <Button onClick={onAdd} data-testid="button-add-partner">
-          <Plus className="w-4 h-4 mr-2" />
-          New Partner
-        </Button>
+        <div className="flex items-center gap-2 flex-wrap">
+          {canManageNotifs && (
+            <Button
+              variant="outline"
+              onClick={() => setShowNotifSettings(true)}
+              data-testid="button-partner-notifications"
+            >
+              <Bell className="w-4 h-4 mr-2" />
+              Partner Notifications
+            </Button>
+          )}
+          <Button onClick={onAdd} data-testid="button-add-partner">
+            <Plus className="w-4 h-4 mr-2" />
+            New Partner
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -165,6 +196,8 @@ function PartnerListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
           ))}
         </div>
       )}
+
+      {showNotifSettings && <PartnerNotificationSettings onClose={() => setShowNotifSettings(false)} />}
     </div>
   );
 }
@@ -520,5 +553,117 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function PartnerNotificationSettings({ onClose }: { onClose: () => void }) {
+  const { toast } = useToast();
+  const { data: prefs, isLoading: prefsLoading } = useQuery<NotificationPref[]>({
+    queryKey: ["/api/partner-notification-preferences"],
+  });
+  const { data: allUsers } = useQuery<{ id: number; name: string; role: string }[]>({
+    queryKey: ["/api/partner-notification-users"],
+  });
+
+  const addMutation = useMutation({
+    mutationFn: async ({ userId, eventType }: { userId: number; eventType: string }) => {
+      await apiRequest("POST", "/api/partner-notification-preferences", { userId, eventType });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/partner-notification-preferences"] });
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/partner-notification-preferences/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/partner-notification-preferences"] });
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
+  const eligibleUsers = allUsers || [];
+
+  const hasPref = (userId: number, eventType: string) => {
+    return prefs?.find(p => p.userId === userId && p.eventType === eventType);
+  };
+
+  const togglePref = (userId: number, eventType: string) => {
+    const existing = hasPref(userId, eventType);
+    if (existing) {
+      removeMutation.mutate(existing.id);
+    } else {
+      addMutation.mutate({ userId, eventType });
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Bell className="w-5 h-5 text-primary" />
+            Partner Activity Notifications
+          </DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          Configure which team members receive notifications when partners perform actions.
+          Each person can be subscribed to specific event types.
+        </p>
+        {prefsLoading ? (
+          <div className="space-y-2">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b">
+                  <th className="text-left p-2 min-w-[140px]">Team Member</th>
+                  {EVENT_TYPES.map(et => (
+                    <th key={et.key} className="text-center p-2 text-xs min-w-[100px]">{et.label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {eligibleUsers.map(u => (
+                  <tr key={u.id} className="border-b last:border-0" data-testid={`notif-row-${u.id}`}>
+                    <td className="p-2 font-medium">
+                      <div className="flex items-center gap-2">
+                        <User className="w-4 h-4 text-muted-foreground" />
+                        {u.name}
+                        {u.role === "admin" && <Badge variant="outline" className="text-[10px] px-1 py-0">Admin</Badge>}
+                      </div>
+                    </td>
+                    {EVENT_TYPES.map(et => (
+                      <td key={et.key} className="text-center p-2">
+                        <Switch
+                          checked={!!hasPref(u.id, et.key)}
+                          onCheckedChange={() => togglePref(u.id, et.key)}
+                          disabled={addMutation.isPending || removeMutation.isPending}
+                          data-testid={`switch-notif-${u.id}-${et.key}`}
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+                {eligibleUsers.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="text-center p-4 text-muted-foreground">No team members found</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="flex justify-end pt-2">
+          <Button variant="outline" onClick={onClose} data-testid="button-close-notif-settings">Close</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

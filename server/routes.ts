@@ -3942,10 +3942,23 @@ ${signature}`;
     }
   }
 
+  function getAudioContentType(filePath: string): string {
+    const ext = path.extname(filePath).toLowerCase();
+    if (ext === ".wav") return "audio/wav";
+    if (ext === ".m4a" || ext === ".aac") return "audio/aac";
+    if (ext === ".ogg") return "audio/ogg";
+    if (ext === ".webm") return "audio/webm";
+    return "audio/mpeg";
+  }
+
   function serveAudioFile(req: Request, res: Response, filePath: string, originalName: string) {
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ message: "Recording file not found on disk" });
+    }
     const stat = fs.statSync(filePath);
     const fileSize = stat.size;
     const range = req.headers.range;
+    const contentType = getAudioContentType(filePath);
 
     if (range) {
       const parts = range.replace(/bytes=/, "").split("-");
@@ -3957,14 +3970,14 @@ ${signature}`;
         "Content-Range": `bytes ${start}-${end}/${fileSize}`,
         "Accept-Ranges": "bytes",
         "Content-Length": chunkSize,
-        "Content-Type": "audio/mpeg",
+        "Content-Type": contentType,
         "Content-Disposition": `inline; filename="${originalName}"`,
       });
       stream.pipe(res);
     } else {
       res.writeHead(200, {
         "Content-Length": fileSize,
-        "Content-Type": "audio/mpeg",
+        "Content-Type": contentType,
         "Accept-Ranges": "bytes",
         "Content-Disposition": `inline; filename="${originalName}"`,
       });
@@ -4655,7 +4668,7 @@ ${signature}`;
     try {
       const allUsers = await storage.getAllUsers();
       const eligible = allUsers
-        .filter(u => u.role === "admin" || u.role === "user")
+        .filter(u => u.role === "admin" || u.role === "team_member")
         .map(u => ({ id: u.id, name: u.name, role: u.role }));
       res.json(eligible);
     } catch (err: any) {

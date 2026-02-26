@@ -52,7 +52,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Account Assignment:** Cleaning accounts can be assigned to either a Partner or a US Team Member (mutually exclusive).
 -   **Geo-Tagging for US Team Members:** US team members have geo-fenced Start Clean/End Clean controls on assigned accounts (150m radius) with geo-verification required for final walkthrough uploads.
 -   **Final Walkthroughs:** Video upload functionality supporting partners or US team members, with disk-based multer storage and chunked uploads for large files (>50MB). Includes approval/denial workflow with review notes, approval statistics per submitter, and on-demand FFmpeg transcoding for `.mov` to `.mp4` browser compatibility.
--   **Partner Activity Notifications:** Configurable per-event-type notification subscriptions (questionnaire submitted, walkthrough uploaded, clean started/ended). Admins assign which team members receive real-time SSE notifications when partners perform actions. Managed via `partner_notification_preferences` table with toggle matrix UI.
+-   **Partner Activity Notifications:** Configurable per-event-type notification subscriptions (questionnaire submitted, walkthrough uploaded, clean started/ended). Admins assign which team members receive real-time SSE notifications when partners perform actions. Managed via `partner_notification_preferences` table with toggle matrix UI on the Partners page.
 -   **Partner Questionnaire:** Features session expiry detection and scroll-to-field validation.
 -   **Security & Performance:** Backend includes security middleware (helmet, express-rate-limit, hpp) and optimized scraping processes.
 

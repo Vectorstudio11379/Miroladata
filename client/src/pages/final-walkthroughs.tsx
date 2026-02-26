@@ -13,11 +13,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Progress } from "@/components/ui/progress";
-import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Video, Trash2, Building2, Users, Calendar, Filter, Upload, Clock, User,
-  CheckCircle, XCircle, Bell, Shield, BarChart3,
+  CheckCircle, XCircle, Shield, BarChart3,
 } from "lucide-react";
 import { GeoDenialDialog } from "@/components/geo-denial";
 import type { FinalWalkthrough, Partner, CleaningAccount } from "@shared/schema";
@@ -33,15 +32,6 @@ type EnrichedWalkthrough = FinalWalkthrough & {
 
 type ApprovalStat = { name: string; type: string; approved: number; denied: number; pending: number };
 
-type NotificationPref = { id: number; userId: number; eventType: string; enabled: boolean; userName: string };
-
-const EVENT_TYPES = [
-  { key: "questionnaire_submitted", label: "Questionnaire Submitted" },
-  { key: "walkthrough_uploaded", label: "Walkthrough Uploaded" },
-  { key: "clean_started", label: "Clean Started" },
-  { key: "clean_ended", label: "Clean Ended" },
-];
-
 export default function FinalWalkthroughsPage() {
   const { toast } = useToast();
   const { user } = useAuth();
@@ -52,7 +42,6 @@ export default function FinalWalkthroughsPage() {
   const [deleteTarget, setDeleteTarget] = useState<EnrichedWalkthrough | null>(null);
   const [denyTarget, setDenyTarget] = useState<EnrichedWalkthrough | null>(null);
   const [denyNotes, setDenyNotes] = useState("");
-  const [showNotifSettings, setShowNotifSettings] = useState(false);
   const [activeTab, setActiveTab] = useState("walkthroughs");
   const [showUploadDialog, setShowUploadDialog] = useState(false);
   const [uploadMode, setUploadMode] = useState<"partner" | "team">("partner");
@@ -98,13 +87,6 @@ export default function FinalWalkthroughsPage() {
     if (myPerms.isAdmin) return true;
     return myPerms.access?.["CLEANING_OPS"]?.["approve_walkthroughs"] === "EDIT";
   }, [myPerms]);
-  const canManageNotifs = useMemo(() => {
-    if (!myPerms) return false;
-    if (myPerms.isAdmin) return true;
-    const opsAccess = myPerms.access?.["CLEANING_OPS"] || {};
-    return opsAccess["partner_notifications"] === "EDIT" || opsAccess["partner_notifications"] === "VIEW";
-  }, [myPerms]);
-
   const { data: approvalStats } = useQuery<ApprovalStat[]>({
     queryKey: ["/api/final-walkthroughs/approval-stats"],
     enabled: activeTab === "stats",
@@ -399,26 +381,14 @@ export default function FinalWalkthroughsPage() {
           </h1>
           <p className="text-sm text-muted-foreground mt-1">Post-cleaning walkthrough videos uploaded by partners and team members</p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          {canManageNotifs && (
-            <Button
-              variant="outline"
-              onClick={() => setShowNotifSettings(true)}
-              data-testid="button-partner-notifications"
-            >
-              <Bell className="w-4 h-4 mr-2" />
-              Partner Notifications
-            </Button>
-          )}
-          <Button
-            onClick={() => { resetUploadForm(); setShowUploadDialog(true); }}
-            className="bg-primary hover:bg-primary/90"
-            data-testid="button-upload-walkthrough"
-          >
-            <Upload className="w-4 h-4 mr-2" />
-            Upload Walkthrough
-          </Button>
-        </div>
+        <Button
+          onClick={() => { resetUploadForm(); setShowUploadDialog(true); }}
+          className="bg-primary hover:bg-primary/90"
+          data-testid="button-upload-walkthrough"
+        >
+          <Upload className="w-4 h-4 mr-2" />
+          Upload Walkthrough
+        </Button>
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -680,8 +650,6 @@ export default function FinalWalkthroughsPage() {
         </Dialog>
       )}
 
-      {showNotifSettings && <PartnerNotificationSettings onClose={() => setShowNotifSettings(false)} />}
-
       {deleteTarget && (
         <AlertDialog open onOpenChange={() => setDeleteTarget(null)}>
           <AlertDialogContent>
@@ -872,114 +840,3 @@ export default function FinalWalkthroughsPage() {
   );
 }
 
-function PartnerNotificationSettings({ onClose }: { onClose: () => void }) {
-  const { toast } = useToast();
-  const { data: prefs, isLoading: prefsLoading } = useQuery<NotificationPref[]>({
-    queryKey: ["/api/partner-notification-preferences"],
-  });
-  const { data: allUsers } = useQuery<{ id: number; name: string; role: string }[]>({
-    queryKey: ["/api/partner-notification-users"],
-  });
-
-  const addMutation = useMutation({
-    mutationFn: async ({ userId, eventType }: { userId: number; eventType: string }) => {
-      await apiRequest("POST", "/api/partner-notification-preferences", { userId, eventType });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/partner-notification-preferences"] });
-    },
-    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
-  });
-
-  const removeMutation = useMutation({
-    mutationFn: async (id: number) => {
-      await apiRequest("DELETE", `/api/partner-notification-preferences/${id}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/partner-notification-preferences"] });
-    },
-    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
-  });
-
-  const eligibleUsers = allUsers || [];
-
-  const hasPref = (userId: number, eventType: string) => {
-    return prefs?.find(p => p.userId === userId && p.eventType === eventType);
-  };
-
-  const togglePref = (userId: number, eventType: string) => {
-    const existing = hasPref(userId, eventType);
-    if (existing) {
-      removeMutation.mutate(existing.id);
-    } else {
-      addMutation.mutate({ userId, eventType });
-    }
-  };
-
-  return (
-    <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Bell className="w-5 h-5 text-primary" />
-            Partner Activity Notifications
-          </DialogTitle>
-        </DialogHeader>
-        <p className="text-sm text-muted-foreground">
-          Configure which team members receive notifications when partners perform actions.
-          Each person can be subscribed to specific event types.
-        </p>
-        {prefsLoading ? (
-          <div className="space-y-2">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b">
-                  <th className="text-left p-2 min-w-[140px]">Team Member</th>
-                  {EVENT_TYPES.map(et => (
-                    <th key={et.key} className="text-center p-2 text-xs min-w-[100px]">{et.label}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {eligibleUsers.map(u => (
-                  <tr key={u.id} className="border-b last:border-0 hover:bg-muted/20" data-testid={`notif-row-${u.id}`}>
-                    <td className="p-2 font-medium">
-                      <div className="flex items-center gap-2">
-                        <User className="w-4 h-4 text-muted-foreground" />
-                        {u.name}
-                        {u.role === "admin" && <Badge variant="outline" className="text-[10px] px-1 py-0">Admin</Badge>}
-                      </div>
-                    </td>
-                    {EVENT_TYPES.map(et => (
-                      <td key={et.key} className="text-center p-2">
-                        <Switch
-                          checked={!!hasPref(u.id, et.key)}
-                          onCheckedChange={() => togglePref(u.id, et.key)}
-                          disabled={addMutation.isPending || removeMutation.isPending}
-                          data-testid={`switch-notif-${u.id}-${et.key}`}
-                        />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-                {eligibleUsers.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="text-center p-4 text-muted-foreground">No team members found</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <div className="flex justify-end pt-2">
-          <Button variant="outline" onClick={onClose} data-testid="button-close-notif-settings">Close</Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
