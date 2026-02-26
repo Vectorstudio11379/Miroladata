@@ -3083,7 +3083,9 @@ export async function registerRoutes(
   });
 
   app.get("/api/sales/appointment/members", requireAuth, async (req: Request, res: Response) => {
-    if (!(await checkSalesAccess(req.session.userId!, "VIEW", "appointment_setting"))) return res.status(403).json({ message: "No access" });
+    const hasAppointmentAccess = await checkSalesAccess(req.session.userId!, "VIEW", "appointment_setting");
+    const hasSalesTeamAccess = await checkSalesAccess(req.session.userId!, "VIEW", "sales_team");
+    if (!hasAppointmentAccess && !hasSalesTeamAccess) return res.status(403).json({ message: "No access" });
     const members = await storage.getSalesAppointmentMembers();
     res.json(members);
   });
@@ -3278,7 +3280,7 @@ export async function registerRoutes(
     const hasAppointmentAccess = await checkSalesAccess(req.session.userId!, "VIEW", "appointment_setting");
     if (!hasSalesTeamAccess && !hasAppointmentAccess) return res.status(403).json({ message: "No access" });
     const user = await storage.getUser(req.session.userId!);
-    if (user?.role === "admin" || hasAppointmentAccess) {
+    if (user?.role === "admin" || hasAppointmentAccess || hasSalesTeamAccess) {
       const profiles = await storage.getSalespersonProfiles();
       return res.json(profiles);
     }
@@ -3765,6 +3767,30 @@ ${signature}`;
       await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "status_changed", details: `Proposal unfinished (status changed from ${oldStatus} to draft)` });
 
       res.json({ success: true, status: "draft" });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/sales/walkthroughs/:id/mark-sent", requireAuth, async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!user) return res.status(401).json({ message: "Not authenticated" });
+    const isAdmin = user.role === "admin";
+    const hasMarkSentPerm = isAdmin || await checkSalesAccess(req.session.userId!, "EDIT", "mark_proposal_sent");
+    if (!hasMarkSentPerm) return res.status(403).json({ message: "You do not have permission to mark proposals as sent" });
+    try {
+      const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+      if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+      if (walkthrough.status !== "proposal_ready" && walkthrough.status !== "proposal_generated") {
+        return res.status(400).json({ message: "Can only mark completed proposals as sent" });
+      }
+      const oldStatus = walkthrough.status;
+      await storage.updateWalkthrough(Number(req.params.id), {
+        status: "sent",
+        updatedAt: new Date(),
+      });
+      await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "status_changed", details: `Proposal marked as sent (status changed from ${oldStatus} to sent)` });
+      res.json({ success: true, status: "sent" });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -5542,11 +5568,20 @@ ${signature}`;
     }
   }
 
+  async function hasNgFollowUpAccess(userId: number, level: "VIEW" | "EDIT"): Promise<boolean> {
+    const user = await storage.getUser(userId);
+    if (!user) return false;
+    if (user.role === "admin") return true;
+    if (await isNigerianSetter(userId)) return true;
+    return await checkSalesAccess(userId, level, "nigerian_follow_up_log");
+  }
+
   app.get("/api/nigerian-follow-ups", requireAuth, async (req: Request, res: Response) => {
     try {
       const user = await storage.getUser(req.session.userId!);
       if (!user) return res.status(401).json({ message: "Not authenticated" });
-      if (user.role === "admin") {
+      const hasNgViewPerm = await checkSalesAccess(user.id, "VIEW", "nigerian_follow_up_log");
+      if (user.role === "admin" || hasNgViewPerm) {
         const calls = await storage.getNigerianFollowUpCalls();
         const allUsers = await storage.getAllUsers();
         const enriched = calls.map(c => ({
@@ -5556,7 +5591,7 @@ ${signature}`;
         return res.json(enriched);
       }
       const isSetter = await isNigerianSetter(user.id);
-      if (!isSetter) return res.status(403).json({ message: "Access restricted to Nigerian appointment setters" });
+      if (!isSetter) return res.status(403).json({ message: "Access restricted" });
       const calls = await storage.getNigerianFollowUpCalls({ createdById: user.id });
       const enriched = calls.map(c => ({ ...c, createdByName: user.name }));
       res.json(enriched);
@@ -5571,7 +5606,8 @@ ${signature}`;
       if (!user) return res.status(401).json({ message: "Not authenticated" });
       if (user.role !== "admin") {
         const isSetter = await isNigerianSetter(user.id);
-        if (!isSetter) return res.status(403).json({ message: "Access restricted to Nigerian appointment setters" });
+        const hasEditPerm = await checkSalesAccess(user.id, "EDIT", "nigerian_follow_up_log");
+        if (!isSetter && !hasEditPerm) return res.status(403).json({ message: "Access restricted" });
       }
       const data = { ...req.body, createdById: req.session.userId };
       const call = await storage.createNigerianFollowUpCall(data);
@@ -5601,9 +5637,14 @@ ${signature}`;
       if (!user) return res.status(401).json({ message: "Not authenticated" });
       const filters: any = {};
       if (user.role !== "admin") {
-        const isSetter = await isNigerianSetter(user.id);
-        if (!isSetter) return res.status(403).json({ message: "Access restricted" });
-        filters.createdById = user.id;
+        const hasNgViewPerm = await checkSalesAccess(user.id, "VIEW", "nigerian_follow_up_log");
+        if (hasNgViewPerm) {
+          // Users with explicit NG follow-up permission see all data
+        } else {
+          const isSetter = await isNigerianSetter(user.id);
+          if (!isSetter) return res.status(403).json({ message: "Access restricted" });
+          filters.createdById = user.id;
+        }
       }
       const calls = await storage.getNigerianFollowUpCalls(filters);
       const now = new Date();

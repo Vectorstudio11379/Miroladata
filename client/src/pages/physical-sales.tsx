@@ -107,8 +107,8 @@ function SchedulePicker({ schedule, onChange }: {
 
 const STATUS_MAP: Record<string, { label: string; color: string }> = {
   draft: { label: "Draft", color: "bg-gray-500" },
-  proposal_ready: { label: "Proposal Ready", color: "bg-purple-500" },
-  proposal_generated: { label: "Proposal Generated", color: "bg-blue-500" },
+  proposal_ready: { label: "Proposal Complete", color: "bg-green-600" },
+  proposal_generated: { label: "Proposal Complete", color: "bg-green-600" },
   sent: { label: "Sent", color: "bg-yellow-500" },
   won: { label: "Won", color: "bg-green-500" },
   lost: { label: "Lost", color: "bg-red-500" },
@@ -140,6 +140,14 @@ export default function PhysicalSalesPage() {
     return salesAccess["physical_sales"] === "EDIT";
   }, [myPerms]);
 
+  const canMarkSent = useMemo(() => {
+    if (!myPerms) return false;
+    if (myPerms.isAdmin) return true;
+    const salesAccess = myPerms.access["SALES"];
+    if (!salesAccess) return false;
+    return salesAccess["mark_proposal_sent"] === "EDIT";
+  }, [myPerms]);
+
   const [view, setView] = useState<"list" | "create" | "detail" | "edit">("list");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -150,14 +158,22 @@ export default function PhysicalSalesPage() {
   const walkthroughsUrl = useMemo(() => {
     const params = new URLSearchParams();
     if (searchQuery) params.set("search", searchQuery);
-    if (statusFilter !== "all") params.set("status", statusFilter);
+    if (statusFilter !== "all" && statusFilter !== "proposal_complete") params.set("status", statusFilter);
     const qs = params.toString();
     return `/api/sales/walkthroughs${qs ? `?${qs}` : ""}`;
   }, [searchQuery, statusFilter]);
 
-  const { data: walkthroughs, isLoading, error: listError } = useQuery<Walkthrough[]>({
+  const { data: walkthroughsRaw, isLoading, error: listError } = useQuery<Walkthrough[]>({
     queryKey: [walkthroughsUrl],
   });
+
+  const walkthroughs = useMemo(() => {
+    if (!walkthroughsRaw) return walkthroughsRaw;
+    if (statusFilter === "proposal_complete") {
+      return walkthroughsRaw.filter(w => w.status === "proposal_ready" || w.status === "proposal_generated");
+    }
+    return walkthroughsRaw;
+  }, [walkthroughsRaw, statusFilter]);
 
   const { data: detail, isLoading: detailLoading, error: detailError } = useQuery<WalkthroughWithAreas>({
     queryKey: ["/api/sales/walkthroughs", selectedId],
@@ -258,6 +274,7 @@ export default function PhysicalSalesPage() {
         error={detailError}
         isAdmin={isAdmin}
         canEdit={canEdit}
+        canMarkSent={canMarkSent}
         profiles={profiles || []}
         onBack={goBack}
         onEdit={() => openEdit(selectedId)}
@@ -308,8 +325,7 @@ export default function PhysicalSalesPage() {
           <SelectContent>
             <SelectItem value="all">All Statuses</SelectItem>
             <SelectItem value="draft">Draft</SelectItem>
-            <SelectItem value="proposal_ready">Proposal Ready</SelectItem>
-            <SelectItem value="proposal_generated">Proposal Generated</SelectItem>
+            <SelectItem value="proposal_complete">Proposal Complete</SelectItem>
             <SelectItem value="sent">Sent</SelectItem>
             <SelectItem value="won">Won</SelectItem>
             <SelectItem value="lost">Lost</SelectItem>
@@ -678,8 +694,8 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="draft">Draft</SelectItem>
-                  <SelectItem value="proposal_ready">Proposal Ready</SelectItem>
-                  <SelectItem value="proposal_generated">Proposal Generated</SelectItem>
+                  <SelectItem value="proposal_ready">Proposal Complete</SelectItem>
+                  <SelectItem value="proposal_generated">Proposal Complete (Generated)</SelectItem>
                   <SelectItem value="sent">Sent</SelectItem>
                   <SelectItem value="won">Won</SelectItem>
                   <SelectItem value="lost">Lost</SelectItem>
@@ -709,12 +725,13 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
   );
 }
 
-function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, profiles, onBack, onEdit, onDelete, onGenerateProposal, onGenerateEmail, onFinish, onUnfinish, proposalPending, emailPending, finishPending, showEmailDraft, setShowEmailDraft }: {
+function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSent, profiles, onBack, onEdit, onDelete, onGenerateProposal, onGenerateEmail, onFinish, onUnfinish, proposalPending, emailPending, finishPending, showEmailDraft, setShowEmailDraft }: {
   data?: WalkthroughWithAreas | null;
   isLoading: boolean;
   error: Error | null;
   isAdmin: boolean;
   canEdit: boolean;
+  canMarkSent: boolean;
   profiles: SalespersonProfile[];
   onBack: () => void;
   onEdit: () => void;
@@ -745,9 +762,24 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, profiles,
   }, [data?.emailSubject, data?.emailBody]);
 
   const isFinished = data?.status !== "draft";
+  const isProposalComplete = data?.status === "proposal_ready" || data?.status === "proposal_generated";
 
   const assignedProfile = profiles.find(p => p.userId === data?.salespersonUserId);
   const salespersonName = assignedProfile?.fullName || "Unassigned";
+
+  const markSentMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", `/api/sales/walkthroughs/${data!.id}/mark-sent`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs", data!.id] });
+      toast({ title: "Proposal marked as sent" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
 
   const saveEmailMutation = useMutation({
     mutationFn: async () => {
@@ -1003,6 +1035,18 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, profiles,
               {(data.emailBody || data.proposalPdfUrl) && isFinished && (
                 <Button variant="outline" className="w-full justify-start text-green-600 hover:text-green-700 hover:bg-green-50 dark:hover:bg-green-950/20" onClick={() => setShowWhatsAppDialog(true)} data-testid="button-send-whatsapp">
                   <SiWhatsapp className="w-4 h-4 mr-2" /> Send via WhatsApp
+                </Button>
+              )}
+              {canMarkSent && isProposalComplete && (
+                <Button
+                  variant="outline"
+                  className="w-full justify-start text-yellow-600 hover:text-yellow-700 hover:bg-yellow-50 dark:hover:bg-yellow-950/20"
+                  onClick={() => markSentMutation.mutate()}
+                  disabled={markSentMutation.isPending}
+                  data-testid="button-mark-sent"
+                >
+                  <CheckCircle className="w-4 h-4 mr-2" />
+                  {markSentMutation.isPending ? "Marking..." : "Mark as Sent"}
                 </Button>
               )}
               {!isFinished && data.status !== "won" && data.status !== "lost" && (

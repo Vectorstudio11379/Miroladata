@@ -133,6 +133,8 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "sales_calendar", label: "Sales Calendar" },
     { key: "sales_team", label: "Sales Team" },
     { key: "follow_up_log", label: "Follow-Up Log" },
+    { key: "nigerian_follow_up_log", label: "NG Follow-Up Log" },
+    { key: "mark_proposal_sent", label: "Mark Proposal Sent" },
   ],
   TOOLS: [
     { key: "sheet_cleaner", label: "Sheet Cleaner" },

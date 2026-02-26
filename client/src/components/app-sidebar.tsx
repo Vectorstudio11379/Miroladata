@@ -88,6 +88,7 @@ export function AppSidebar() {
     queryKey: ["/api/nigerian-follow-ups/access"],
     queryFn: async () => {
       if (myPerms?.isAdmin) return true;
+      if (canSee("SALES", "nigerian_follow_up_log")) return true;
       try {
         const res = await fetch("/api/nigerian-follow-ups/stats", { credentials: "include" });
         return res.ok;
