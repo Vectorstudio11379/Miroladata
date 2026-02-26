@@ -447,7 +447,7 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
   });
 
   return (
-    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 max-w-6xl mx-auto space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-accounts-title">
@@ -654,7 +654,7 @@ function AddAccountView({ onBack, onCreated }: { onBack: () => void; onCreated: 
   const update = (field: string, value: string) => setForm(f => ({ ...f, [field]: value }));
 
   return (
-    <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 max-w-3xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-add">
           <ArrowLeft className="w-4 h-4" />
@@ -1061,7 +1061,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
 
   const billingUpdate = (field: string, value: string) => setBillingForm(f => ({ ...f, [field]: value }));
 
-  if (isLoading) return <div className="p-4 sm:p-6 max-w-4xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
+  if (isLoading) return <div className="p-3 sm:p-4 md:p-6 max-w-4xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
   if (!account) return null;
 
   const revenue = parseMoney(account.grossRevenue);
@@ -1103,7 +1103,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   const editProfit = editRevenue - editLabor;
 
   return (
-    <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 max-w-4xl mx-auto space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-detail">

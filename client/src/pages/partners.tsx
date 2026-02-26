@@ -50,7 +50,7 @@ function PartnerListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
   }, {} as Record<number, number>);
 
   return (
-    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 max-w-6xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-partners-title">
@@ -194,7 +194,7 @@ function AddPartnerView({ onBack, onCreated }: { onBack: () => void; onCreated: 
   const update = (field: string, value: string) => setForm(f => ({ ...f, [field]: value }));
 
   return (
-    <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 max-w-3xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-add-partner">
           <ArrowLeft className="w-4 h-4" />
@@ -311,7 +311,7 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
     },
   });
 
-  if (isLoading) return <div className="p-4 sm:p-6 max-w-4xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
+  if (isLoading) return <div className="p-3 sm:p-4 md:p-6 max-w-4xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
   if (!partner) return null;
 
   const startEdit = () => {
@@ -331,7 +331,7 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   const editUpdate = (field: string, value: string) => setEditForm(f => ({ ...f, [field]: value }));
 
   return (
-    <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 max-w-4xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-partner-detail">

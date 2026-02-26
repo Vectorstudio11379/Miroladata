@@ -144,7 +144,7 @@ export default function Dashboard() {
   const kpis = data?.kpis;
 
   return (
-    <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-4 md:space-y-6" data-testid="dashboard-container">
+    <div className="p-3 sm:p-4 md:p-6 max-w-7xl mx-auto space-y-4 md:space-y-6" data-testid="dashboard-container">
       {showGifPopup && data?.setterLeaderAlerts && (
         <Dialog open={showGifPopup} onOpenChange={(open) => {
           if (!open) {

@@ -83,7 +83,7 @@ export default function FiredMembersPage() {
 
   if (isLoading) {
     return (
-      <div className="space-y-6">
+      <div className="p-3 sm:p-4 md:p-6 space-y-6">
         <div className="flex items-center gap-3">
           <Skeleton className="h-8 w-8 rounded-md" />
           <Skeleton className="h-8 w-48" />
@@ -98,7 +98,7 @@ export default function FiredMembersPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 space-y-6">
       <div className="flex items-center gap-3">
         <div className="w-8 h-8 rounded-md bg-red-600/10 flex items-center justify-center">
           <Flame className="w-5 h-5 text-red-500" />

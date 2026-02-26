@@ -136,7 +136,7 @@ export default function CleaningCalendar() {
   const isLoading = loadingAccounts || loadingBreakIns;
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-4" data-testid="cleaning-calendar-container">
+    <div className="p-3 sm:p-4 md:p-6 max-w-7xl mx-auto space-y-4" data-testid="cleaning-calendar-container">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold tracking-tight" data-testid="text-cleaning-calendar-title">Cleaning Calendar</h1>

@@ -314,7 +314,7 @@ export default function AppointmentSettingPage() {
   }
 
   return (
-    <div className="p-3 sm:p-6">
+    <div className="p-3 sm:p-4 md:p-6">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-6">
         <div className="flex items-center gap-3">
           <CalendarCheck className="w-6 h-6 text-primary" />

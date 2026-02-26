@@ -96,7 +96,7 @@ export default function TableView() {
 
   if (tableLoading) {
     return (
-      <div className="p-4 sm:p-6 space-y-4">
+      <div className="p-3 sm:p-4 md:p-6 space-y-4">
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-[500px] w-full" />
       </div>
@@ -105,7 +105,7 @@ export default function TableView() {
 
   if (!table) {
     return (
-      <div className="p-4 sm:p-6 text-center py-20">
+      <div className="p-3 sm:p-4 md:p-6 text-center py-20">
         <h2 className="text-xl font-semibold mb-2">Table not found</h2>
         <Button variant="secondary" onClick={() => navigate(`/sections/${sectionId}`)}>Back to Section</Button>
       </div>

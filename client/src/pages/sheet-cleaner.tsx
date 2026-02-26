@@ -118,7 +118,7 @@ function JobListView({ onSelectJob, onNewJob }: { onSelectJob: (id: number, stat
   });
 
   return (
-    <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 max-w-5xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-cleaner-title">
@@ -271,7 +271,7 @@ function UploadStep({ jobId, onJobCreated, onNext, onBack }: {
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 max-w-3xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-upload">
           <ArrowLeft className="w-4 h-4" />
@@ -382,7 +382,7 @@ function ConfigureStep({ jobId, onNext, onBack }: { jobId: number; onNext: () =>
   });
 
   return (
-    <div className="p-4 sm:p-6 max-w-3xl mx-auto space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 max-w-3xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-configure">
           <ArrowLeft className="w-4 h-4" />
@@ -522,7 +522,7 @@ function RunningStep({ jobId, onComplete }: { jobId: number; onComplete: () => v
   }
 
   return (
-    <div className="p-4 sm:p-6 max-w-3xl mx-auto">
+    <div className="p-3 sm:p-4 md:p-6 max-w-3xl mx-auto">
       <Card>
         <CardContent className="p-12 text-center">
           <Loader2 className="w-12 h-12 mx-auto text-primary animate-spin mb-4" />
@@ -606,7 +606,7 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
   });
 
   if (jobLoading) {
-    return <div className="p-4 sm:p-6 max-w-5xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
+    return <div className="p-3 sm:p-4 md:p-6 max-w-5xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
   }
 
   if (!job) return null;
@@ -614,7 +614,7 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
   const columns = (job.columns as string[]) || [];
 
   return (
-    <div className="p-4 sm:p-6 space-y-6" style={{ maxWidth: "100%", width: "100%" }}>
+    <div className="p-3 sm:p-4 md:p-6 space-y-6" style={{ maxWidth: "100%", width: "100%" }}>
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={onBack} data-testid="button-back-results">

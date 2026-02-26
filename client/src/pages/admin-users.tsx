@@ -725,7 +725,7 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
   const pendingCount = pendingRequests?.length || 0;
 
   return (
-    <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 max-w-4xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Manage Team</h1>
         <p className="text-muted-foreground mt-1">Review account requests and manage team member permissions</p>

@@ -101,7 +101,7 @@ export default function TasksPage() {
 
   if (isLoading) {
     return (
-      <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
+      <div className="p-3 sm:p-4 md:p-6 max-w-6xl mx-auto space-y-6">
         <Skeleton className="h-8 w-48" />
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Skeleton className="h-20" />
@@ -114,7 +114,7 @@ export default function TasksPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 max-w-6xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="text-tasks-title">

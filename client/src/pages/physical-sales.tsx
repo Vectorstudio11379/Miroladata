@@ -244,7 +244,7 @@ export default function PhysicalSalesPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 space-y-6">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <ShoppingBag className="w-6 h-6 text-primary" />
@@ -445,7 +445,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
   });
 
   return (
-    <div className="p-4 sm:p-6 space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 space-y-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="sm" onClick={onBack} data-testid="button-back">
           <ArrowLeft className="w-4 h-4 mr-1" /> Back
@@ -720,7 +720,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
 
   if (isLoading) {
     return (
-      <div className="p-4 sm:p-6 space-y-4">
+      <div className="p-3 sm:p-4 md:p-6 space-y-4">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-64 w-full" />
       </div>
@@ -769,7 +769,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
   };
 
   return (
-    <div className="p-4 sm:p-6 space-y-6">
+    <div className="p-3 sm:p-4 md:p-6 space-y-6">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 flex-wrap">
           <Button variant="ghost" size="sm" onClick={onBack} data-testid="button-back">

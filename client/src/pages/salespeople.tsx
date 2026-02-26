@@ -90,7 +90,7 @@ export default function SalespeoplePage() {
   const isLoading = profilesLoading || settersLoading;
 
   return (
-    <div className="p-4 sm:p-6 space-y-8">
+    <div className="p-3 sm:p-4 md:p-6 space-y-8">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Users className="w-6 h-6 text-primary" />

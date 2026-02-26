@@ -210,7 +210,7 @@ export default function MirowatchPage() {
   const uniqueActions = stats?.byAction?.map(a => a.action) || [];
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 max-w-[1400px] mx-auto" data-testid="mirowatch-page">
+    <div className="p-3 sm:p-4 md:p-6 space-y-6 max-w-[1400px] mx-auto" data-testid="mirowatch-page">
       <div className="flex items-center gap-3">
         <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
           <Eye className="w-5 h-5 text-primary" />
@@ -375,7 +375,7 @@ export default function MirowatchPage() {
           <Card>
             <CardContent className="p-0">
               {loadingLogs ? (
-                <div className="p-4 sm:p-6 space-y-3">
+                <div className="p-3 sm:p-4 md:p-6 space-y-3">
                   {[...Array(8)].map((_, i) => (
                     <div key={i} className="flex items-center gap-3">
                       <Skeleton className="w-8 h-8 rounded-full" />
@@ -687,7 +687,7 @@ function MiroBrainWatchTab({ allUsers }: { allUsers?: MiroUser[] }) {
       <Card>
         <CardContent className="p-0">
           {isLoading ? (
-            <div className="p-4 sm:p-6 space-y-3">
+            <div className="p-3 sm:p-4 md:p-6 space-y-3">
               {[...Array(5)].map((_, i) => (
                 <div key={i} className="space-y-2">
                   <Skeleton className="h-4 w-3/4" />

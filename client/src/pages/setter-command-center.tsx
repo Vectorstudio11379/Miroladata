@@ -70,7 +70,7 @@ export default function SetterCommandCenterPage() {
 
   if (isLoading) {
     return (
-      <div className="p-6 space-y-6">
+      <div className="p-3 sm:p-4 md:p-6 space-y-6">
         <Skeleton className="h-8 w-64" />
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {Array.from({ length: 8 }).map((_, i) => (
@@ -99,7 +99,7 @@ export default function SetterCommandCenterPage() {
   ];
 
   return (
-    <div className="p-6 space-y-6" data-testid="page-setter-command-center">
+    <div className="p-3 sm:p-4 md:p-6 space-y-6" data-testid="page-setter-command-center">
       <div className="flex items-center gap-3 flex-wrap">
         <h1 className="text-2xl font-bold" data-testid="text-page-title">Setter Command Center</h1>
         <Badge className="text-xs" data-testid="badge-live">
