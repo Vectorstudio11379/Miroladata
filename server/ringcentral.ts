@@ -22,25 +22,24 @@ import * as os from "os";
 const RC_SERVER = process.env.RINGCENTRAL_SERVER_URL || "https://platform.ringcentral.com";
 const RC_CLIENT_ID = process.env.RINGCENTRAL_CLIENT_ID || "";
 const RC_CLIENT_SECRET = process.env.RINGCENTRAL_CLIENT_SECRET || "";
-const RC_REDIRECT_URI = process.env.RINGCENTRAL_REDIRECT_URI || "";
 
 function getBasicAuth(): string {
   return Buffer.from(`${RC_CLIENT_ID}:${RC_CLIENT_SECRET}`).toString("base64");
 }
 
-export function getAuthUrl(userId: number): string {
+export function getAuthUrl(userId: number, redirectUri: string): string {
   const state = JSON.stringify({ userId });
   const params = new URLSearchParams({
     response_type: "code",
     client_id: RC_CLIENT_ID,
-    redirect_uri: RC_REDIRECT_URI,
+    redirect_uri: redirectUri,
     state,
     scope: "RingOut ReadCallLog SMS ReadMessages ReadAccounts CallControl ReadCallRecording",
   });
   return `${RC_SERVER}/restapi/oauth/authorize?${params.toString()}`;
 }
 
-export async function handleCallback(code: string, state: string): Promise<RingcentralToken> {
+export async function handleCallback(code: string, state: string, redirectUri: string): Promise<RingcentralToken> {
   const parsed = JSON.parse(state);
   const userId = parsed.userId as number;
 
@@ -53,7 +52,7 @@ export async function handleCallback(code: string, state: string): Promise<Ringc
     body: new URLSearchParams({
       grant_type: "authorization_code",
       code,
-      redirect_uri: RC_REDIRECT_URI,
+      redirect_uri: redirectUri,
     }),
   });
 
