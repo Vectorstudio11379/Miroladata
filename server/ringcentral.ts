@@ -1,15 +1,20 @@
 import { db } from "./db";
-import { eq } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import {
   ringcentralTokens,
   ringcentralCallLogs,
   ringcentralSmsLogs,
   ringcentralVoicemails,
+  ringcentralFaxLogs,
   salesAppointmentMembers,
   cleaningAccounts,
   partners,
+  users,
+  nigerianTeamMembers,
   type RingcentralToken,
 } from "@shared/schema";
+import { broadcastNotification } from "./sse";
+import { storage } from "./storage";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
@@ -30,7 +35,7 @@ export function getAuthUrl(userId: number): string {
     client_id: RC_CLIENT_ID,
     redirect_uri: RC_REDIRECT_URI,
     state,
-    scope: "RingOut ReadCallLog SMS ReadMessages ReadAccounts CallControl ReadCallRecording",
+    scope: "RingOut ReadCallLog SMS ReadMessages ReadAccounts CallControl ReadCallRecording Fax",
   });
   return `${RC_SERVER}/restapi/oauth/authorize?${params.toString()}`;
 }
@@ -110,7 +115,12 @@ async function refreshToken(token: RingcentralToken): Promise<RingcentralToken> 
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`RingCentral token refresh failed: ${response.status} ${errorText}`);
+    console.error(`[RC TOKEN] Refresh failed for user ${token.userId}: ${response.status} ${errorText}`);
+    await db.update(ringcentralTokens).set({
+      needsReauth: true,
+      updatedAt: new Date(),
+    }).where(eq(ringcentralTokens.id, token.id));
+    throw new Error(`RingCentral session expired. Please reconnect your account.`);
   }
 
   const data = await response.json();
@@ -122,6 +132,8 @@ async function refreshToken(token: RingcentralToken): Promise<RingcentralToken> 
       accessToken: data.access_token,
       refreshToken: data.refresh_token,
       expiresAt,
+      lastRefreshedAt: new Date(),
+      needsReauth: false,
       updatedAt: new Date(),
     })
     .where(eq(ringcentralTokens.id, token.id))
@@ -407,6 +419,14 @@ export async function syncCallLogs(userId: number, daysBack: number = 7): Promis
 
       if (recordingUrl && inserted) {
         processCallTranscription(inserted.id, userId, recordingUrl).catch(() => {});
+        notifyRecordingAvailable({
+          id: inserted.id,
+          direction: inserted.direction,
+          fromNumber: inserted.fromNumber,
+          toNumber: inserted.toNumber,
+          contactName: inserted.contactName,
+          duration: inserted.duration,
+        }).catch(() => {});
       }
 
       synced++;
@@ -546,7 +566,7 @@ export async function getPhoneNumbers(userId: number): Promise<any[]> {
   }));
 }
 
-export async function getRcConnectionStatus(userId: number): Promise<{ connected: boolean; rcUserId?: string }> {
+export async function getRcConnectionStatus(userId: number): Promise<{ connected: boolean; rcUserId?: string; needsReauth?: boolean }> {
   const [token] = await db
     .select()
     .from(ringcentralTokens)
@@ -556,9 +576,217 @@ export async function getRcConnectionStatus(userId: number): Promise<{ connected
     return { connected: false };
   }
 
-  return { connected: true, rcUserId: token.rcUserId || undefined };
+  return {
+    connected: !token.needsReauth,
+    rcUserId: token.rcUserId || undefined,
+    needsReauth: token.needsReauth || false,
+  };
 }
 
 export async function disconnectRc(userId: number): Promise<void> {
   await db.delete(ringcentralTokens).where(eq(ringcentralTokens.userId, userId));
+}
+
+export async function proactiveTokenRefresh(): Promise<void> {
+  const oneHourFromNow = new Date(Date.now() + 60 * 60 * 1000);
+  const tokens = await db.select().from(ringcentralTokens).where(
+    and(
+      sql`${ringcentralTokens.expiresAt} <= ${oneHourFromNow}`,
+      sql`${ringcentralTokens.needsReauth} = false OR ${ringcentralTokens.needsReauth} IS NULL`
+    )
+  );
+
+  for (const token of tokens) {
+    try {
+      await refreshToken(token);
+      console.log(`[RC TOKEN] Proactively refreshed token for user ${token.userId}`);
+    } catch (err: any) {
+      console.error(`[RC TOKEN] Proactive refresh failed for user ${token.userId}:`, err.message);
+      const n = await storage.createNotification({
+        userId: token.userId,
+        type: "rc_session_expired",
+        title: "RingCentral Session Expired",
+        message: "Your RingCentral connection has expired. Please reconnect your account to continue syncing calls and messages.",
+        link: "/ringcentral",
+      });
+      broadcastNotification(token.userId, {
+        id: n.id,
+        type: n.type,
+        title: n.title,
+        message: n.message,
+        link: n.link || undefined,
+      });
+    }
+  }
+}
+
+export async function notifyRecordingAvailable(callLog: {
+  id: number;
+  direction: string;
+  fromNumber: string | null;
+  toNumber: string | null;
+  contactName: string | null;
+  duration: number | null;
+}): Promise<void> {
+  const adminUsers = await db.select({ id: users.id }).from(users).where(eq(users.role, "admin"));
+  const commanders = await db.select({ userId: nigerianTeamMembers.userId }).from(nigerianTeamMembers).where(
+    sql`${nigerianTeamMembers.role} IN ('executive', 'commander')`
+  );
+
+  const notifyUserIds = new Set<number>();
+  for (const u of adminUsers) notifyUserIds.add(u.id);
+  for (const c of commanders) {
+    if (c.userId) notifyUserIds.add(c.userId);
+  }
+
+  const contactDisplay = callLog.contactName || callLog.fromNumber || callLog.toNumber || "Unknown";
+  const durationMin = callLog.duration ? Math.round(callLog.duration / 60) : 0;
+  const dirLabel = callLog.direction === "Inbound" ? "Inbound" : "Outbound";
+
+  for (const uid of notifyUserIds) {
+    try {
+      const n = await storage.createNotification({
+        userId: uid,
+        type: "rc_call_recording",
+        title: "New Call Recording",
+        message: `${dirLabel} call with ${contactDisplay} (${durationMin}m) - recording available`,
+        link: "/ringcentral",
+      });
+      broadcastNotification(uid, {
+        id: n.id,
+        type: n.type,
+        title: n.title,
+        message: n.message,
+        link: n.link || undefined,
+      });
+    } catch {}
+  }
+
+  await db.update(ringcentralCallLogs).set({ notificationSent: true }).where(eq(ringcentralCallLogs.id, callLog.id));
+}
+
+export async function sendFax(
+  userId: number,
+  toNumber: string,
+  coverPageText: string,
+  fileBuffer: Buffer,
+  fileName: string
+): Promise<any> {
+  const accessToken = await getValidToken(userId);
+  const url = `${RC_SERVER}/restapi/v1.0/account/~/extension/~/fax`;
+
+  const boundary = `----FormBoundary${Date.now()}`;
+  const jsonPart = JSON.stringify({
+    to: [{ phoneNumber: toNumber }],
+    faxResolution: "High",
+    coverPageText,
+  });
+
+  const ext = path.extname(fileName).toLowerCase();
+  const mimeTypes: Record<string, string> = {
+    ".pdf": "application/pdf",
+    ".tiff": "image/tiff",
+    ".tif": "image/tiff",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+  };
+  const contentType = mimeTypes[ext] || "application/octet-stream";
+
+  const parts: Buffer[] = [];
+  parts.push(Buffer.from(`--${boundary}\r\nContent-Type: application/json\r\n\r\n${jsonPart}\r\n`));
+  parts.push(Buffer.from(`--${boundary}\r\nContent-Type: ${contentType}\r\nContent-Disposition: form-data; name="attachment"; filename="${fileName}"\r\n\r\n`));
+  parts.push(fileBuffer);
+  parts.push(Buffer.from(`\r\n--${boundary}--\r\n`));
+
+  const body = Buffer.concat(parts);
+
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": `multipart/mixed; boundary=${boundary}`,
+    },
+    body,
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Fax send failed: ${response.status} ${errorText}`);
+  }
+
+  const result = await response.json();
+
+  if (result && result.id) {
+    try {
+      await db.insert(ringcentralFaxLogs).values({
+        userId,
+        rcMessageId: result.id.toString(),
+        direction: "Outbound",
+        toNumber,
+        coverPageText,
+        pageCount: result.pgCnt || result.attachments?.length || 0,
+        status: result.messageStatus || "Queued",
+        sentAt: new Date(),
+      });
+    } catch {}
+  }
+
+  return result;
+}
+
+export async function syncFaxLogs(userId: number, daysBack: number = 7): Promise<number> {
+  const dateFrom = new Date();
+  dateFrom.setDate(dateFrom.getDate() - daysBack);
+
+  const params = new URLSearchParams({
+    dateFrom: dateFrom.toISOString(),
+    messageType: "Fax",
+    perPage: "100",
+  });
+
+  let data: any;
+  try {
+    data = await makeApiCall(userId, "GET", `/account/~/extension/~/message-store?${params.toString()}`);
+  } catch {
+    return 0;
+  }
+
+  if (!data || !data.records) return 0;
+
+  let synced = 0;
+
+  for (const record of data.records) {
+    const rcMessageId = record.id?.toString();
+    if (!rcMessageId) continue;
+
+    const existing = await db
+      .select()
+      .from(ringcentralFaxLogs)
+      .where(eq(ringcentralFaxLogs.rcMessageId, rcMessageId));
+
+    if (existing.length > 0) continue;
+
+    try {
+      const direction = record.direction === "Inbound" ? "Inbound" : "Outbound";
+      await db.insert(ringcentralFaxLogs).values({
+        userId,
+        rcMessageId,
+        direction,
+        fromNumber: record.from?.phoneNumber || undefined,
+        toNumber: record.to?.[0]?.phoneNumber || undefined,
+        contactName: record.from?.name || record.to?.[0]?.name || undefined,
+        pageCount: record.pgCnt || 0,
+        coverPageText: record.coverPageText || undefined,
+        status: record.messageStatus || record.faxResolution || "Unknown",
+        resolution: record.faxResolution || undefined,
+        sentAt: record.creationTime ? new Date(record.creationTime) : undefined,
+      });
+      synced++;
+    } catch {}
+  }
+
+  return synced;
 }

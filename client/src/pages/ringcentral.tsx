@@ -18,13 +18,19 @@ import {
   Phone, PhoneCall, PhoneIncoming, PhoneOutgoing, PhoneOff,
   MessageSquare, RefreshCw, Loader2, Link2, Link2Off,
   Send, Clock, BarChart3, Hash, Voicemail, Search, Building2, Users,
+  AlertTriangle, FileText, Upload, Plus, ArrowLeft,
 } from "lucide-react";
-import type { RingcentralCallLog, RingcentralSmsLog, RingcentralVoicemail } from "@shared/schema";
+import {
+  LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
+} from "recharts";
+import type { RingcentralCallLog, RingcentralSmsLog, RingcentralVoicemail, RingcentralFaxLog } from "@shared/schema";
 
 type RCStatus = {
   connected: boolean;
   rcUserId?: string;
   rcExtensionId?: string;
+  needsReauth?: boolean;
 };
 
 type RCPhoneNumber = {
@@ -32,6 +38,22 @@ type RCPhoneNumber = {
   usageType: string;
   type: string;
   label?: string;
+};
+
+type AnalyticsData = {
+  summary: {
+    totalCalls: number;
+    inbound: number;
+    outbound: number;
+    avgDuration: number;
+    completionRate: number;
+    totalSms: number;
+    totalDuration: number;
+  };
+  dailyVolume: { date: string; calls: number; sms: number; totalDuration: number }[];
+  resultDistribution: { name: string; value: number }[];
+  hourlyDistribution: { hour: number; calls: number }[];
+  directionBreakdown: { name: string; value: number }[];
 };
 
 export default function RingCentralPage() {
@@ -48,69 +70,62 @@ export default function RingCentralPage() {
   });
 
   const [connecting, setConnecting] = useState(false);
-  const popupRef = useRef<Window | null>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
-      if (popupRef.current && !popupRef.current.closed) popupRef.current.close();
-    };
-  }, []);
 
   const connectMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("GET", "/api/ringcentral/auth-url");
       const data = await res.json();
-
-      const w = 600, h = 700;
-      const left = window.screenX + (window.outerWidth - w) / 2;
-      const top = window.screenY + (window.outerHeight - h) / 2;
-      const popup = window.open(data.url, "rc_auth", `width=${w},height=${h},left=${left},top=${top},toolbar=no,menubar=no`);
-      if (!popup) throw new Error("Popup blocked. Please allow popups for this site.");
-
-      popupRef.current = popup;
-      setConnecting(true);
+      const authUrl = data.url;
 
       return new Promise<void>((resolve, reject) => {
-        pollRef.current = setInterval(async () => {
+        const popup = window.open(authUrl, "RingCentral Auth", "width=600,height=700");
+        if (!popup) {
+          reject(new Error("Popup blocked. Please allow popups for this site."));
+          return;
+        }
+
+        setConnecting(true);
+        const interval = setInterval(async () => {
           try {
             if (popup.closed) {
-              if (pollRef.current) clearInterval(pollRef.current);
+              clearInterval(interval);
               setConnecting(false);
-              reject(new Error("Authorization window was closed"));
+              reject(new Error("Auth window was closed"));
               return;
             }
-            const popupUrl = popup.location.href;
-            if (popupUrl && popupUrl.includes("code=")) {
-              if (pollRef.current) clearInterval(pollRef.current);
-              const params = new URLSearchParams(new URL(popupUrl).search);
-              const code = params.get("code");
-              const state = params.get("state");
+            const currentUrl = popup.location?.href;
+            if (currentUrl && currentUrl.includes("code=")) {
+              clearInterval(interval);
+              const urlParams = new URLSearchParams(popup.location.search);
+              const code = urlParams.get("code");
+              const state = urlParams.get("state");
               popup.close();
+              setConnecting(false);
 
               if (code && state) {
-                const cbRes = await fetch(`/api/ringcentral/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`);
-                if (!cbRes.ok) throw new Error("Failed to complete authorization");
-                queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/status"] });
-                queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/phone-numbers"] });
-                toast({ title: "RingCentral connected successfully" });
+                await apiRequest("GET", `/api/ringcentral/callback?code=${code}&state=${state}`);
+                resolve();
+              } else {
+                reject(new Error("Missing code or state"));
               }
-              setConnecting(false);
-              resolve();
             }
-          } catch (e: any) {
-            if (e.name === "SecurityError") return;
+          } catch {
           }
         }, 500);
+
+        setTimeout(() => {
+          clearInterval(interval);
+          setConnecting(false);
+          if (!popup.closed) popup.close();
+        }, 120000);
       });
     },
-    onError: (err: Error) => {
-      setConnecting(false);
-      if (err.message !== "Authorization window was closed") {
-        toast({ title: "Error", description: err.message, variant: "destructive" });
-      }
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/status"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/phone-numbers"] });
+      toast({ title: "Connected to RingCentral" });
     },
+    onError: (err: Error) => toast({ title: "Connection failed", description: err.message, variant: "destructive" }),
   });
 
   const disconnectMutation = useMutation({
@@ -119,10 +134,9 @@ export default function RingCentralPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/status"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/phone-numbers"] });
-      toast({ title: "RingCentral disconnected" });
+      toast({ title: "Disconnected from RingCentral" });
     },
-    onError: (err: Error) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+    onError: (err: Error) => toast({ title: "Disconnect failed", description: err.message, variant: "destructive" }),
   });
 
   const [reconnecting, setReconnecting] = useState(false);
@@ -131,16 +145,15 @@ export default function RingCentralPage() {
     try {
       await apiRequest("DELETE", "/api/ringcentral/disconnect");
       queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/status"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/phone-numbers"] });
       connectMutation.mutate();
-    } catch (err: any) {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+    } catch {
     } finally {
       setReconnecting(false);
     }
   };
 
   const defaultNumber = phoneNumbers?.[0]?.phoneNumber || "";
+  const showTabs = status?.connected || status?.needsReauth;
 
   return (
     <div className="p-3 sm:p-4 md:p-6 max-w-7xl mx-auto space-y-6">
@@ -150,7 +163,7 @@ export default function RingCentralPage() {
             <Phone className="w-6 h-6 text-primary" />
             RingCentral
           </h1>
-          <p className="text-muted-foreground text-sm mt-1">Manage calls, SMS, and phone integrations</p>
+          <p className="text-muted-foreground text-sm mt-1">Manage calls, SMS, fax, and phone integrations</p>
         </div>
       </div>
 
@@ -169,7 +182,7 @@ export default function RingCentralPage() {
 
       {status?.connected && (
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList data-testid="tabs-ringcentral">
+          <TabsList data-testid="tabs-ringcentral" className="flex-wrap h-auto gap-1">
             <TabsTrigger value="dialer" data-testid="tab-dialer">
               <PhoneCall className="w-4 h-4 mr-1" />
               Dialer
@@ -182,13 +195,17 @@ export default function RingCentralPage() {
               <MessageSquare className="w-4 h-4 mr-1" />
               SMS
             </TabsTrigger>
+            <TabsTrigger value="fax" data-testid="tab-fax">
+              <FileText className="w-4 h-4 mr-1" />
+              Fax
+            </TabsTrigger>
             <TabsTrigger value="voicemail" data-testid="tab-voicemail">
               <Voicemail className="w-4 h-4 mr-1" />
               Voicemail
             </TabsTrigger>
             <TabsTrigger value="stats" data-testid="tab-stats">
               <BarChart3 className="w-4 h-4 mr-1" />
-              Stats
+              Analytics
             </TabsTrigger>
           </TabsList>
 
@@ -202,6 +219,10 @@ export default function RingCentralPage() {
 
           <TabsContent value="sms">
             <SmsTab defaultNumber={defaultNumber} phoneNumbers={phoneNumbers || []} />
+          </TabsContent>
+
+          <TabsContent value="fax">
+            <FaxTab defaultNumber={defaultNumber} phoneNumbers={phoneNumbers || []} />
           </TabsContent>
 
           <TabsContent value="voicemail">
@@ -256,6 +277,8 @@ function ConnectionPanel({
         <CardTitle className="text-base flex items-center gap-2">
           {status?.connected ? (
             <Link2 className="w-4 h-4 text-green-500" />
+          ) : status?.needsReauth ? (
+            <AlertTriangle className="w-4 h-4 text-yellow-500" />
           ) : (
             <Link2Off className="w-4 h-4 text-muted-foreground" />
           )}
@@ -263,7 +286,24 @@ function ConnectionPanel({
         </CardTitle>
       </CardHeader>
       <CardContent>
-        {status?.connected ? (
+        {status?.needsReauth ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-3 flex-wrap">
+              <Badge variant="destructive" data-testid="badge-session-expired">Session Expired</Badge>
+            </div>
+            <p className="text-sm text-yellow-500/90">
+              Your RingCentral session has expired. Please reconnect to resume syncing calls, SMS, and fax.
+            </p>
+            <Button
+              onClick={onReconnect}
+              disabled={reconnectPending}
+              data-testid="button-reconnect-expired"
+            >
+              {reconnectPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-2" />}
+              Reconnect Account
+            </Button>
+          </div>
+        ) : status?.connected ? (
           <div className="space-y-3">
             <div className="flex items-center gap-3 flex-wrap">
               <Badge variant="default" data-testid="badge-connected">Connected</Badge>
@@ -316,7 +356,7 @@ function ConnectionPanel({
         ) : (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              Connect your RingCentral account to make calls, send SMS, and sync call logs.
+              Connect your RingCentral account to make calls, send SMS, fax, and sync call logs.
             </p>
             <Button
               onClick={onConnect}
@@ -343,127 +383,73 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
       await apiRequest("POST", "/api/ringcentral/call", { fromNumber, toNumber });
     },
     onSuccess: () => {
-      toast({ title: "Call initiated", description: `Calling ${toNumber}...` });
+      toast({ title: "Call initiated" });
     },
     onError: (err: Error) => toast({ title: "Call failed", description: err.message, variant: "destructive" }),
   });
 
-  const dialPad = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
-
-  const appendDigit = (digit: string) => {
-    setToNumber(prev => prev + digit);
-  };
-
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      <Card data-testid="card-dialer">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <PhoneCall className="w-4 h-4" />
-            Make a Call
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div>
-            <Label>From Number</Label>
-            {phoneNumbers.length > 0 ? (
-              <Select value={fromNumber} onValueChange={setFromNumber}>
-                <SelectTrigger data-testid="select-from-number">
-                  <SelectValue placeholder="Select number" />
-                </SelectTrigger>
-                <SelectContent>
-                  {phoneNumbers.map((pn, idx) => (
-                    <SelectItem key={idx} value={pn.phoneNumber}>
-                      {pn.phoneNumber} {pn.label ? `(${pn.label})` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <Input
-                value={fromNumber}
-                onChange={(e) => setFromNumber(e.target.value)}
-                placeholder="Your phone number"
-                data-testid="input-from-number"
-              />
-            )}
-          </div>
-
-          <div>
-            <Label>To Number</Label>
+    <Card data-testid="card-dialer">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base flex items-center gap-2">
+          <PhoneCall className="w-4 h-4" />
+          Make a Call
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div>
+          <Label>From Number</Label>
+          {phoneNumbers.length > 0 ? (
+            <Select value={fromNumber} onValueChange={setFromNumber}>
+              <SelectTrigger data-testid="select-dialer-from">
+                <SelectValue placeholder="Select number" />
+              </SelectTrigger>
+              <SelectContent>
+                {phoneNumbers.map((pn, idx) => (
+                  <SelectItem key={idx} value={pn.phoneNumber}>
+                    {pn.phoneNumber}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
             <Input
-              value={toNumber}
-              onChange={(e) => setToNumber(e.target.value)}
-              placeholder="Enter phone number"
-              data-testid="input-to-number"
+              value={fromNumber}
+              onChange={(e) => setFromNumber(e.target.value)}
+              placeholder="Your phone number"
+              data-testid="input-dialer-from"
             />
-          </div>
-
-          <div className="grid grid-cols-3 gap-2 max-w-[240px] mx-auto">
-            {dialPad.map(digit => (
-              <Button
-                key={digit}
-                variant="outline"
-                size="lg"
-                onClick={() => appendDigit(digit)}
-                data-testid={`button-dial-${digit}`}
-              >
-                {digit}
-              </Button>
-            ))}
-          </div>
-
-          <div className="flex gap-2">
-            <Button
-              className="flex-1"
-              onClick={() => callMutation.mutate()}
-              disabled={!toNumber || callMutation.isPending}
-              data-testid="button-call"
-            >
-              {callMutation.isPending ? (
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              ) : (
-                <PhoneCall className="w-4 h-4 mr-2" />
-              )}
-              Call
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => setToNumber("")}
-              data-testid="button-clear"
-            >
-              Clear
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card data-testid="card-quick-info">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Phone className="w-4 h-4" />
-            How It Works
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="text-sm text-muted-foreground space-y-2">
-            <p>RingOut calls work in two steps:</p>
-            <ol className="list-decimal list-inside space-y-1">
-              <li>RingCentral calls your <strong>From Number</strong></li>
-              <li>Once you answer, it connects you to the <strong>To Number</strong></li>
-            </ol>
-            <p className="mt-3">You can also enter numbers manually or use the dial pad.</p>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+          )}
+        </div>
+        <div>
+          <Label>To Number</Label>
+          <Input
+            value={toNumber}
+            onChange={(e) => setToNumber(e.target.value)}
+            placeholder="Phone number to call"
+            data-testid="input-dialer-to"
+          />
+        </div>
+        <Button
+          className="w-full"
+          onClick={() => callMutation.mutate()}
+          disabled={!toNumber || callMutation.isPending}
+          data-testid="button-make-call"
+        >
+          {callMutation.isPending ? (
+            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+          ) : (
+            <Phone className="w-4 h-4 mr-2" />
+          )}
+          Call
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
 
 function CallLogsTab() {
   const { toast } = useToast();
-  const [filterDirection, setFilterDirection] = useState("all");
-  const [filterDateRange, setFilterDateRange] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
 
   const { data: callLogs, isLoading } = useQuery<RingcentralCallLog[]>({
@@ -483,36 +469,21 @@ function CallLogsTab() {
 
   const filteredLogs = useMemo(() => {
     if (!callLogs) return [];
-    let filtered = callLogs;
+    if (!searchQuery) return callLogs;
+    const q = searchQuery.toLowerCase();
+    return callLogs.filter(c =>
+      c.contactName?.toLowerCase().includes(q) ||
+      c.fromNumber?.toLowerCase().includes(q) ||
+      c.toNumber?.toLowerCase().includes(q) ||
+      c.result?.toLowerCase().includes(q)
+    );
+  }, [callLogs, searchQuery]);
 
-    if (filterDirection !== "all") {
-      filtered = filtered.filter(l => l.direction === filterDirection);
-    }
-
-    if (filterDateRange !== "all") {
-      const now = new Date();
-      let cutoff: Date;
-      if (filterDateRange === "today") {
-        cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      } else if (filterDateRange === "7days") {
-        cutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-      } else {
-        cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-      }
-      filtered = filtered.filter(l => l.startTime && new Date(l.startTime) >= cutoff);
-    }
-
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      filtered = filtered.filter(l =>
-        (l.fromNumber && l.fromNumber.toLowerCase().includes(q)) ||
-        (l.toNumber && l.toNumber.toLowerCase().includes(q)) ||
-        (l.contactName && l.contactName.toLowerCase().includes(q))
-      );
-    }
-
-    return filtered;
-  }, [callLogs, filterDirection, filterDateRange, searchQuery]);
+  function formatDate(dateStr: string | Date | null | undefined): string {
+    if (!dateStr) return "-";
+    const d = new Date(dateStr);
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
 
   function formatDuration(seconds: number | null | undefined): string {
     if (!seconds) return "-";
@@ -521,68 +492,38 @@ function CallLogsTab() {
     return `${m}:${s.toString().padStart(2, "0")}`;
   }
 
-  function formatDate(dateStr: string | Date | null | undefined): string {
-    if (!dateStr) return "-";
-    const d = new Date(dateStr);
-    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
-  }
-
-  function resultBadgeVariant(result: string | null | undefined): "default" | "secondary" | "destructive" | "outline" {
-    if (!result) return "outline";
-    if (result.toLowerCase().includes("missed") || result.toLowerCase().includes("no answer")) return "destructive";
-    if (result.toLowerCase().includes("voicemail")) return "secondary";
-    return "outline";
-  }
-
   return (
     <Card data-testid="card-call-logs">
       <CardHeader className="pb-3">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <CardTitle className="text-base">Call Log</CardTitle>
-          <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Phone className="w-4 h-4" />
+            Call Logs
+          </CardTitle>
+          <div className="flex items-center gap-2">
             <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Search className="absolute left-2.5 top-2.5 h-3 w-3 text-muted-foreground" />
               <Input
-                placeholder="Search phone or contact..."
+                placeholder="Search..."
+                className="pl-8 h-8 w-40"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9 w-[200px]"
-                data-testid="input-rc-search"
+                data-testid="input-search-calls"
               />
             </div>
-            <Select value={filterDirection} onValueChange={setFilterDirection}>
-              <SelectTrigger className="w-[130px]" data-testid="filter-rc-direction">
-                <SelectValue placeholder="Direction" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Directions</SelectItem>
-                <SelectItem value="Inbound">Inbound</SelectItem>
-                <SelectItem value="Outbound">Outbound</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={filterDateRange} onValueChange={setFilterDateRange}>
-              <SelectTrigger className="w-[130px]" data-testid="filter-rc-date-range">
-                <SelectValue placeholder="Date Range" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Time</SelectItem>
-                <SelectItem value="today">Today</SelectItem>
-                <SelectItem value="7days">Last 7 Days</SelectItem>
-                <SelectItem value="30days">Last 30 Days</SelectItem>
-              </SelectContent>
-            </Select>
             <Button
               variant="outline"
+              size="sm"
               onClick={() => syncMutation.mutate()}
               disabled={syncMutation.isPending}
               data-testid="button-sync-calls"
             >
               {syncMutation.isPending ? (
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                <Loader2 className="w-3 h-3 mr-1 animate-spin" />
               ) : (
-                <RefreshCw className="w-4 h-4 mr-2" />
+                <RefreshCw className="w-3 h-3 mr-1" />
               )}
-              Sync Now
+              Sync
             </Button>
           </div>
         </div>
@@ -592,50 +533,41 @@ function CallLogsTab() {
           <div className="space-y-2">
             {[1, 2, 3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
           </div>
-        ) : !filteredLogs.length ? (
+        ) : !filteredLogs?.length ? (
           <div className="text-center py-12">
             <Phone className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
-            <p className="text-muted-foreground">{searchQuery || filterDirection !== "all" || filterDateRange !== "all" ? "No matching calls found" : "No call logs found"}</p>
-            {!searchQuery && filterDirection === "all" && filterDateRange === "all" && (
-              <Button
-                variant="outline"
-                className="mt-3"
-                onClick={() => syncMutation.mutate()}
-                disabled={syncMutation.isPending}
-                data-testid="button-sync-first"
-              >
-                <RefreshCw className="w-4 h-4 mr-2" />
-                Sync Call Logs
-              </Button>
-            )}
+            <p className="text-muted-foreground">No call logs found</p>
+            <Button
+              variant="outline"
+              className="mt-3"
+              onClick={() => syncMutation.mutate()}
+              disabled={syncMutation.isPending}
+              data-testid="button-sync-first"
+            >
+              <RefreshCw className="w-4 h-4 mr-2" />
+              Sync Call Logs
+            </Button>
           </div>
         ) : (
-          <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
+          <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Date</TableHead>
                   <TableHead>Direction</TableHead>
+                  <TableHead>Contact</TableHead>
                   <TableHead>From</TableHead>
                   <TableHead>To</TableHead>
-                  <TableHead>Contact</TableHead>
-                  <TableHead>Linked</TableHead>
                   <TableHead>Duration</TableHead>
                   <TableHead>Result</TableHead>
-                  <TableHead>Recording</TableHead>
+                  <TableHead>Time</TableHead>
+                  <TableHead>AI</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredLogs.map(log => (
-                  <TableRow key={log.id} data-testid={`row-rc-call-${log.id}`}>
-                    <TableCell className="text-sm whitespace-nowrap" data-testid={`text-rc-call-date-${log.id}`}>
-                      {formatDate(log.startTime)}
-                    </TableCell>
+                  <TableRow key={log.id} data-testid={`row-call-${log.id}`}>
                     <TableCell>
-                      <Badge
-                        variant={log.direction === "Inbound" ? "default" : "secondary"}
-                        data-testid={`badge-rc-direction-${log.id}`}
-                      >
+                      <Badge variant={log.direction === "Inbound" ? "default" : "secondary"}>
                         {log.direction === "Inbound" ? (
                           <PhoneIncoming className="w-3 h-3 mr-1" />
                         ) : (
@@ -644,59 +576,26 @@ function CallLogsTab() {
                         {log.direction}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-sm" data-testid={`text-rc-from-${log.id}`}>
-                      {log.fromNumber || "-"}
-                    </TableCell>
-                    <TableCell className="text-sm" data-testid={`text-rc-to-${log.id}`}>
-                      {log.toNumber || "-"}
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {log.contactName || "-"}
-                    </TableCell>
+                    <TableCell className="font-medium">{log.contactName || "-"}</TableCell>
+                    <TableCell className="text-xs">{log.fromNumber || "-"}</TableCell>
+                    <TableCell className="text-xs">{log.toNumber || "-"}</TableCell>
+                    <TableCell>{formatDuration(log.duration)}</TableCell>
                     <TableCell>
-                      <div className="flex flex-col gap-0.5">
-                        {log.linkedSetterId && (
-                          <Badge variant="outline" className="text-xs whitespace-nowrap" data-testid={`badge-linked-setter-${log.id}`}>
-                            <Users className="w-3 h-3 mr-1" />
-                            Setter #{log.linkedSetterId}
-                          </Badge>
-                        )}
-                        {log.linkedAccountId && (
-                          <Badge variant="outline" className="text-xs whitespace-nowrap" data-testid={`badge-linked-account-${log.id}`}>
-                            <Building2 className="w-3 h-3 mr-1" />
-                            Account #{log.linkedAccountId}
-                          </Badge>
-                        )}
-                        {log.linkedPartnerId && (
-                          <Badge variant="outline" className="text-xs whitespace-nowrap" data-testid={`badge-linked-partner-${log.id}`}>
-                            <Link2 className="w-3 h-3 mr-1" />
-                            Partner #{log.linkedPartnerId}
-                          </Badge>
-                        )}
-                        {!log.linkedSetterId && !log.linkedAccountId && !log.linkedPartnerId && (
-                          <span className="text-xs text-muted-foreground">-</span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-sm" data-testid={`text-rc-duration-${log.id}`}>
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-3 h-3 text-muted-foreground" />
-                        {formatDuration(log.duration)}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={resultBadgeVariant(log.result)} data-testid={`badge-rc-result-${log.id}`}>
-                        {log.result || "Unknown"}
+                      <Badge variant="outline" className="text-xs">
+                        {log.result || "-"}
                       </Badge>
                     </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {formatDate(log.startTime)}
+                    </TableCell>
                     <TableCell>
-                      {log.recordingUrl ? (
-                        <audio controls preload="none" className="h-8 max-w-[180px]" data-testid={`audio-recording-${log.id}`}>
-                          <source src={`/api/ringcentral/recordings/${log.id}/audio`} />
-                        </audio>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">-</span>
-                      )}
+                      {log.aiProcessing ? (
+                        <Loader2 className="w-3 h-3 animate-spin text-primary" />
+                      ) : log.aiNotes ? (
+                        <Badge variant="outline" className="text-xs text-green-500">Ready</Badge>
+                      ) : log.recordingUrl ? (
+                        <Badge variant="outline" className="text-xs">Has Recording</Badge>
+                      ) : null}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -712,25 +611,67 @@ function CallLogsTab() {
 function SmsTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneNumbers: RCPhoneNumber[] }) {
   const { toast } = useToast();
   const [fromNumber, setFromNumber] = useState(defaultNumber);
-  const [toNumber, setToNumber] = useState("");
-  const [messageText, setMessageText] = useState("");
+  const [selectedContact, setSelectedContact] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState("");
+  const [showCompose, setShowCompose] = useState(false);
+  const [composeToNumber, setComposeToNumber] = useState("");
+  const [composeMessage, setComposeMessage] = useState("");
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const { data: smsLogs, isLoading } = useQuery<RingcentralSmsLog[]>({
     queryKey: ["/api/ringcentral/sms-logs"],
   });
 
   const sendMutation = useMutation({
-    mutationFn: async () => {
-      await apiRequest("POST", "/api/ringcentral/sms", { fromNumber, toNumber, text: messageText });
+    mutationFn: async (params: { toNumber: string; text: string }) => {
+      await apiRequest("POST", "/api/ringcentral/sms", { fromNumber, toNumber: params.toNumber, text: params.text });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/sms-logs"] });
       toast({ title: "SMS sent" });
-      setMessageText("");
-      setToNumber("");
+      setReplyText("");
+      setComposeMessage("");
+      setComposeToNumber("");
+      setShowCompose(false);
     },
     onError: (err: Error) => toast({ title: "SMS failed", description: err.message, variant: "destructive" }),
   });
+
+  const conversations = useMemo(() => {
+    if (!smsLogs) return [];
+    const grouped: Record<string, RingcentralSmsLog[]> = {};
+    for (const sms of smsLogs) {
+      const contactPhone = sms.direction === "Inbound" ? (sms.fromNumber || "Unknown") : (sms.toNumber || "Unknown");
+      if (!grouped[contactPhone]) grouped[contactPhone] = [];
+      grouped[contactPhone].push(sms);
+    }
+    return Object.entries(grouped)
+      .map(([phone, messages]) => {
+        const sorted = [...messages].sort((a, b) => {
+          const ta = a.sentAt ? new Date(a.sentAt).getTime() : 0;
+          const tb = b.sentAt ? new Date(b.sentAt).getTime() : 0;
+          return ta - tb;
+        });
+        const lastMsg = sorted[sorted.length - 1];
+        const contactName = messages.find(m => m.contactName)?.contactName || null;
+        return { phone, contactName, messages: sorted, lastMessage: lastMsg };
+      })
+      .sort((a, b) => {
+        const ta = a.lastMessage?.sentAt ? new Date(a.lastMessage.sentAt).getTime() : 0;
+        const tb = b.lastMessage?.sentAt ? new Date(b.lastMessage.sentAt).getTime() : 0;
+        return tb - ta;
+      });
+  }, [smsLogs]);
+
+  const activeConversation = useMemo(() => {
+    return conversations.find(c => c.phone === selectedContact) || null;
+  }, [conversations, selectedContact]);
+
+  useEffect(() => {
+    if (messagesEndRef.current) {
+      messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [activeConversation?.messages.length]);
 
   function formatDate(dateStr: string | Date | null | undefined): string {
     if (!dateStr) return "-";
@@ -738,138 +679,196 @@ function SmsTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneN
     return d.toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   }
 
+  function formatTime(dateStr: string | Date | null | undefined): string {
+    if (!dateStr) return "";
+    return new Date(dateStr).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  }
+
+  if (isLoading) {
+    return (
+      <div className="space-y-2">
+        {[1, 2, 3].map(i => <Skeleton key={i} className="h-16 w-full" />)}
+      </div>
+    );
+  }
+
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      <Card data-testid="card-sms-compose">
-        <CardHeader className="pb-3">
+    <Card data-testid="card-sms-threaded">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between">
           <CardTitle className="text-base flex items-center gap-2">
-            <Send className="w-4 h-4" />
-            Send SMS
+            <MessageSquare className="w-4 h-4" />
+            SMS Messages
           </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div>
-            <Label>From Number</Label>
-            {phoneNumbers.length > 0 ? (
-              <Select value={fromNumber} onValueChange={setFromNumber}>
-                <SelectTrigger data-testid="select-sms-from">
-                  <SelectValue placeholder="Select number" />
-                </SelectTrigger>
-                <SelectContent>
-                  {phoneNumbers.map((pn, idx) => (
-                    <SelectItem key={idx} value={pn.phoneNumber}>
-                      {pn.phoneNumber} {pn.label ? `(${pn.label})` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <Input
-                value={fromNumber}
-                onChange={(e) => setFromNumber(e.target.value)}
-                placeholder="Your phone number"
-                data-testid="input-sms-from"
-              />
-            )}
-          </div>
-
-          <div>
-            <Label>To Number</Label>
-            <Input
-              value={toNumber}
-              onChange={(e) => setToNumber(e.target.value)}
-              placeholder="Recipient phone number"
-              data-testid="input-sms-to"
-            />
-          </div>
-
-          <div>
-            <Label>Message</Label>
-            <Textarea
-              value={messageText}
-              onChange={(e) => setMessageText(e.target.value)}
-              placeholder="Type your message..."
-              className="resize-none"
-              rows={4}
-              data-testid="textarea-sms-message"
-            />
-          </div>
-
-          <Button
-            className="w-full"
-            onClick={() => sendMutation.mutate()}
-            disabled={!toNumber || !messageText || sendMutation.isPending}
-            data-testid="button-send-sms"
-          >
-            {sendMutation.isPending ? (
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-            ) : (
-              <Send className="w-4 h-4 mr-2" />
-            )}
-            Send SMS
-          </Button>
-        </CardContent>
-      </Card>
-
-      <Card data-testid="card-sms-history">
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-base flex items-center gap-2">
-              <MessageSquare className="w-4 h-4" />
-              SMS History
-            </CardTitle>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={() => setShowCompose(true)} data-testid="button-new-sms">
+              <Plus className="w-3 h-3 mr-1" /> New
+            </Button>
             <SyncSmsButton />
           </div>
-        </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <div className="space-y-2">
-              {[1, 2, 3].map(i => <Skeleton key={i} className="h-16 w-full" />)}
+        </div>
+      </CardHeader>
+      <CardContent>
+        {showCompose && (
+          <div className="border rounded-md p-4 mb-4 space-y-3" data-testid="card-sms-compose">
+            <div className="flex items-center justify-between">
+              <Label className="font-medium">New Conversation</Label>
+              <Button variant="ghost" size="sm" onClick={() => setShowCompose(false)}>Cancel</Button>
             </div>
-          ) : !smsLogs?.length ? (
-            <div className="text-center py-8">
-              <MessageSquare className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
-              <p className="text-sm text-muted-foreground">No SMS history</p>
+            <div>
+              <Label className="text-xs">From</Label>
+              {phoneNumbers.length > 0 ? (
+                <Select value={fromNumber} onValueChange={setFromNumber}>
+                  <SelectTrigger data-testid="select-compose-from"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {phoneNumbers.map((pn, idx) => (
+                      <SelectItem key={idx} value={pn.phoneNumber}>{pn.phoneNumber}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input value={fromNumber} onChange={(e) => setFromNumber(e.target.value)} data-testid="input-compose-from" />
+              )}
             </div>
-          ) : (
-            <div className="space-y-3 max-h-[500px] overflow-y-auto">
-              {smsLogs.map(sms => (
+            <div>
+              <Label className="text-xs">To</Label>
+              <Input
+                value={composeToNumber}
+                onChange={(e) => setComposeToNumber(e.target.value)}
+                placeholder="Recipient phone number"
+                data-testid="input-compose-to"
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Message</Label>
+              <Textarea
+                value={composeMessage}
+                onChange={(e) => setComposeMessage(e.target.value)}
+                placeholder="Type your message..."
+                rows={3}
+                data-testid="textarea-compose-message"
+              />
+            </div>
+            <Button
+              className="w-full"
+              onClick={() => sendMutation.mutate({ toNumber: composeToNumber, text: composeMessage })}
+              disabled={!composeToNumber || !composeMessage || sendMutation.isPending}
+              data-testid="button-send-compose"
+            >
+              {sendMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
+              Send
+            </Button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-0 md:gap-4 min-h-[400px]">
+          <div className="md:col-span-1 border-r md:border-r md:pr-4 space-y-1 max-h-[500px] overflow-y-auto" data-testid="sms-conversation-list">
+            {conversations.length === 0 ? (
+              <div className="text-center py-8">
+                <MessageSquare className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
+                <p className="text-sm text-muted-foreground">No conversations</p>
+              </div>
+            ) : (
+              conversations.map(conv => (
                 <div
-                  key={sms.id}
-                  className="border rounded-md p-3 space-y-1"
-                  data-testid={`card-sms-${sms.id}`}
+                  key={conv.phone}
+                  className={`p-3 rounded-md cursor-pointer hover:bg-muted/50 transition-colors ${selectedContact === conv.phone ? "bg-muted" : ""}`}
+                  onClick={() => setSelectedContact(conv.phone)}
+                  data-testid={`conv-${conv.phone}`}
                 >
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <Badge
-                      variant={sms.direction === "Inbound" ? "default" : "secondary"}
-                      data-testid={`badge-sms-direction-${sms.id}`}
-                    >
-                      {sms.direction === "Inbound" ? (
-                        <PhoneIncoming className="w-3 h-3 mr-1" />
-                      ) : (
-                        <PhoneOutgoing className="w-3 h-3 mr-1" />
-                      )}
-                      {sms.direction}
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">{formatDate(sms.sentAt)}</span>
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-sm truncate">
+                      {conv.contactName || conv.phone}
+                    </span>
+                    <span className="text-[10px] text-muted-foreground">{formatDate(conv.lastMessage?.sentAt)}</span>
                   </div>
-                  <div className="text-xs text-muted-foreground">
-                    {sms.fromNumber} &rarr; {sms.toNumber}
-                    {sms.contactName && <span className="ml-2">({sms.contactName})</span>}
-                  </div>
-                  <p className="text-sm" data-testid={`text-sms-content-${sms.id}`}>{sms.messageText}</p>
-                  {sms.status && (
-                    <Badge variant="outline" className="text-xs" data-testid={`badge-sms-status-${sms.id}`}>
-                      {sms.status}
-                    </Badge>
+                  {conv.contactName && (
+                    <span className="text-[10px] text-muted-foreground">{conv.phone}</span>
                   )}
+                  <p className="text-xs text-muted-foreground truncate mt-0.5">
+                    {conv.lastMessage?.direction === "Outbound" ? "You: " : ""}
+                    {conv.lastMessage?.messageText || ""}
+                  </p>
                 </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+              ))
+            )}
+          </div>
+
+          <div className="md:col-span-2 flex flex-col" data-testid="sms-message-pane">
+            {!selectedContact ? (
+              <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm">
+                Select a conversation to view messages
+              </div>
+            ) : activeConversation ? (
+              <>
+                <div className="flex items-center gap-2 pb-3 border-b mb-3">
+                  <Button variant="ghost" size="sm" className="md:hidden" onClick={() => setSelectedContact(null)}>
+                    <ArrowLeft className="w-4 h-4" />
+                  </Button>
+                  <div>
+                    <p className="font-medium text-sm">{activeConversation.contactName || activeConversation.phone}</p>
+                    {activeConversation.contactName && (
+                      <p className="text-xs text-muted-foreground">{activeConversation.phone}</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex-1 overflow-y-auto max-h-[350px] space-y-2 pr-2" data-testid="sms-messages">
+                  {activeConversation.messages.map(msg => (
+                    <div
+                      key={msg.id}
+                      className={`flex ${msg.direction === "Outbound" ? "justify-end" : "justify-start"}`}
+                      data-testid={`msg-${msg.id}`}
+                    >
+                      <div
+                        className={`max-w-[80%] rounded-lg px-3 py-2 ${
+                          msg.direction === "Outbound"
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-muted"
+                        }`}
+                      >
+                        <p className="text-sm">{msg.messageText}</p>
+                        <div className={`flex items-center gap-1 mt-1 ${msg.direction === "Outbound" ? "justify-end" : ""}`}>
+                          <span className="text-[10px] opacity-70">{formatTime(msg.sentAt)}</span>
+                          {msg.direction === "Outbound" && msg.status && (
+                            <span className="text-[10px] opacity-70">{msg.status}</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  <div ref={messagesEndRef} />
+                </div>
+
+                <div className="flex items-center gap-2 pt-3 border-t mt-3">
+                  <Input
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder="Type a reply..."
+                    className="flex-1"
+                    data-testid="input-reply"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey && replyText.trim()) {
+                        e.preventDefault();
+                        sendMutation.mutate({ toNumber: activeConversation.phone, text: replyText });
+                      }
+                    }}
+                  />
+                  <Button
+                    size="sm"
+                    onClick={() => sendMutation.mutate({ toNumber: activeConversation.phone, text: replyText })}
+                    disabled={!replyText.trim() || sendMutation.isPending}
+                    data-testid="button-send-reply"
+                  >
+                    {sendMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  </Button>
+                </div>
+              </>
+            ) : null}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -901,6 +900,210 @@ function SyncSmsButton() {
       )}
       Sync
     </Button>
+  );
+}
+
+function FaxTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneNumbers: RCPhoneNumber[] }) {
+  const { toast } = useToast();
+  const [toNumber, setToNumber] = useState("");
+  const [coverPageText, setCoverPageText] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const { data: faxLogs, isLoading } = useQuery<RingcentralFaxLog[]>({
+    queryKey: ["/api/ringcentral/fax-logs"],
+  });
+
+  const sendMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedFile) throw new Error("File is required");
+      const formData = new FormData();
+      formData.append("toNumber", toNumber);
+      formData.append("coverPageText", coverPageText);
+      formData.append("file", selectedFile);
+      const res = await fetch("/api/ringcentral/fax", {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.message || "Fax send failed");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/fax-logs"] });
+      toast({ title: "Fax queued for sending" });
+      setToNumber("");
+      setCoverPageText("");
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    },
+    onError: (err: Error) => toast({ title: "Fax failed", description: err.message, variant: "destructive" }),
+  });
+
+  const syncMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/ringcentral/sync-fax");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/fax-logs"] });
+      toast({ title: "Fax logs synced" });
+    },
+    onError: (err: Error) => toast({ title: "Sync failed", description: err.message, variant: "destructive" }),
+  });
+
+  function formatDate(dateStr: string | Date | null | undefined): string {
+    if (!dateStr) return "-";
+    const d = new Date(dateStr);
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <Card data-testid="card-fax-compose">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base flex items-center gap-2">
+            <FileText className="w-4 h-4" />
+            Send Fax
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div>
+            <Label>To Fax Number</Label>
+            <Input
+              value={toNumber}
+              onChange={(e) => setToNumber(e.target.value)}
+              placeholder="Recipient fax number"
+              data-testid="input-fax-to"
+            />
+          </div>
+
+          <div>
+            <Label>Cover Page Text</Label>
+            <Textarea
+              value={coverPageText}
+              onChange={(e) => setCoverPageText(e.target.value)}
+              placeholder="Cover page text (optional)"
+              className="resize-none"
+              rows={3}
+              data-testid="textarea-fax-cover"
+            />
+          </div>
+
+          <div>
+            <Label>Attachment</Label>
+            <div className="mt-1">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.tiff,.tif,.doc,.docx,.png,.jpg,.jpeg"
+                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                className="text-sm file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-sm file:bg-primary file:text-primary-foreground hover:file:bg-primary/90 cursor-pointer"
+                data-testid="input-fax-file"
+              />
+            </div>
+            {selectedFile && (
+              <p className="text-xs text-muted-foreground mt-1">
+                {selectedFile.name} ({(selectedFile.size / 1024).toFixed(1)} KB)
+              </p>
+            )}
+          </div>
+
+          <Button
+            className="w-full"
+            onClick={() => sendMutation.mutate()}
+            disabled={!toNumber || !selectedFile || sendMutation.isPending}
+            data-testid="button-send-fax"
+          >
+            {sendMutation.isPending ? (
+              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+            ) : (
+              <Send className="w-4 h-4 mr-2" />
+            )}
+            Send Fax
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card data-testid="card-fax-history">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-base flex items-center gap-2">
+              <FileText className="w-4 h-4" />
+              Fax History
+            </CardTitle>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => syncMutation.mutate()}
+              disabled={syncMutation.isPending}
+              data-testid="button-sync-fax"
+            >
+              {syncMutation.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <RefreshCw className="w-3 h-3 mr-1" />}
+              Sync
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {isLoading ? (
+            <div className="space-y-2">
+              {[1, 2, 3].map(i => <Skeleton key={i} className="h-16 w-full" />)}
+            </div>
+          ) : !faxLogs?.length ? (
+            <div className="text-center py-8">
+              <FileText className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
+              <p className="text-sm text-muted-foreground">No fax history</p>
+            </div>
+          ) : (
+            <div className="space-y-3 max-h-[500px] overflow-y-auto">
+              {faxLogs.map(fax => (
+                <div
+                  key={fax.id}
+                  className="border rounded-md p-3 space-y-1"
+                  data-testid={`card-fax-${fax.id}`}
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <Badge
+                      variant={fax.direction === "Inbound" ? "default" : "secondary"}
+                      data-testid={`badge-fax-direction-${fax.id}`}
+                    >
+                      {fax.direction === "Inbound" ? (
+                        <PhoneIncoming className="w-3 h-3 mr-1" />
+                      ) : (
+                        <PhoneOutgoing className="w-3 h-3 mr-1" />
+                      )}
+                      {fax.direction}
+                    </Badge>
+                    <span className="text-xs text-muted-foreground">{formatDate(fax.sentAt)}</span>
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {fax.fromNumber && <span>From: {fax.fromNumber}</span>}
+                    {fax.fromNumber && fax.toNumber && <span> &rarr; </span>}
+                    {fax.toNumber && <span>To: {fax.toNumber}</span>}
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {fax.pageCount !== null && fax.pageCount !== undefined && (
+                      <Badge variant="outline" className="text-xs">{fax.pageCount} page{fax.pageCount !== 1 ? "s" : ""}</Badge>
+                    )}
+                    {fax.status && (
+                      <Badge variant="outline" className="text-xs">{fax.status}</Badge>
+                    )}
+                    {fax.resolution && (
+                      <Badge variant="outline" className="text-xs">{fax.resolution}</Badge>
+                    )}
+                  </div>
+                  {fax.coverPageText && (
+                    <p className="text-xs text-muted-foreground mt-1 truncate">Cover: {fax.coverPageText}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 
@@ -1024,46 +1227,27 @@ function VoicemailTab() {
   );
 }
 
+const CHART_COLORS = ["hsl(0, 78%, 50%)", "hsl(220, 70%, 50%)", "hsl(140, 60%, 45%)", "hsl(45, 90%, 50%)", "hsl(280, 60%, 50%)", "hsl(30, 80%, 50%)", "hsl(190, 70%, 45%)", "hsl(340, 70%, 50%)"];
+
 function StatsTab() {
-  const { data: callLogs, isLoading: callsLoading } = useQuery<RingcentralCallLog[]>({
-    queryKey: ["/api/ringcentral/call-logs"],
-  });
-
-  const { data: smsLogs, isLoading: smsLoading } = useQuery<RingcentralSmsLog[]>({
-    queryKey: ["/api/ringcentral/sms-logs"],
-  });
-
-  const stats = useMemo(() => {
-    if (!callLogs) return null;
-
-    const totalCalls = callLogs.length;
-    const inbound = callLogs.filter(c => c.direction === "Inbound").length;
-    const outbound = callLogs.filter(c => c.direction === "Outbound").length;
-    const totalDuration = callLogs.reduce((sum, c) => sum + (c.duration || 0), 0);
-    const avgDuration = totalCalls > 0 ? Math.round(totalDuration / totalCalls) : 0;
-    const completed = callLogs.filter(c => c.result?.toLowerCase().includes("accept") || c.result?.toLowerCase().includes("call connected")).length;
-    const missed = callLogs.filter(c => c.result?.toLowerCase().includes("missed") || c.result?.toLowerCase().includes("no answer")).length;
-    const voicemail = callLogs.filter(c => c.result?.toLowerCase().includes("voicemail")).length;
-
-    const resultBreakdown: Record<string, number> = {};
-    callLogs.forEach(c => {
-      const r = c.result || "Unknown";
-      resultBreakdown[r] = (resultBreakdown[r] || 0) + 1;
-    });
-
+  const [dateRange, setDateRange] = useState<{ from: string; to: string }>(() => {
+    const to = new Date();
+    const from = new Date();
+    from.setDate(from.getDate() - 30);
     return {
-      totalCalls,
-      inbound,
-      outbound,
-      totalDuration,
-      avgDuration,
-      completed,
-      missed,
-      voicemail,
-      totalSms: smsLogs?.length || 0,
-      resultBreakdown,
+      from: from.toISOString().split("T")[0],
+      to: to.toISOString().split("T")[0],
     };
-  }, [callLogs, smsLogs]);
+  });
+
+  const { data: analytics, isLoading } = useQuery<AnalyticsData>({
+    queryKey: ["/api/ringcentral/analytics", dateRange.from, dateRange.to],
+    queryFn: async () => {
+      const res = await fetch(`/api/ringcentral/analytics?from=${dateRange.from}&to=${dateRange.to}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load analytics");
+      return res.json();
+    },
+  });
 
   function formatDuration(seconds: number): string {
     const m = Math.floor(seconds / 60);
@@ -1071,112 +1255,214 @@ function StatsTab() {
     return `${m}:${s.toString().padStart(2, "0")}`;
   }
 
-  if (callsLoading || smsLoading) {
+  if (isLoading) {
     return (
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
-        {[1, 2, 3, 4, 5].map(i => <Skeleton key={i} className="h-24" />)}
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+          {[1, 2, 3, 4, 5, 6].map(i => <Skeleton key={i} className="h-24" />)}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Skeleton className="h-64" />
+          <Skeleton className="h-64" />
+        </div>
       </div>
     );
   }
 
-  if (!stats) return null;
+  if (!analytics) return null;
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
-        <Card data-testid="stat-rc-total-calls">
+      <Card>
+        <CardContent className="p-4">
+          <div className="flex items-center gap-3 flex-wrap">
+            <Label className="text-sm">Date Range:</Label>
+            <Input
+              type="date"
+              value={dateRange.from}
+              onChange={(e) => setDateRange(prev => ({ ...prev, from: e.target.value }))}
+              className="w-auto h-8"
+              data-testid="input-analytics-from"
+            />
+            <span className="text-muted-foreground">to</span>
+            <Input
+              type="date"
+              value={dateRange.to}
+              onChange={(e) => setDateRange(prev => ({ ...prev, to: e.target.value }))}
+              className="w-auto h-8"
+              data-testid="input-analytics-to"
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+        <Card data-testid="stat-total-calls">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-1">
               <Phone className="w-4 h-4 text-muted-foreground" />
               <span className="text-xs text-muted-foreground font-medium">Total Calls</span>
             </div>
-            <p className="text-2xl font-bold">{stats.totalCalls}</p>
+            <p className="text-2xl font-bold">{analytics.summary.totalCalls}</p>
           </CardContent>
         </Card>
-        <Card data-testid="stat-rc-inbound">
+        <Card data-testid="stat-inbound">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-1">
               <PhoneIncoming className="w-4 h-4 text-green-500" />
               <span className="text-xs text-muted-foreground font-medium">Inbound</span>
             </div>
-            <p className="text-2xl font-bold text-green-500">{stats.inbound}</p>
+            <p className="text-2xl font-bold text-green-500">{analytics.summary.inbound}</p>
           </CardContent>
         </Card>
-        <Card data-testid="stat-rc-outbound">
+        <Card data-testid="stat-outbound">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-1">
               <PhoneOutgoing className="w-4 h-4 text-blue-500" />
               <span className="text-xs text-muted-foreground font-medium">Outbound</span>
             </div>
-            <p className="text-2xl font-bold text-blue-500">{stats.outbound}</p>
+            <p className="text-2xl font-bold text-blue-500">{analytics.summary.outbound}</p>
           </CardContent>
         </Card>
-        <Card data-testid="stat-rc-avg-duration">
+        <Card data-testid="stat-avg-duration">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-1">
               <Clock className="w-4 h-4 text-muted-foreground" />
               <span className="text-xs text-muted-foreground font-medium">Avg Duration</span>
             </div>
-            <p className="text-2xl font-bold">{formatDuration(stats.avgDuration)}</p>
+            <p className="text-2xl font-bold">{formatDuration(analytics.summary.avgDuration)}</p>
           </CardContent>
         </Card>
-        <Card data-testid="stat-rc-total-sms">
+        <Card data-testid="stat-completion-rate">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-1">
+              <BarChart3 className="w-4 h-4 text-muted-foreground" />
+              <span className="text-xs text-muted-foreground font-medium">Completion</span>
+            </div>
+            <p className="text-2xl font-bold">{analytics.summary.completionRate}%</p>
+          </CardContent>
+        </Card>
+        <Card data-testid="stat-total-sms">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-1">
               <MessageSquare className="w-4 h-4 text-muted-foreground" />
               <span className="text-xs text-muted-foreground font-medium">Total SMS</span>
             </div>
-            <p className="text-2xl font-bold">{stats.totalSms}</p>
+            <p className="text-2xl font-bold">{analytics.summary.totalSms}</p>
           </CardContent>
         </Card>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card data-testid="stat-rc-call-results">
+        <Card data-testid="chart-daily-volume">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium flex items-center gap-2">
-              <Hash className="w-4 h-4" />
-              Call Results
-            </CardTitle>
+            <CardTitle className="text-sm font-medium">Daily Call & SMS Volume</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex flex-wrap gap-1.5">
-              {Object.entries(stats.resultBreakdown).map(([result, count]) => (
-                <Badge key={result} variant="secondary" className="text-xs" data-testid={`badge-result-${result}`}>
-                  {result}: {count}
-                </Badge>
-              ))}
-              {Object.keys(stats.resultBreakdown).length === 0 && (
-                <span className="text-xs text-muted-foreground">No data</span>
-              )}
-            </div>
+            {analytics.dailyVolume.length === 0 ? (
+              <div className="h-48 flex items-center justify-center text-sm text-muted-foreground">No data for selected period</div>
+            ) : (
+              <ResponsiveContainer width="100%" height={250}>
+                <LineChart data={analytics.dailyVolume}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                  <XAxis dataKey="date" tick={{ fontSize: 10 }} stroke="hsl(var(--muted-foreground))" tickFormatter={(v) => v.slice(5)} />
+                  <YAxis tick={{ fontSize: 10 }} stroke="hsl(var(--muted-foreground))" />
+                  <Tooltip contentStyle={{ backgroundColor: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: "6px", color: "hsl(var(--foreground))" }} />
+                  <Legend />
+                  <Line type="monotone" dataKey="calls" stroke="hsl(0, 78%, 50%)" strokeWidth={2} name="Calls" dot={false} />
+                  <Line type="monotone" dataKey="sms" stroke="hsl(220, 70%, 50%)" strokeWidth={2} name="SMS" dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            )}
           </CardContent>
         </Card>
 
-        <Card data-testid="stat-rc-summary">
+        <Card data-testid="chart-direction-breakdown">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium flex items-center gap-2">
-              <BarChart3 className="w-4 h-4" />
-              Summary
-            </CardTitle>
+            <CardTitle className="text-sm font-medium">Call Direction Breakdown</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Completed Calls</span>
-              <Badge variant="outline">{stats.completed}</Badge>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Missed Calls</span>
-              <Badge variant="outline">{stats.missed}</Badge>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Voicemail</span>
-              <Badge variant="outline">{stats.voicemail}</Badge>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Total Call Time</span>
-              <Badge variant="outline">{formatDuration(stats.totalDuration)}</Badge>
-            </div>
+          <CardContent>
+            {analytics.summary.totalCalls === 0 ? (
+              <div className="h-48 flex items-center justify-center text-sm text-muted-foreground">No calls in selected period</div>
+            ) : (
+              <ResponsiveContainer width="100%" height={250}>
+                <PieChart>
+                  <Pie
+                    data={analytics.directionBreakdown}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    outerRadius={80}
+                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  >
+                    <Cell fill="hsl(140, 60%, 45%)" />
+                    <Cell fill="hsl(220, 70%, 50%)" />
+                  </Pie>
+                  <Tooltip contentStyle={{ backgroundColor: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: "6px", color: "hsl(var(--foreground))" }} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card data-testid="chart-results">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Call Results Distribution</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {analytics.resultDistribution.length === 0 ? (
+              <div className="h-48 flex items-center justify-center text-sm text-muted-foreground">No data</div>
+            ) : (
+              <ResponsiveContainer width="100%" height={250}>
+                <BarChart data={analytics.resultDistribution} layout="vertical">
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                  <XAxis type="number" tick={{ fontSize: 10 }} stroke="hsl(var(--muted-foreground))" />
+                  <YAxis dataKey="name" type="category" width={100} tick={{ fontSize: 10 }} stroke="hsl(var(--muted-foreground))" />
+                  <Tooltip contentStyle={{ backgroundColor: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: "6px", color: "hsl(var(--foreground))" }} />
+                  <Bar dataKey="value" fill="hsl(0, 78%, 50%)" radius={[0, 4, 4, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card data-testid="chart-hourly">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Calls by Hour of Day</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {analytics.hourlyDistribution.every(h => h.calls === 0) ? (
+              <div className="h-48 flex items-center justify-center text-sm text-muted-foreground">No data</div>
+            ) : (
+              <ResponsiveContainer width="100%" height={250}>
+                <BarChart data={analytics.hourlyDistribution}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                  <XAxis
+                    dataKey="hour"
+                    tick={{ fontSize: 10 }}
+                    stroke="hsl(var(--muted-foreground))"
+                    tickFormatter={(h) => {
+                      if (h === 0) return "12a";
+                      if (h < 12) return `${h}a`;
+                      if (h === 12) return "12p";
+                      return `${h - 12}p`;
+                    }}
+                  />
+                  <YAxis tick={{ fontSize: 10 }} stroke="hsl(var(--muted-foreground))" />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: "6px", color: "hsl(var(--foreground))" }}
+                    labelFormatter={(h: number) => {
+                      if (h === 0) return "12:00 AM";
+                      if (h < 12) return `${h}:00 AM`;
+                      if (h === 12) return "12:00 PM";
+                      return `${h - 12}:00 PM`;
+                    }}
+                  />
+                  <Bar dataKey="calls" fill="hsl(220, 70%, 50%)" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </CardContent>
         </Card>
       </div>

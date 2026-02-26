@@ -1209,6 +1209,8 @@ export const ringcentralTokens = pgTable("ringcentral_tokens", {
   expiresAt: timestamp("expires_at").notNull(),
   rcUserId: text("rc_user_id"),
   rcExtensionId: text("rc_extension_id"),
+  lastRefreshedAt: timestamp("last_refreshed_at"),
+  needsReauth: boolean("needs_reauth").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -1240,6 +1242,7 @@ export const ringcentralCallLogs = pgTable("ringcentral_call_logs", {
   aiNotes: text("ai_notes"),
   aiNextSteps: text("ai_next_steps"),
   aiProcessing: boolean("ai_processing").default(false),
+  notificationSent: boolean("notification_sent").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -1339,3 +1342,23 @@ export const partnerNotificationPreferences = pgTable("partner_notification_pref
 export const insertPartnerNotificationPreferenceSchema = createInsertSchema(partnerNotificationPreferences).omit({ id: true, createdAt: true });
 export type PartnerNotificationPreference = typeof partnerNotificationPreferences.$inferSelect;
 export type InsertPartnerNotificationPreference = z.infer<typeof insertPartnerNotificationPreferenceSchema>;
+
+export const ringcentralFaxLogs = pgTable("ringcentral_fax_logs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  rcMessageId: text("rc_message_id").notNull().unique(),
+  direction: text("direction").notNull(),
+  fromNumber: text("from_number"),
+  toNumber: text("to_number"),
+  contactName: text("contact_name"),
+  pageCount: integer("page_count"),
+  coverPageText: text("cover_page_text"),
+  status: text("fax_status"),
+  resolution: text("resolution"),
+  sentAt: timestamp("sent_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertRingcentralFaxLogSchema = createInsertSchema(ringcentralFaxLogs).omit({ id: true, createdAt: true });
+export type RingcentralFaxLog = typeof ringcentralFaxLogs.$inferSelect;
+export type InsertRingcentralFaxLog = z.infer<typeof insertRingcentralFaxLogSchema>;

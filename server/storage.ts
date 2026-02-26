@@ -75,10 +75,11 @@ import {
   tasks, taskWatchers,
   type Task, type InsertTask,
   type TaskWatcher, type InsertTaskWatcher,
-  ringcentralTokens, ringcentralCallLogs, ringcentralSmsLogs,
+  ringcentralTokens, ringcentralCallLogs, ringcentralSmsLogs, ringcentralFaxLogs,
   type RingcentralToken, type InsertRingcentralToken,
   type RingcentralCallLog, type InsertRingcentralCallLog,
   type RingcentralSmsLog, type InsertRingcentralSmsLog,
+  type RingcentralFaxLog, type InsertRingcentralFaxLog,
   dailyReports, dailyReportAssignments,
   type DailyReport, type InsertDailyReport,
   type DailyReportAssignment, type InsertDailyReportAssignment,
@@ -419,6 +420,10 @@ export interface IStorage {
   deleteRcToken(userId: number): Promise<void>;
   getRcCallLogs(userId: number): Promise<RingcentralCallLog[]>;
   getRcSmsLogs(userId: number): Promise<RingcentralSmsLog[]>;
+  getRcFaxLogs(userId: number): Promise<RingcentralFaxLog[]>;
+  createRcFaxLog(data: InsertRingcentralFaxLog): Promise<RingcentralFaxLog>;
+  getAllRcCallLogs(): Promise<RingcentralCallLog[]>;
+  getAllRcSmsLogs(): Promise<RingcentralSmsLog[]>;
 
   getDailyReports(filters?: { nigerianMemberId?: number; dateFrom?: string; dateTo?: string; month?: number; year?: number }): Promise<DailyReport[]>;
   getDailyReport(id: number): Promise<DailyReport | undefined>;
@@ -2231,6 +2236,23 @@ export class DatabaseStorage implements IStorage {
 
   async getRcSmsLogs(userId: number): Promise<RingcentralSmsLog[]> {
     return db.select().from(ringcentralSmsLogs).where(eq(ringcentralSmsLogs.userId, userId)).orderBy(desc(ringcentralSmsLogs.createdAt));
+  }
+
+  async getRcFaxLogs(userId: number): Promise<RingcentralFaxLog[]> {
+    return db.select().from(ringcentralFaxLogs).where(eq(ringcentralFaxLogs.userId, userId)).orderBy(desc(ringcentralFaxLogs.createdAt));
+  }
+
+  async createRcFaxLog(data: InsertRingcentralFaxLog): Promise<RingcentralFaxLog> {
+    const [fax] = await db.insert(ringcentralFaxLogs).values(data).returning();
+    return fax;
+  }
+
+  async getAllRcCallLogs(): Promise<RingcentralCallLog[]> {
+    return db.select().from(ringcentralCallLogs).orderBy(desc(ringcentralCallLogs.startTime));
+  }
+
+  async getAllRcSmsLogs(): Promise<RingcentralSmsLog[]> {
+    return db.select().from(ringcentralSmsLogs).orderBy(desc(ringcentralSmsLogs.sentAt));
   }
 
   async getDailyReports(filters?: { nigerianMemberId?: number; dateFrom?: string; dateTo?: string; month?: number; year?: number }): Promise<DailyReport[]> {

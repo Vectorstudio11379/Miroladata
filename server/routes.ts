@@ -9187,6 +9187,131 @@ ${signature}`;
     }
   });
 
+  app.post("/api/ringcentral/fax", requireAuth, upload.single("file"), async (req: Request, res: Response) => {
+    try {
+      const { toNumber, coverPageText } = req.body;
+      if (!toNumber) {
+        return res.status(400).json({ message: "toNumber is required" });
+      }
+      if (!req.file) {
+        return res.status(400).json({ message: "File attachment is required" });
+      }
+      const result = await rcModule.sendFax(
+        req.session.userId!,
+        toNumber,
+        coverPageText || "",
+        req.file.buffer,
+        req.file.originalname
+      );
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/fax-logs", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const logs = await storage.getRcFaxLogs(req.session.userId!);
+      res.json(logs);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/ringcentral/sync-fax", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const daysBack = req.body.daysBack ? Number(req.body.daysBack) : 7;
+      const synced = await rcModule.syncFaxLogs(req.session.userId!, daysBack);
+      res.json({ synced });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/analytics", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user || user.role !== "admin") {
+        return res.status(403).json({ message: "Admin access required" });
+      }
+
+      const fromDate = req.query.from ? new Date(String(req.query.from)) : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      const toDateStr = req.query.to ? String(req.query.to) : new Date().toISOString().split("T")[0];
+      const toDate = new Date(toDateStr + "T23:59:59.999Z");
+
+      const allCallLogs = await storage.getAllRcCallLogs();
+      const allSmsLogs = await storage.getAllRcSmsLogs();
+
+      const filteredCalls = allCallLogs.filter(c => {
+        const t = c.startTime ? new Date(c.startTime).getTime() : c.createdAt.getTime();
+        return t >= fromDate.getTime() && t <= toDate.getTime();
+      });
+
+      const filteredSms = allSmsLogs.filter(s => {
+        const t = s.sentAt ? new Date(s.sentAt).getTime() : s.createdAt.getTime();
+        return t >= fromDate.getTime() && t <= toDate.getTime();
+      });
+
+      const dailyVolume: Record<string, { date: string; calls: number; sms: number; totalDuration: number }> = {};
+      const resultDist: Record<string, number> = {};
+      const hourlyDist: Record<number, number> = {};
+      let inbound = 0, outbound = 0, totalDuration = 0;
+
+      for (const call of filteredCalls) {
+        const date = (call.startTime ? new Date(call.startTime) : call.createdAt).toISOString().split("T")[0];
+        if (!dailyVolume[date]) dailyVolume[date] = { date, calls: 0, sms: 0, totalDuration: 0 };
+        dailyVolume[date].calls++;
+        dailyVolume[date].totalDuration += call.duration || 0;
+        totalDuration += call.duration || 0;
+
+        if (call.direction === "Inbound") inbound++;
+        else outbound++;
+
+        const result = call.result || "Unknown";
+        resultDist[result] = (resultDist[result] || 0) + 1;
+
+        const hour = (call.startTime ? new Date(call.startTime) : call.createdAt).getHours();
+        hourlyDist[hour] = (hourlyDist[hour] || 0) + 1;
+      }
+
+      for (const sms of filteredSms) {
+        const date = (sms.sentAt ? new Date(sms.sentAt) : sms.createdAt).toISOString().split("T")[0];
+        if (!dailyVolume[date]) dailyVolume[date] = { date, calls: 0, sms: 0, totalDuration: 0 };
+        dailyVolume[date].sms++;
+      }
+
+      const dailyData = Object.values(dailyVolume).sort((a, b) => a.date.localeCompare(b.date));
+      const resultData = Object.entries(resultDist).map(([name, value]) => ({ name, value }));
+      const hourlyData = Array.from({ length: 24 }, (_, i) => ({ hour: i, calls: hourlyDist[i] || 0 }));
+
+      const totalCalls = filteredCalls.length;
+      const avgDuration = totalCalls > 0 ? Math.round(totalDuration / totalCalls) : 0;
+      const completedCalls = filteredCalls.filter(c => c.result === "Accepted" || c.result === "Call connected").length;
+      const completionRate = totalCalls > 0 ? Math.round((completedCalls / totalCalls) * 100) : 0;
+
+      res.json({
+        summary: {
+          totalCalls,
+          inbound,
+          outbound,
+          avgDuration,
+          completionRate,
+          totalSms: filteredSms.length,
+          totalDuration,
+        },
+        dailyVolume: dailyData,
+        resultDistribution: resultData,
+        hourlyDistribution: hourlyData,
+        directionBreakdown: [
+          { name: "Inbound", value: inbound },
+          { name: "Outbound", value: outbound },
+        ],
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.use((err: any, _req: Request, res: Response, next: Function) => {
     if (err && err.name === "MulterError") {
       const messages: Record<string, string> = {
@@ -9295,6 +9420,8 @@ ${signature}`;
 
   setInterval(async () => {
     try {
+      await rcModule.proactiveTokenRefresh();
+
       const connectedUserIds = await rcModule.getConnectedUserIds();
       if (connectedUserIds.length === 0) return;
 
@@ -9322,6 +9449,14 @@ ${signature}`;
           }
         } catch (err: any) {
           console.error(`[RC SYNC] Voicemail sync failed for user ${userId}:`, err.message);
+        }
+        try {
+          const faxSynced = await rcModule.syncFaxLogs(userId, 7);
+          if (faxSynced > 0) {
+            console.log(`[RC SYNC] Synced ${faxSynced} faxes for user ${userId}`);
+          }
+        } catch (err: any) {
+          console.error(`[RC SYNC] Fax sync failed for user ${userId}:`, err.message);
         }
       }
     } catch (err) {
