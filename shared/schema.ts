@@ -1020,7 +1020,8 @@ export const keywordFeedback = pgTable("keyword_feedback", {
 
 export const activeCleans = pgTable("active_cleans", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-  partnerId: integer("partner_id").references(() => partners.id, { onDelete: "cascade" }).notNull(),
+  partnerId: integer("partner_id").references(() => partners.id, { onDelete: "cascade" }),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
   accountId: integer("account_id").references(() => cleaningAccounts.id, { onDelete: "cascade" }).notNull(),
   startedAt: timestamp("started_at").defaultNow().notNull(),
   endedAt: timestamp("ended_at"),

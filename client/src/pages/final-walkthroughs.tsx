@@ -16,6 +16,7 @@ import { Progress } from "@/components/ui/progress";
 import {
   Video, Trash2, Building2, Users, Calendar, Filter, Upload, Clock, User,
 } from "lucide-react";
+import { GeoDenialDialog } from "@/components/geo-denial";
 import type { FinalWalkthrough, Partner, CleaningAccount } from "@shared/schema";
 
 type EnrichedWalkthrough = FinalWalkthrough & {
@@ -39,6 +40,8 @@ export default function FinalWalkthroughsPage() {
   const [uploadNotes, setUploadNotes] = useState("");
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [geoDenied, setGeoDenied] = useState(false);
+  const [geoDeniedDistance, setGeoDeniedDistance] = useState<number | undefined>();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const queryParams = new URLSearchParams();
@@ -88,6 +91,20 @@ export default function FinalWalkthroughsPage() {
     },
   });
 
+  const getUserLocation = (): Promise<{ latitude: number; longitude: number }> => {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error("Geolocation is not supported by your browser"));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+        (err) => reject(new Error(err.code === 1 ? "Location access denied. Please enable location services." : "Could not get your location. Please try again.")),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    });
+  };
+
   const uploadMutation = useMutation({
     mutationFn: async () => {
       if (uploadFiles.length === 0 || !uploadAccountId) throw new Error("Missing required fields");
@@ -95,6 +112,23 @@ export default function FinalWalkthroughsPage() {
       const effectiveUserId = isAdmin ? uploadUserId : String(user?.id);
       if (effectiveMode === "partner" && !uploadPartnerId) throw new Error("Select a partner");
       if (effectiveMode === "team" && !effectiveUserId) throw new Error("Select a team member");
+
+      if (!isAdmin && user?.role === "team_member") {
+        const coords = await getUserLocation();
+        const geoRes = await fetch("/api/team/check-geo", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ accountId: Number(uploadAccountId), latitude: coords.latitude, longitude: coords.longitude }),
+        });
+        const geoData = await geoRes.json();
+        if (!geoRes.ok) throw new Error(geoData.message || "Geo-check failed");
+        if (!geoData.allowed) {
+          setGeoDeniedDistance(geoData.distance);
+          setGeoDenied(true);
+          throw new Error("geo_denied");
+        }
+      }
 
       const formData = new FormData();
       uploadFiles.forEach(f => formData.append("files", f));
@@ -142,6 +176,7 @@ export default function FinalWalkthroughsPage() {
       resetUploadForm();
     },
     onError: (err: Error) => {
+      if (err.message === "geo_denied") return;
       toast({ title: "Upload failed", description: err.message, variant: "destructive" });
     },
   });
@@ -512,6 +547,12 @@ export default function FinalWalkthroughsPage() {
           </DialogContent>
         </Dialog>
       )}
+
+      <GeoDenialDialog
+        open={geoDenied}
+        onClose={() => setGeoDenied(false)}
+        distance={geoDeniedDistance}
+      />
     </div>
   );
 }

@@ -20,7 +20,8 @@ import {
 } from "lucide-react";
 import { Package, Video, Image } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import type { CleaningAccount, CleaningScheduleEntry, Partner, PartnerPackage } from "@shared/schema";
+import { GeoDenialDialog } from "@/components/geo-denial";
+import type { CleaningAccount, CleaningScheduleEntry, Partner, PartnerPackage, ActiveClean } from "@shared/schema";
 import AccountBilling from "@/components/account-billing";
 
 const BUILDING_TYPES = [
@@ -877,6 +878,77 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   const [editingBilling, setEditingBilling] = useState(false);
   const [billingForm, setBillingForm] = useState<Record<string, string>>({});
   const [showBillingDetails, setShowBillingDetails] = useState(false);
+  const [geoDenied, setGeoDenied] = useState(false);
+  const [geoDeniedDistance, setGeoDeniedDistance] = useState<number | undefined>();
+
+  const isTeamMember = user?.role === "team_member";
+  const isAssignedToMe = account && (account as any).assignedUserId === user?.id;
+  const showCleanControls = isTeamMember && isAssignedToMe;
+
+  const { data: activeCleans, refetch: refetchActiveCleans } = useQuery<ActiveClean[]>({
+    queryKey: ["/api/team/active-cleans"],
+    enabled: isTeamMember,
+  });
+
+  const activeCleanForAccount = activeCleans?.find(c => c.accountId === id && c.status === "in_progress");
+
+  const getUserLocation = (): Promise<{ latitude: number; longitude: number }> => {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error("Geolocation is not supported by your browser"));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+        (err) => reject(new Error(err.code === 1 ? "Location access denied. Please enable location services." : "Could not get your location. Please try again.")),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    });
+  };
+
+  const startCleanMutation = useMutation({
+    mutationFn: async () => {
+      const coords = await getUserLocation();
+      const res = await fetch("/api/team/start-clean", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ accountId: id, latitude: coords.latitude, longitude: coords.longitude }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.message === "geo_denied") {
+          setGeoDeniedDistance(data.distance);
+          setGeoDenied(true);
+          throw new Error("geo_denied");
+        }
+        throw new Error(data.message || "Failed to start clean");
+      }
+      return data;
+    },
+    onSuccess: () => {
+      refetchActiveCleans();
+      toast({ title: "Clean started", description: "Timer is now running." });
+    },
+    onError: (err: Error) => {
+      if (err.message === "geo_denied") return;
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const endCleanMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/team/end-clean", { accountId: id });
+      return res.json();
+    },
+    onSuccess: () => {
+      refetchActiveCleans();
+      toast({ title: "Clean ended", description: "Session has been recorded." });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
@@ -1095,6 +1167,50 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
           </Button>
         </div>
       </div>
+
+      {showCleanControls && (
+        <Card className={activeCleanForAccount ? "border-green-500/40 bg-green-500/5" : "border-primary/30"} data-testid="card-clean-controls">
+          <CardContent className="p-4">
+            {activeCleanForAccount ? (
+              <div className="flex items-center justify-between flex-wrap gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-3 h-3 rounded-full bg-green-500 animate-pulse" />
+                  <div>
+                    <p className="font-semibold text-green-400" data-testid="text-clean-active">Cleaning in progress</p>
+                    <p className="text-xs text-muted-foreground">
+                      Started {new Date(activeCleanForAccount.startedAt).toLocaleTimeString()}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  variant="destructive"
+                  onClick={() => endCleanMutation.mutate()}
+                  disabled={endCleanMutation.isPending}
+                  data-testid="button-end-clean"
+                >
+                  {endCleanMutation.isPending ? "Ending..." : "End Clean"}
+                </Button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between flex-wrap gap-3">
+                <div>
+                  <p className="font-medium text-sm">Ready to clean?</p>
+                  <p className="text-xs text-muted-foreground">You must be at the location to start</p>
+                </div>
+                <Button
+                  className="bg-green-600 hover:bg-green-700 text-white"
+                  onClick={() => startCleanMutation.mutate()}
+                  disabled={startCleanMutation.isPending}
+                  data-testid="button-start-clean"
+                >
+                  <MapPin className="w-4 h-4 mr-2" />
+                  {startCleanMutation.isPending ? "Checking location..." : "Start Clean"}
+                </Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
         <Card>
@@ -1670,6 +1786,12 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
           </DialogContent>
         </Dialog>
       )}
+
+      <GeoDenialDialog
+        open={geoDenied}
+        onClose={() => setGeoDenied(false)}
+        distance={geoDeniedDistance}
+      />
     </div>
   );
 }

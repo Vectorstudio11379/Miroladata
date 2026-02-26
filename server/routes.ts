@@ -4395,6 +4395,95 @@ ${signature}`;
     }
   });
 
+  // US Team Member geo-verified clean and walkthrough routes
+  app.post("/api/team/start-clean", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user || user.role !== "team_member") return res.status(403).json({ message: "Not a team member" });
+
+      const accountId = Number(req.body.accountId);
+      const userLat = Number(req.body.latitude);
+      const userLng = Number(req.body.longitude);
+      if (!accountId || isNaN(userLat) || isNaN(userLng)) return res.status(400).json({ message: "Account and location required" });
+
+      const account = await storage.getCleaningAccount(accountId);
+      if (!account || account.assignedUserId !== userId) return res.status(403).json({ message: "Account not assigned to you" });
+
+      if (!account.latitude || !account.longitude) return res.status(400).json({ message: "Account location not set up yet. Contact admin." });
+
+      const distance = getDistanceMeters(userLat, userLng, account.latitude, account.longitude);
+      if (distance > 150) {
+        return res.status(403).json({ message: "geo_denied", distance: Math.round(distance) });
+      }
+
+      const existing = await storage.getActiveCleanByUser(userId, accountId);
+      if (existing) return res.status(400).json({ message: "Clean already in progress for this account" });
+
+      const clean = await storage.createActiveClean({ userId, accountId });
+      res.status(201).json(clean);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/team/end-clean", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user || user.role !== "team_member") return res.status(403).json({ message: "Not a team member" });
+
+      const accountId = Number(req.body.accountId);
+      if (!accountId) return res.status(400).json({ message: "Account required" });
+
+      const clean = await storage.getActiveCleanByUser(userId, accountId);
+      if (!clean) return res.status(404).json({ message: "No active clean found" });
+
+      const ended = await storage.endActiveClean(clean.id);
+      res.json(ended);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/team/active-cleans", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user || (user.role !== "team_member" && user.role !== "admin")) return res.status(403).json({ message: "Not authorized" });
+      const cleans = await storage.getActiveCleansByUser(userId);
+      res.json(cleans);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/team/check-geo", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user || (user.role !== "team_member" && user.role !== "admin")) return res.status(403).json({ message: "Not authorized" });
+
+      const accountId = Number(req.body.accountId);
+      const userLat = Number(req.body.latitude);
+      const userLng = Number(req.body.longitude);
+      if (!accountId || isNaN(userLat) || isNaN(userLng)) return res.status(400).json({ message: "Account and location required" });
+
+      const account = await storage.getCleaningAccount(accountId);
+      if (!account) return res.status(404).json({ message: "Account not found" });
+
+      const isAssigned = account.assignedUserId === userId;
+      if (!isAssigned && user.role !== "admin") return res.status(403).json({ message: "Account not assigned to you" });
+
+      if (!account.latitude || !account.longitude) return res.status(400).json({ message: "Account location not set up yet. Contact admin." });
+
+      const distance = getDistanceMeters(userLat, userLng, account.latitude, account.longitude);
+      res.json({ allowed: distance <= 150, distance: Math.round(distance) });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // Partner Package Routes (Admin)
   const partnerPackagesDir = path.join(process.cwd(), "uploads", "partner-packages");
   if (!fs.existsSync(partnerPackagesDir)) fs.mkdirSync(partnerPackagesDir, { recursive: true });

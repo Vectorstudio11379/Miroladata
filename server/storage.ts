@@ -317,9 +317,11 @@ export interface IStorage {
   getFinalWalkthrough(id: number): Promise<FinalWalkthrough | undefined>;
   deleteFinalWalkthrough(id: number): Promise<void>;
 
-  createActiveClean(data: { partnerId: number; accountId: number }): Promise<ActiveClean>;
+  createActiveClean(data: { partnerId?: number; userId?: number; accountId: number }): Promise<ActiveClean>;
   getActiveClean(partnerId: number, accountId: number): Promise<ActiveClean | undefined>;
   getActiveCleansByPartner(partnerId: number): Promise<ActiveClean[]>;
+  getActiveCleanByUser(userId: number, accountId: number): Promise<ActiveClean | undefined>;
+  getActiveCleansByUser(userId: number): Promise<ActiveClean[]>;
   endActiveClean(id: number): Promise<ActiveClean | undefined>;
 
   getPartnerPackage(accountId: number): Promise<PartnerPackage | undefined>;
@@ -1904,9 +1906,10 @@ export class DatabaseStorage implements IStorage {
     await db.insert(keywordFeedback).values({ ...data, businessType: data.businessType.toLowerCase() });
   }
 
-  async createActiveClean(data: { partnerId: number; accountId: number }): Promise<ActiveClean> {
+  async createActiveClean(data: { partnerId?: number; userId?: number; accountId: number }): Promise<ActiveClean> {
     const [clean] = await db.insert(activeCleans).values({
-      partnerId: data.partnerId,
+      partnerId: data.partnerId || null,
+      userId: data.userId || null,
       accountId: data.accountId,
       status: "in_progress",
     }).returning();
@@ -1923,10 +1926,28 @@ export class DatabaseStorage implements IStorage {
     return clean;
   }
 
+  async getActiveCleanByUser(userId: number, accountId: number): Promise<ActiveClean | undefined> {
+    const [clean] = await db.select().from(activeCleans)
+      .where(and(
+        eq(activeCleans.userId, userId),
+        eq(activeCleans.accountId, accountId),
+        eq(activeCleans.status, "in_progress")
+      ));
+    return clean;
+  }
+
   async getActiveCleansByPartner(partnerId: number): Promise<ActiveClean[]> {
     return db.select().from(activeCleans)
       .where(and(
         eq(activeCleans.partnerId, partnerId),
+        eq(activeCleans.status, "in_progress")
+      ));
+  }
+
+  async getActiveCleansByUser(userId: number): Promise<ActiveClean[]> {
+    return db.select().from(activeCleans)
+      .where(and(
+        eq(activeCleans.userId, userId),
         eq(activeCleans.status, "in_progress")
       ));
   }
