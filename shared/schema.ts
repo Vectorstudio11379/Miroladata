@@ -135,6 +135,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "follow_up_log", label: "Follow-Up Log" },
     { key: "nigerian_follow_up_log", label: "NG Follow-Up Log" },
     { key: "mark_proposal_sent", label: "Mark Proposal Sent" },
+    { key: "manage_all_bookings", label: "Manage All Bookings" },
   ],
   TOOLS: [
     { key: "sheet_cleaner", label: "Sheet Cleaner" },
@@ -1297,6 +1298,7 @@ export const dailyReportAssignments = pgTable("daily_report_assignments", {
   nigerianMemberId: integer("nigerian_member_id").references(() => nigerianTeamMembers.id, { onDelete: "cascade" }).notNull(),
   assignedBy: integer("assigned_by").references(() => users.id).notNull(),
   active: boolean("active").notNull().default(true),
+  workDays: text("work_days").array(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

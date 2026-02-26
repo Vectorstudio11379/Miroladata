@@ -493,6 +493,8 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
   );
 }
 
+type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
+
 function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: {
   bookingId: number;
   isAdmin: boolean;
@@ -507,6 +509,14 @@ function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: 
   const { data: booking, isLoading } = useQuery<BookingWithRecordings>({
     queryKey: ["/api/sales/bookings", bookingId],
   });
+
+  const { data: myPerms } = useQuery<MyPermissions>({ queryKey: ["/api/my-permissions"] });
+  const canManageAll = useMemo(() => {
+    if (!myPerms) return false;
+    if (myPerms.isAdmin) return true;
+    const salesAccess = myPerms.access?.["SALES"] || {};
+    return salesAccess["manage_all_bookings"] === "EDIT";
+  }, [myPerms]);
 
   const isLeader = isAdmin || !!user?.isAppointmentSetterLeader;
   const isMyBooking = booking?.createdById === user?.id;
@@ -600,12 +610,12 @@ function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: 
                   {booking.facilityName}
                 </span>
                 <div className="flex items-center gap-1">
-                  {(isAdmin || isMyBooking) && (
+                  {(isAdmin || isMyBooking || canManageAll) && (
                   <Button variant="ghost" size="sm" onClick={() => onEdit(booking)} data-testid="button-edit-booking-detail">
                     <Pencil className="w-4 h-4" />
                   </Button>
                   )}
-                  {(isAdmin || isMyBooking) && (
+                  {(isAdmin || isMyBooking || canManageAll) && (
                     <Button variant="ghost" size="sm" onClick={() => onDelete(booking)} data-testid="button-delete-booking-detail">
                       <Trash2 className="w-4 h-4" />
                     </Button>

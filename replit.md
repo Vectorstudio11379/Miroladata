@@ -46,7 +46,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Telephony Integration:** RingCentral integration for click-to-call, SMS, call log sync, voicemail sync, and automated transcription/summarization. Auto-syncs every 5 minutes and links call logs to relevant entities.
 -   **Billing & Payments:** Stripe-powered automated billing system and a Nigerian Payment Tracker.
 -   **Task Management:** Admin-assigned task system with priorities, due dates, status tracking, and watcher notifications via SSE.
--   **Daily Reports:** Nigerian team daily report submission system with admin oversight and statistics.
+-   **Daily Reports:** Nigerian team daily report submission system with admin oversight and statistics. Configurable per-member work days for report schedules. "Missing Today" only counts members who have previously submitted at least one report and are scheduled for the current day.
 -   **Zero-Booking Alert System:** Alerts setter leaders and individual setters about zero bookings with motivational/serious dashboard banners.
 -   **Setter Idle Alert System:** Server-side checks for idle Nigerian appointment setters, logging alerts in Mirowatch and notifying admins via SSE.
 -   **Account Assignment:** Cleaning accounts can be assigned to either a Partner or a US Team Member (mutually exclusive).

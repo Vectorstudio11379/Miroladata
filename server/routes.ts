@@ -4001,7 +4001,8 @@ ${signature}`;
     if (!booking) return res.status(404).json({ message: "Booking not found" });
     const user = await storage.getUser(req.session.userId!);
     const isAdmin = user?.role === "admin";
-    if (!isAdmin && booking.createdById !== req.session.userId) {
+    const canManageAll = await checkSalesAccess(req.session.userId!, "EDIT", "manage_all_bookings");
+    if (!isAdmin && !canManageAll && booking.createdById !== req.session.userId) {
       return res.status(403).json({ message: "Only the booking creator or an admin can edit this booking" });
     }
     const updated = await storage.updateSalesBooking(Number(req.params.id), req.body);
@@ -4014,7 +4015,8 @@ ${signature}`;
     if (!booking) return res.status(404).json({ message: "Booking not found" });
     const user = await storage.getUser(req.session.userId!);
     const isAdmin = user?.role === "admin";
-    if (!isAdmin && booking.createdById !== req.session.userId) {
+    const canManageAll = await checkSalesAccess(req.session.userId!, "EDIT", "manage_all_bookings");
+    if (!isAdmin && !canManageAll && booking.createdById !== req.session.userId) {
       return res.status(403).json({ message: "Only the booking creator or an admin can delete this booking" });
     }
     const recordings = await storage.getSalesBookingRecordings(Number(req.params.id));
@@ -7723,9 +7725,12 @@ ${signature}`;
       const assignments = await storage.getDailyReportAssignments();
       const allMembers = await storage.getNigerianTeamMembers();
       const memberMap = new Map(allMembers.map(m => [m.id, m.name]));
+      const allReports = await storage.getDailyReports({});
+      const membersWithReports = new Set(allReports.map(r => r.nigerianMemberId));
       const enriched = assignments.map(a => ({
         ...a,
         memberName: memberMap.get(a.nigerianMemberId) || "Unknown",
+        hasEverSubmitted: membersWithReports.has(a.nigerianMemberId),
       }));
       res.json(enriched);
     } catch (err: any) {
@@ -7779,7 +7784,10 @@ ${signature}`;
         return res.status(403).json({ message: "No access" });
       }
 
-      const updated = await storage.updateDailyReportAssignment(Number(req.params.id), { active: req.body.active });
+      const updateData: any = {};
+      if (req.body.active !== undefined) updateData.active = req.body.active;
+      if (req.body.workDays !== undefined) updateData.workDays = req.body.workDays;
+      const updated = await storage.updateDailyReportAssignment(Number(req.params.id), updateData);
       if (!updated) return res.status(404).json({ message: "Assignment not found" });
       res.json(updated);
     } catch (err: any) {

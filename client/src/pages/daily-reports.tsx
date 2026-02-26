@@ -19,7 +19,9 @@ import {
 import type { DailyReport, DailyReportAssignment, NigerianTeamMember } from "@shared/schema";
 
 type EnrichedReport = DailyReport & { memberName: string };
-type EnrichedAssignment = DailyReportAssignment & { memberName: string };
+type EnrichedAssignment = DailyReportAssignment & { memberName: string; hasEverSubmitted: boolean };
+
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 
 const MONTHS = [
   { value: "1", label: "January" }, { value: "2", label: "February" }, { value: "3", label: "March" },
@@ -88,10 +90,26 @@ function AdminView({ readOnly }: { readOnly?: boolean } = {}) {
     },
   });
 
+  const { data: todaysReportsData } = useQuery<EnrichedReport[]>({
+    queryKey: ["/api/daily-reports", "today-check"],
+    queryFn: async () => {
+      const now = new Date();
+      const params = new URLSearchParams({ month: String(now.getMonth() + 1), year: String(now.getFullYear()) });
+      const res = await fetch(`/api/daily-reports?${params}`);
+      if (!res.ok) return [];
+      return res.json();
+    },
+  });
+
   const activeAssignments = (assignments || []).filter(a => a.active);
   const today = new Date().toISOString().split("T")[0];
-  const todaysReports = (reports || []).filter(r => r.reportDate === today);
-  const missingToday = activeAssignments.filter(a => !todaysReports.find(r => r.nigerianMemberId === a.nigerianMemberId));
+  const todayDayName = DAY_NAMES[new Date().getDay()];
+  const todaysReports = (todaysReportsData || []).filter(r => r.reportDate === today);
+  const missingToday = activeAssignments.filter(a => {
+    if (!a.hasEverSubmitted) return false;
+    if (a.workDays && a.workDays.length > 0 && !a.workDays.includes(todayDayName)) return false;
+    return !todaysReports.find(r => r.nigerianMemberId === a.nigerianMemberId);
+  });
 
   const filteredReports = searchQuery
     ? (reports || []).filter(r =>
@@ -276,6 +294,7 @@ function AssignmentDialog({
   onClose: () => void;
 }) {
   const { toast } = useToast();
+  const [expandedMember, setExpandedMember] = useState<number | null>(null);
 
   const assignMap = new Map(assignments.map(a => [a.nigerianMemberId, a]));
 
@@ -306,6 +325,25 @@ function AssignmentDialog({
     },
   });
 
+  const updateWorkDaysMutation = useMutation({
+    mutationFn: async ({ id, workDays }: { id: number; workDays: string[] }) => {
+      const res = await apiRequest("PATCH", `/api/daily-report-assignments/${id}`, { workDays });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/daily-report-assignments"] });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const toggleDay = (assignment: EnrichedAssignment, day: string) => {
+    const current = assignment.workDays || [];
+    const updated = current.includes(day) ? current.filter(d => d !== day) : [...current, day];
+    updateWorkDaysMutation.mutate({ id: assignment.id, workDays: updated });
+  };
+
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
@@ -315,7 +353,7 @@ function AssignmentDialog({
             Manage Report Assignments
           </DialogTitle>
         </DialogHeader>
-        <p className="text-sm text-muted-foreground">Toggle which Nigerian team members are required to submit daily reports.</p>
+        <p className="text-sm text-muted-foreground">Toggle which Nigerian team members are required to submit daily reports. Click on an assigned member to set their work days.</p>
         <div className="space-y-2 mt-2">
           {nigerianMembers.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-4">No active Nigerian team members found.</p>
@@ -323,26 +361,60 @@ function AssignmentDialog({
             nigerianMembers.map(member => {
               const assignment = assignMap.get(member.id);
               const isActive = assignment?.active ?? false;
+              const isExpanded = expandedMember === member.id && isActive && assignment;
               return (
-                <div key={member.id} className="flex items-center justify-between p-3 rounded-md border" data-testid={`assignment-row-${member.id}`}>
-                  <div className="flex items-center gap-2">
-                    <User className="w-4 h-4 text-muted-foreground" />
-                    <div>
-                      <p className="text-sm font-medium">{member.name}</p>
-                      <p className="text-xs text-muted-foreground capitalize">{member.position || member.hierarchyLevel}</p>
+                <div key={member.id} className="rounded-md border" data-testid={`assignment-row-${member.id}`}>
+                  <div
+                    className="flex items-center justify-between p-3 cursor-pointer"
+                    onClick={() => isActive && assignment && setExpandedMember(expandedMember === member.id ? null : member.id)}
+                  >
+                    <div className="flex items-center gap-2">
+                      <User className="w-4 h-4 text-muted-foreground" />
+                      <div>
+                        <p className="text-sm font-medium">{member.name}</p>
+                        <p className="text-xs text-muted-foreground capitalize">{member.position || member.hierarchyLevel}</p>
+                        {isActive && assignment && (
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {assignment.workDays && assignment.workDays.length > 0
+                              ? assignment.workDays.map(d => d.slice(0, 3)).join(", ")
+                              : "All days"}
+                          </p>
+                        )}
+                      </div>
                     </div>
+                    <Switch
+                      checked={isActive}
+                      onCheckedChange={(checked) => {
+                        if (assignment) {
+                          toggleMutation.mutate({ id: assignment.id, active: checked });
+                        } else {
+                          assignMutation.mutate(member.id);
+                        }
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                      data-testid={`switch-assign-${member.id}`}
+                    />
                   </div>
-                  <Switch
-                    checked={isActive}
-                    onCheckedChange={(checked) => {
-                      if (assignment) {
-                        toggleMutation.mutate({ id: assignment.id, active: checked });
-                      } else {
-                        assignMutation.mutate(member.id);
-                      }
-                    }}
-                    data-testid={`switch-assign-${member.id}`}
-                  />
+                  {isExpanded && assignment && (
+                    <div className="px-3 pb-3 pt-1 border-t">
+                      <p className="text-xs text-muted-foreground mb-2">Work Days (leave all unchecked for every day)</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {DAY_NAMES.map(day => {
+                          const isSelected = assignment.workDays?.includes(day) ?? false;
+                          return (
+                            <button
+                              key={day}
+                              onClick={() => toggleDay(assignment, day)}
+                              className={`px-2 py-1 text-xs rounded-md border transition-colors ${isSelected ? "bg-primary text-primary-foreground border-primary" : "bg-background hover:bg-muted"}`}
+                              data-testid={`workday-${member.id}-${day}`}
+                            >
+                              {day.slice(0, 3)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })
