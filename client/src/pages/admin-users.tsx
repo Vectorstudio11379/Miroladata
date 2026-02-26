@@ -627,6 +627,44 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
   const { data: partnerApps } = useQuery<PartnerQuestionnaireWithUser[]>({
     queryKey: ["/api/admin/partner-questionnaires"],
   });
+
+  type PartnerOverviewItem = {
+    userId: number;
+    name: string;
+    username: string;
+    category: "pending_questionnaire" | "awaiting_approval" | "approved" | "declined";
+    questionnaire: {
+      id: number;
+      status: string;
+      companyName: string | null;
+      mainEmail: string | null;
+      mainPhone: string | null;
+      serviceType: string | null;
+      submittedAt: string | null;
+      createdAt: string | null;
+    } | null;
+    partner: {
+      id: number;
+      name: string;
+      region: string | null;
+      status: string;
+      startDate: string | null;
+      phone: string | null;
+      email: string | null;
+      accountCount: number;
+    } | null;
+    createdAt: string;
+  };
+
+  const { data: partnersOverview, isLoading: loadingPartnersOverview } = useQuery<PartnerOverviewItem[]>({
+    queryKey: ["/api/admin/partners-overview"],
+  });
+
+  const pendingQuestionnaire = partnersOverview?.filter(p => p.category === "pending_questionnaire") || [];
+  const awaitingApproval = partnersOverview?.filter(p => p.category === "awaiting_approval") || [];
+  const approvedPartners = partnersOverview?.filter(p => p.category === "approved") || [];
+  const declinedPartners = partnersOverview?.filter(p => p.category === "declined") || [];
+
   const [viewingPartnerApp, setViewingPartnerApp] = useState<PartnerQuestionnaireWithUser | null>(null);
   const [declinePartnerNotes, setDeclinePartnerNotes] = useState("");
   const [showPartnerDeclineDialog, setShowPartnerDeclineDialog] = useState<number | null>(null);
@@ -637,6 +675,7 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/partner-questionnaires"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/partners-overview"] });
       toast({ title: "Partner approved", description: "The partner now has full access." });
       setViewingPartnerApp(null);
     },
@@ -651,6 +690,7 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/partner-questionnaires"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/partners-overview"] });
       toast({ title: "Partner declined", description: "The partner has been notified." });
       setShowPartnerDeclineDialog(null);
       setDeclinePartnerNotes("");
@@ -669,6 +709,7 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/partner-questionnaires"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/partners-overview"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
       toast({ title: "Application discarded", description: "The partner application has been removed." });
       setDiscardPartnerConfirmId(null);
@@ -679,7 +720,7 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
     },
   });
 
-  const pendingPartnerCount = partnerApps?.filter(p => p.status === "submitted").length || 0;
+  const pendingPartnerCount = awaitingApproval.length + declinedPartners.length;
 
   const pendingCount = pendingRequests?.length || 0;
 
@@ -723,8 +764,8 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
           )}
           {canSeePartners && (
             <TabsTrigger value="partners" className="gap-2" data-testid="tab-partners">
-              <FileText className="w-4 h-4" />
-              Partner Applications
+              <Handshake className="w-4 h-4" />
+              Partners
               {pendingPartnerCount > 0 && (
                 <Badge variant="destructive" className="ml-1 h-5 w-5 p-0 flex items-center justify-center text-xs">
                   {pendingPartnerCount}
@@ -924,57 +965,219 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
           )}
         </TabsContent>
 
-        <TabsContent value="partners" className="space-y-4 mt-4">
-          <h2 className="text-lg font-semibold">Partner Applications</h2>
-          {!partnerApps || partnerApps.length === 0 ? (
+        <TabsContent value="partners" className="space-y-6 mt-4">
+          <h2 className="text-lg font-semibold">Partners</h2>
+
+          {loadingPartnersOverview ? (
+            <div className="space-y-3">
+              {[1, 2, 3].map((i) => <Skeleton key={i} className="h-16" />)}
+            </div>
+          ) : !partnersOverview || partnersOverview.length === 0 ? (
             <Card>
               <CardContent className="p-8 text-center">
-                <FileText className="w-10 h-10 mx-auto text-muted-foreground/40 mb-3" />
-                <p className="text-muted-foreground">No partner applications yet</p>
+                <Handshake className="w-10 h-10 mx-auto text-muted-foreground/40 mb-3" />
+                <p className="text-muted-foreground">No partners yet</p>
               </CardContent>
             </Card>
           ) : (
-            <div className="space-y-3">
-              {partnerApps.map(app => (
-                <Card key={app.id} className={app.status === "submitted" ? "border-yellow-500/30" : app.status === "approved" ? "border-green-500/30" : app.status === "declined" ? "border-red-500/30" : "border-zinc-700"} data-testid={`card-partner-app-${app.id}`}>
-                  <CardContent className="p-4">
-                    <div className="flex items-center justify-between">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold">{app.userName}</span>
-                          <span className="text-xs text-muted-foreground">@{app.username}</span>
+            <>
+              <div className="space-y-3" data-testid="section-awaiting-approval">
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full bg-yellow-500" />
+                  <h3 className="text-sm font-semibold uppercase tracking-wide text-yellow-500">Awaiting Approval</h3>
+                  <Badge variant="outline" className="border-yellow-500/40 text-yellow-500 text-xs">{awaitingApproval.length}</Badge>
+                </div>
+                {awaitingApproval.length === 0 ? (
+                  <Card className="border-yellow-500/10">
+                    <CardContent className="p-4 text-center text-sm text-muted-foreground">
+                      No partners awaiting approval
+                    </CardContent>
+                  </Card>
+                ) : (
+                  awaitingApproval.map(p => {
+                    const app = partnerApps?.find(a => a.userId === p.userId);
+                    return (
+                      <Card key={p.userId} className="border-yellow-500/30" data-testid={`card-partner-awaiting-${p.userId}`}>
+                        <CardContent className="p-4">
+                          <div className="flex items-center justify-between flex-wrap gap-2">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold">{p.name}</span>
+                                <span className="text-xs text-muted-foreground">@{p.username}</span>
+                              </div>
+                              <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                                {p.questionnaire?.companyName && <span>{p.questionnaire.companyName}</span>}
+                                {p.questionnaire?.mainEmail && (
+                                  <span className="flex items-center gap-1"><Mail className="w-3 h-3" />{p.questionnaire.mainEmail}</span>
+                                )}
+                              </div>
+                              {p.questionnaire?.submittedAt && (
+                                <p className="text-xs text-muted-foreground">Submitted {new Date(p.questionnaire.submittedAt).toLocaleDateString()}</p>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Badge className="bg-yellow-600">Submitted</Badge>
+                              {app && (
+                                <>
+                                  <Button variant="ghost" size="sm" onClick={() => setViewingPartnerApp(app)} data-testid={`button-view-partner-${app.id}`}>
+                                    <Eye className="h-4 w-4" />
+                                  </Button>
+                                  <Button variant="ghost" size="sm" onClick={() => approvePartnerMutation.mutate(app.id)} disabled={approvePartnerMutation.isPending} data-testid={`button-approve-partner-${app.id}`}>
+                                    <CheckCircle2 className="h-4 w-4 text-green-500" />
+                                  </Button>
+                                  <Button variant="ghost" size="sm" onClick={() => { setShowPartnerDeclineDialog(app.id); setDeclinePartnerNotes(""); }} data-testid={`button-decline-partner-${app.id}`}>
+                                    <XCircle className="h-4 w-4 text-red-500" />
+                                  </Button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    );
+                  })
+                )}
+              </div>
+
+              {declinedPartners.length > 0 && (
+                <div className="space-y-3" data-testid="section-declined">
+                  <div className="flex items-center gap-2">
+                    <div className="w-2 h-2 rounded-full bg-red-500" />
+                    <h3 className="text-sm font-semibold uppercase tracking-wide text-red-500">Declined — Needs Revision</h3>
+                    <Badge variant="outline" className="border-red-500/40 text-red-500 text-xs">{declinedPartners.length}</Badge>
+                  </div>
+                  {declinedPartners.map(p => {
+                    const app = partnerApps?.find(a => a.userId === p.userId);
+                    return (
+                      <Card key={p.userId} className="border-red-500/30" data-testid={`card-partner-declined-${p.userId}`}>
+                        <CardContent className="p-4">
+                          <div className="flex items-center justify-between flex-wrap gap-2">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold">{p.name}</span>
+                                <span className="text-xs text-muted-foreground">@{p.username}</span>
+                              </div>
+                              <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                                {p.questionnaire?.companyName && <span>{p.questionnaire.companyName}</span>}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Badge variant="destructive">Declined</Badge>
+                              {app && (
+                                <>
+                                  <Button variant="ghost" size="sm" onClick={() => setViewingPartnerApp(app)} data-testid={`button-view-partner-${app.id}`}>
+                                    <Eye className="h-4 w-4" />
+                                  </Button>
+                                  <Button variant="ghost" size="sm" onClick={() => setDiscardPartnerConfirmId(app.id)} data-testid={`button-discard-partner-${app.id}`}>
+                                    <Trash2 className="h-4 w-4 text-muted-foreground" />
+                                  </Button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="space-y-3" data-testid="section-pending-questionnaire">
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full bg-amber-400" />
+                  <h3 className="text-sm font-semibold uppercase tracking-wide text-amber-400">Questionnaire Pending</h3>
+                  <Badge variant="outline" className="border-amber-400/40 text-amber-400 text-xs">{pendingQuestionnaire.length}</Badge>
+                </div>
+                {pendingQuestionnaire.length === 0 ? (
+                  <Card className="border-amber-400/10">
+                    <CardContent className="p-4 text-center text-sm text-muted-foreground">
+                      All partners have submitted their questionnaire
+                    </CardContent>
+                  </Card>
+                ) : (
+                  pendingQuestionnaire.map(p => (
+                    <Card key={p.userId} className="border-amber-400/20" data-testid={`card-partner-pending-${p.userId}`}>
+                      <CardContent className="p-4">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold">{p.name}</span>
+                              <span className="text-xs text-muted-foreground">@{p.username}</span>
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              Account created {new Date(p.createdAt).toLocaleDateString()}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Badge variant="outline" className="border-amber-400/40 text-amber-400">
+                              <Clock className="w-3 h-3 mr-1" />
+                              Not Submitted
+                            </Badge>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                          {app.companyName && <span>{app.companyName}</span>}
-                          {app.mainEmail && <span>{app.mainEmail}</span>}
+                      </CardContent>
+                    </Card>
+                  ))
+                )}
+              </div>
+
+              <div className="space-y-3" data-testid="section-approved-partners">
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full bg-green-500" />
+                  <h3 className="text-sm font-semibold uppercase tracking-wide text-green-500">Approved</h3>
+                  <Badge variant="outline" className="border-green-500/40 text-green-500 text-xs">{approvedPartners.length}</Badge>
+                </div>
+                {approvedPartners.length === 0 ? (
+                  <Card className="border-green-500/10">
+                    <CardContent className="p-4 text-center text-sm text-muted-foreground">
+                      No approved partners yet
+                    </CardContent>
+                  </Card>
+                ) : (
+                  approvedPartners.map(p => (
+                    <Card key={p.userId} className="border-green-500/20" data-testid={`card-partner-approved-${p.userId}`}>
+                      <CardContent className="p-4">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold">{p.partner?.name || p.name}</span>
+                              <span className="text-xs text-muted-foreground">@{p.username}</span>
+                            </div>
+                            <div className="flex items-center gap-3 text-sm text-muted-foreground flex-wrap">
+                              {p.partner?.region && (
+                                <span className="flex items-center gap-1"><Globe className="w-3 h-3" />{p.partner.region}</span>
+                              )}
+                              {p.partner?.email && (
+                                <span className="flex items-center gap-1"><Mail className="w-3 h-3" />{p.partner.email}</span>
+                              )}
+                              {p.partner?.phone && (
+                                <span className="flex items-center gap-1"><Phone className="w-3 h-3" />{p.partner.phone}</span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {p.partner && p.partner.accountCount > 0 && (
+                              <Badge variant="outline" className="text-xs">
+                                {p.partner.accountCount} account{p.partner.accountCount !== 1 ? "s" : ""}
+                              </Badge>
+                            )}
+                            <Badge className="bg-green-600">Approved</Badge>
+                            {partnerApps?.find(a => a.userId === p.userId) && (
+                              <Button variant="ghost" size="sm" onClick={() => {
+                                const app = partnerApps.find(a => a.userId === p.userId);
+                                if (app) setViewingPartnerApp(app);
+                              }} data-testid={`button-view-partner-approved-${p.userId}`}>
+                                <Eye className="h-4 w-4" />
+                              </Button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge variant={app.status === "submitted" ? "default" : app.status === "approved" ? "default" : app.status === "declined" ? "destructive" : "secondary"} className={app.status === "approved" ? "bg-green-600" : app.status === "submitted" ? "bg-yellow-600" : ""}>
-                          {app.status}
-                        </Badge>
-                        <Button variant="ghost" size="sm" onClick={() => setViewingPartnerApp(app)} data-testid={`button-view-partner-${app.id}`}>
-                          <Eye className="h-4 w-4" />
-                        </Button>
-                        {app.status === "submitted" && (
-                          <>
-                            <Button variant="ghost" size="sm" onClick={() => approvePartnerMutation.mutate(app.id)} disabled={approvePartnerMutation.isPending} data-testid={`button-approve-partner-${app.id}`}>
-                              <CheckCircle2 className="h-4 w-4 text-green-500" />
-                            </Button>
-                            <Button variant="ghost" size="sm" onClick={() => { setShowPartnerDeclineDialog(app.id); setDeclinePartnerNotes(""); }} data-testid={`button-decline-partner-${app.id}`}>
-                              <XCircle className="h-4 w-4 text-red-500" />
-                            </Button>
-                          </>
-                        )}
-                        <Button variant="ghost" size="sm" onClick={() => setDiscardPartnerConfirmId(app.id)} data-testid={`button-discard-partner-${app.id}`}>
-                          <Trash2 className="h-4 w-4 text-muted-foreground" />
-                        </Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
+                      </CardContent>
+                    </Card>
+                  ))
+                )}
+              </div>
+            </>
           )}
         </TabsContent>
 

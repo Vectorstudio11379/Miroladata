@@ -4801,6 +4801,71 @@ ${signature}`;
     res.json(updated);
   });
 
+  app.get("/api/admin/partners-overview", requireAdminOrPartnerManager, async (_req: Request, res: Response) => {
+    try {
+      const allUsers = await storage.getAllUsers();
+      const partnerUsers = allUsers.filter(u => u.role === "partner");
+      const questionnaires = await storage.getPartnerQuestionnaires();
+      const qByUserId = new Map(questionnaires.map(q => [q.userId, q]));
+      const allPartners = await storage.getPartners();
+      const partnerByUserId = new Map(allPartners.filter(p => p.userId).map(p => [p.userId!, p]));
+      const accounts = await storage.getCleaningAccounts();
+
+      const partnerAccountCounts = new Map<number, number>();
+      for (const a of accounts) {
+        if (a.partnerId) {
+          partnerAccountCounts.set(a.partnerId, (partnerAccountCounts.get(a.partnerId) || 0) + 1);
+        }
+      }
+
+      const overview = partnerUsers.map(u => {
+        const q = qByUserId.get(u.id);
+        const partner = partnerByUserId.get(u.id);
+        let category: string;
+        if (q?.status === "approved" && partner) {
+          category = "approved";
+        } else if (q?.status === "submitted") {
+          category = "awaiting_approval";
+        } else if (q?.status === "declined") {
+          category = "declined";
+        } else {
+          category = "pending_questionnaire";
+        }
+        return {
+          userId: u.id,
+          name: u.name,
+          username: u.username,
+          category,
+          questionnaire: q ? {
+            id: q.id,
+            status: q.status,
+            companyName: q.companyName,
+            mainEmail: q.mainEmail,
+            mainPhone: q.mainPhone,
+            serviceType: q.serviceType,
+            submittedAt: q.submittedAt,
+            createdAt: q.createdAt,
+          } : null,
+          partner: partner ? {
+            id: partner.id,
+            name: partner.name,
+            region: partner.region,
+            status: partner.status,
+            startDate: partner.startDate,
+            phone: partner.phone,
+            email: partner.email,
+            accountCount: partnerAccountCounts.get(partner.id) || 0,
+          } : null,
+          createdAt: u.createdAt,
+        };
+      });
+
+      res.json(overview);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // Admin partner questionnaire routes
   app.get("/api/admin/partner-questionnaires", requireAdminOrPartnerManager, async (_req: Request, res: Response) => {
     const all = await storage.getPartnerQuestionnaires();
