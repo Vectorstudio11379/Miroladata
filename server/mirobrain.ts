@@ -315,15 +315,23 @@ function buildMemorySection(
   return `\n\nPAST CONVERSATION MEMORY (use this to provide continuity and learn from previous interactions):\n${recentPast.map(m => `[${m.role}]: ${m.content.substring(0, 500)}${m.content.length > 500 ? "..." : ""}`).join("\n")}\n`;
 }
 
+function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+const MAX_CONTEXT_TOKENS = 200000;
+const MAX_HISTORY_MSG_CHARS = 4000;
+
 async function gatherKnowledgeBase(): Promise<string> {
   try {
     const entries = await db.select().from(mirobrainKnowledge).orderBy(desc(mirobrainKnowledge.createdAt));
     if (entries.length === 0) return "";
-    const MAX_TOTAL_CHARS = 30000;
+    const MAX_TOTAL_CHARS = 80000;
+    const MAX_PER_ENTRY = 15000;
     let totalChars = 0;
     const sections: string[] = [];
     for (const entry of entries) {
-      const truncated = entry.content.length > 5000 ? entry.content.substring(0, 5000) + "..." : entry.content;
+      const truncated = entry.content.length > MAX_PER_ENTRY ? entry.content.substring(0, MAX_PER_ENTRY) + "..." : entry.content;
       if (totalChars + truncated.length > MAX_TOTAL_CHARS) break;
       sections.push(`[${entry.title} — uploaded by ${entry.userName} on ${new Date(entry.createdAt).toLocaleDateString()}]\n${truncated}`);
       totalChars += truncated.length;
@@ -356,16 +364,31 @@ export async function streamMiroBrainResponse(
   const memorySection = buildMemorySection(pastContext, conversationHistory);
   const webContext = weatherData ? `\n\n${weatherData}` : "";
 
-  const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
-    { role: "system", content: SYSTEM_PROMPT },
-  ];
-  for (const msg of conversationHistory) {
-    messages.push({ role: msg.role, content: msg.content });
-  }
-  messages.push({
-    role: "user",
+  const systemMsg = { role: "system" as const, content: SYSTEM_PROMPT };
+  const currentUserMsg = {
+    role: "user" as const,
     content: `${statsContext}${knowledgeContext}${memorySection}${webContext}\n\nUser Question: ${userMessage}`,
-  });
+  };
+
+  let usedTokens = estimateTokens(systemMsg.content) + estimateTokens(currentUserMsg.content);
+
+  const trimmedHistory: Array<{ role: "system" | "user" | "assistant"; content: string }> = [];
+  const reversedHistory = [...conversationHistory].reverse();
+  for (const msg of reversedHistory) {
+    const truncatedContent = msg.content.length > MAX_HISTORY_MSG_CHARS
+      ? msg.content.substring(0, MAX_HISTORY_MSG_CHARS) + "...[truncated]"
+      : msg.content;
+    const msgTokens = estimateTokens(truncatedContent);
+    if (usedTokens + msgTokens > MAX_CONTEXT_TOKENS) break;
+    trimmedHistory.unshift({ role: msg.role, content: truncatedContent });
+    usedTokens += msgTokens;
+  }
+
+  const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+    systemMsg,
+    ...trimmedHistory,
+    currentUserMsg,
+  ];
 
   if (!isAIMLConfigured()) {
     const stream = await openai.chat.completions.create({

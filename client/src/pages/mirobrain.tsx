@@ -280,14 +280,24 @@ export default function MiroBrainPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: text.trim(),
-          history: messages.filter(m => m.content),
+          history: messages.filter(m => m.content).slice(-20).map(m => ({
+            ...m,
+            content: m.content.length > 4000 ? m.content.substring(0, 4000) + "...[truncated]" : m.content,
+          })),
           sessionId,
           attachmentContext: attachmentContext || undefined,
           attachmentFileNames: attachmentNames.length > 0 ? attachmentNames : undefined,
         }),
       });
 
-      if (!res.ok) throw new Error("Failed to get response");
+      if (!res.ok) {
+        let errText = "Failed to get response";
+        try {
+          const errData = await res.json();
+          if (errData?.message) errText = errData.message;
+        } catch {}
+        throw new Error(errText);
+      }
 
       const reader = res.body?.getReader();
       const decoder = new TextDecoder();

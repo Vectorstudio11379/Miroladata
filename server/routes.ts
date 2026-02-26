@@ -6351,14 +6351,46 @@ ${signature}`;
       res.write(`data: ${JSON.stringify({ sessionId: sid })}\n\n`);
 
       const { streamMiroBrainResponse } = await import("./mirobrain");
-      const stream = await streamMiroBrainResponse(enrichedMessage, conversationHistory, pastContext, (phase) => {
-        res.write(`data: ${JSON.stringify({ phase })}\n\n`);
-      });
-
       let fullResponse = "";
-      for await (const chunk of stream) {
-        fullResponse += chunk;
-        res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
+      const tokenLimitMsg = "This conversation has grown very long and exceeded the AI's memory capacity. Please start a new chat session to continue — your knowledge base and past learning will still be available.";
+
+      const isTokenError = (err: any) => {
+        const msg = err?.message || String(err);
+        return msg.includes("tokens exceed") || msg.includes("context_length_exceeded") || (msg.includes("400") && msg.includes("token"));
+      };
+
+      let stream: AsyncIterable<string>;
+      try {
+        stream = await streamMiroBrainResponse(enrichedMessage, conversationHistory, pastContext, (phase) => {
+          res.write(`data: ${JSON.stringify({ phase })}\n\n`);
+        });
+      } catch (initErr: any) {
+        if (isTokenError(initErr)) {
+          res.write(`data: ${JSON.stringify({ content: tokenLimitMsg })}\n\n`);
+          fullResponse = tokenLimitMsg;
+          await storage.saveMirobrainMessage(userId, "assistant", fullResponse, sid);
+          res.write(`data: [DONE]\n\n`);
+          res.end();
+          return;
+        }
+        throw initErr;
+      }
+
+      try {
+        for await (const chunk of stream) {
+          fullResponse += chunk;
+          res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
+        }
+      } catch (streamErr: any) {
+        if (isTokenError(streamErr)) {
+          fullResponse = tokenLimitMsg;
+          res.write(`data: ${JSON.stringify({ content: tokenLimitMsg })}\n\n`);
+          await storage.saveMirobrainMessage(userId, "assistant", fullResponse, sid);
+          res.write(`data: [DONE]\n\n`);
+          res.end();
+          return;
+        }
+        throw streamErr;
       }
 
       await storage.saveMirobrainMessage(userId, "assistant", fullResponse, sid);
