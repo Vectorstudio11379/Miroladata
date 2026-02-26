@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "@/lib/auth";
+import { useTheme } from "@/lib/theme";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLocation, Link } from "wouter";
@@ -30,7 +31,8 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, PhoneOutgoing, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo, BarChart3, FileText
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, PhoneOutgoing, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo, BarChart3, FileText,
+  Sun, Moon
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -47,6 +49,7 @@ export function AppSidebar() {
   const { user, logout } = useAuth();
   const [location, setLocation] = useLocation();
   const { toast } = useToast();
+  const { theme, toggleTheme } = useTheme();
 
   const [showNewSheet, setShowNewSheet] = useState(false);
   const [newSheetCategory, setNewSheetCategory] = useState<string>("STATE_SHEET");
@@ -633,6 +636,16 @@ export function AppSidebar() {
               </Badge>
             </div>
           </div>
+          <Button
+            size="icon"
+            variant="ghost"
+            onClick={toggleTheme}
+            data-testid="button-toggle-theme"
+            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          >
+            {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </Button>
           <Button
             size="icon"
             variant="ghost"
