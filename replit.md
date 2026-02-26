@@ -62,7 +62,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Shadcn UI:** UI component library.
 -   **Express.js:** Backend web framework.
 -   **bcrypt:** Password hashing library.
--   **express-session:** Session management middleware.
+-   **express-session:** Session management middleware with PostgreSQL-backed store (`connect-pg-simple`) for persistence across restarts/deployments.
 -   **PostgreSQL:** Relational database.
 -   **Drizzle ORM:** TypeScript ORM.
 -   **PapaParse:** CSV parsing library.

@@ -1,6 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import session from "express-session";
+import connectPgSimple from "connect-pg-simple";
 import { storage } from "./storage";
 import bcrypt from "bcryptjs";
 import multer from "multer";
@@ -265,8 +266,13 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+  const PgStore = connectPgSimple(session);
   app.use(
     session({
+      store: new PgStore({
+        pool,
+        createTableIfMissing: true,
+      }),
       secret: process.env.SESSION_SECRET || "mirodata-secret-key",
       resave: false,
       saveUninitialized: false,
@@ -9023,7 +9029,7 @@ ${signature}`;
   return httpServer;
 }
 
-import { db } from "./db";
+import { db, pool } from "./db";
 import { eq, sql, desc, and, or } from "drizzle-orm";
 import { users, nigerianTeamMembers, permissions, sections, setterFeedback } from "@shared/schema";
 
