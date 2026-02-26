@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState } from "react";
+import { useRef, useEffect, useState, useCallback } from "react";
 import { Input } from "@/components/ui/input";
 
 interface AddressAutocompleteProps {
@@ -76,7 +76,12 @@ export function AddressAutocomplete({
 }: AddressAutocompleteProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const autocompleteRef = useRef<any>(null);
+  const onChangeRef = useRef(onChange);
+  const onPlaceSelectRef = useRef(onPlaceSelect);
   const [ready, setReady] = useState(false);
+
+  onChangeRef.current = onChange;
+  onPlaceSelectRef.current = onPlaceSelect;
 
   useEffect(() => {
     let cancelled = false;
@@ -118,8 +123,8 @@ export function AddressAutocomplete({
       }
 
       const fullAddress = place.formatted_address || [street.trim(), city, state, zip].filter(Boolean).join(", ");
-      onChange(street.trim() || fullAddress);
-      onPlaceSelect?.({
+      onChangeRef.current(fullAddress);
+      onPlaceSelectRef.current?.({
         address: street.trim(),
         city,
         state,
@@ -136,14 +141,18 @@ export function AddressAutocomplete({
         autocompleteRef.current = null;
       }
     };
-  }, [ready, onChange, onPlaceSelect]);
+  }, [ready]);
+
+  const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    onChangeRef.current(e.target.value);
+  }, []);
 
   return (
     <Input
       ref={inputRef}
       type="text"
       value={value}
-      onChange={e => onChange(e.target.value)}
+      onChange={handleChange}
       placeholder={placeholder}
       className={className}
       disabled={disabled}

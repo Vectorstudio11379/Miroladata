@@ -359,7 +359,29 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <Label>Facility Type</Label>
-              <Input value={form.facilityType} onChange={e => update("facilityType", e.target.value)} placeholder="e.g. Office, Gym, Restaurant" data-testid="input-booking-type" />
+              <Select value={form.facilityType} onValueChange={v => update("facilityType", v)}>
+                <SelectTrigger data-testid="input-booking-type">
+                  <SelectValue placeholder="Select facility type" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Daycare">Daycare</SelectItem>
+                  <SelectItem value="Gym">Gym</SelectItem>
+                  <SelectItem value="Office">Office</SelectItem>
+                  <SelectItem value="Doctor's Office/Urgent Care">Doctor's Office/Urgent Care</SelectItem>
+                  <SelectItem value="Dentist Office">Dentist Office</SelectItem>
+                  <SelectItem value="Car Dealership">Car Dealership</SelectItem>
+                  <SelectItem value="Church/Religious">Church/Religious</SelectItem>
+                  <SelectItem value="School/Education">School/Education</SelectItem>
+                  <SelectItem value="Restaurant/Food Service">Restaurant/Food Service</SelectItem>
+                  <SelectItem value="Warehouse/Industrial">Warehouse/Industrial</SelectItem>
+                  <SelectItem value="Retail Store">Retail Store</SelectItem>
+                  <SelectItem value="Medical/Healthcare">Medical/Healthcare</SelectItem>
+                  <SelectItem value="Government Building">Government Building</SelectItem>
+                  <SelectItem value="Salon/Barbershop">Salon/Barbershop</SelectItem>
+                  <SelectItem value="Hotel/Hospitality">Hotel/Hospitality</SelectItem>
+                  <SelectItem value="Other">Other</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div>
               <Label>Facility Phone</Label>
