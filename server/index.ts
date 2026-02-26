@@ -67,14 +67,6 @@ app.use(
 
 app.use(express.urlencoded({ extended: false }));
 
-let serverReady = false;
-app.use((req, res, next) => {
-  if (!serverReady && req.path === "/" && req.method === "GET") {
-    return res.status(200).send("<!DOCTYPE html><html><head><meta charset='utf-8'><title>Loading...</title></head><body><p>Starting up...</p><script>setTimeout(()=>location.reload(),2000)</script></body></html>");
-  }
-  next();
-});
-
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
     hour: "numeric",
@@ -113,18 +105,6 @@ app.use((req, res, next) => {
 });
 
 (async () => {
-  const port = parseInt(process.env.PORT || "5000", 10);
-  httpServer.listen(
-    {
-      port,
-      host: "0.0.0.0",
-      reusePort: true,
-    },
-    () => {
-      log(`serving on port ${port}`);
-    },
-  );
-
   await registerRoutes(httpServer, app);
 
   const { seedDatabase } = await import("./seed");
@@ -143,9 +123,6 @@ app.use((req, res, next) => {
     return res.status(status).json({ message });
   });
 
-  // importantly only setup vite in development and after
-  // setting up all the other routes so the catch-all route
-  // doesn't interfere with the other routes
   if (process.env.NODE_ENV === "production") {
     serveStatic(app);
   } else {
@@ -153,18 +130,27 @@ app.use((req, res, next) => {
     await setupVite(httpServer, app);
   }
 
-  serverReady = true;
-  log("Server fully initialized");
+  const port = parseInt(process.env.PORT || "5000", 10);
+  httpServer.listen(
+    {
+      port,
+      host: "0.0.0.0",
+      reusePort: true,
+    },
+    () => {
+      log(`serving on port ${port}`);
 
-  cron.schedule("0 8 * * *", async () => {
-    try {
-      const { processScheduledBilling } = await import("./billing");
-      log("Running scheduled billing check...", "billing");
-      const result = await processScheduledBilling();
-      log(`Billing complete: ${result.processed} processed, ${result.succeeded} succeeded, ${result.failed} failed`, "billing");
-    } catch (err: any) {
-      log(`Billing cron error: ${err.message}`, "billing");
-    }
-  });
-  log("Billing cron job scheduled (daily at 8:00 AM)", "billing");
+      cron.schedule("0 8 * * *", async () => {
+        try {
+          const { processScheduledBilling } = await import("./billing");
+          log("Running scheduled billing check...", "billing");
+          const result = await processScheduledBilling();
+          log(`Billing complete: ${result.processed} processed, ${result.succeeded} succeeded, ${result.failed} failed`, "billing");
+        } catch (err: any) {
+          log(`Billing cron error: ${err.message}`, "billing");
+        }
+      });
+      log("Billing cron job scheduled (daily at 8:00 AM)", "billing");
+    },
+  );
 })();
