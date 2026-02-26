@@ -730,6 +730,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const [showTransferDialog, setShowTransferDialog] = useState(false);
+  const [showWhatsAppDialog, setShowWhatsAppDialog] = useState(false);
 
   const isFinished = data?.status !== "draft";
 
@@ -803,14 +804,26 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
     toast({ title: "Email draft copied to clipboard" });
   };
 
-  const sendViaWhatsApp = () => {
+  const sendViaWhatsApp = (mode: "proposal" | "email" | "both" = "email") => {
     let phone = (data.pocPhone || "").replace(/\D/g, "");
     if (phone.length === 10) phone = "1" + phone;
-    const message = encodeURIComponent(data.emailBody || "");
+    const proposalLink = data.proposalPdfUrl ? `${window.location.origin}/api/sales/walkthroughs/${data.id}/proposal-pdf` : "";
+    const emailText = (data.emailBody || "").trim();
+    let messageText = "";
+    if (mode === "proposal" && proposalLink) {
+      messageText = `Here is the cleaning proposal for ${data.facilityName}:\n\n${proposalLink}`;
+    } else if (mode === "email" && emailText) {
+      messageText = emailText;
+    } else if (mode === "both" && emailText && proposalLink) {
+      messageText = `${emailText}\n\nProposal PDF: ${proposalLink}`;
+    }
+    if (!messageText) return;
+    const message = encodeURIComponent(messageText);
     const url = phone
       ? `https://wa.me/${phone}?text=${message}`
       : `https://wa.me/?text=${message}`;
     window.open(url, "_blank");
+    setShowWhatsAppDialog(false);
   };
 
   return (
@@ -961,7 +974,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
                   <Button variant="outline" className="w-full justify-start" onClick={() => setShowEmailDraft(true)} data-testid="button-view-email">
                     <Mail className="w-4 h-4 mr-2" /> View Email Draft
                   </Button>
-                  <Button variant="outline" className="w-full justify-start text-green-600 hover:text-green-700 hover:bg-green-50 dark:hover:bg-green-950/20" onClick={sendViaWhatsApp} data-testid="button-send-whatsapp">
+                  <Button variant="outline" className="w-full justify-start text-green-600 hover:text-green-700 hover:bg-green-50 dark:hover:bg-green-950/20" onClick={() => setShowWhatsAppDialog(true)} data-testid="button-send-whatsapp">
                     <SiWhatsapp className="w-4 h-4 mr-2" /> Send via WhatsApp
                   </Button>
                 </>
@@ -1115,10 +1128,52 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
               <Button onClick={copyEmail} className="flex-1" data-testid="button-copy-email">
                 <Copy className="w-4 h-4 mr-2" /> Copy to Clipboard
               </Button>
-              <Button onClick={sendViaWhatsApp} className="flex-1 bg-green-600 hover:bg-green-700 text-white" data-testid="button-whatsapp-dialog">
+              <Button onClick={() => setShowWhatsAppDialog(true)} className="flex-1 bg-green-600 hover:bg-green-700 text-white" data-testid="button-whatsapp-dialog">
                 <SiWhatsapp className="w-4 h-4 mr-2" /> Send via WhatsApp
               </Button>
             </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showWhatsAppDialog} onOpenChange={setShowWhatsAppDialog}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <SiWhatsapp className="w-5 h-5 text-green-500" /> Send via WhatsApp
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">Choose what to send:</p>
+            <Button
+              variant="outline"
+              className="w-full justify-start text-green-600 hover:text-green-700 hover:bg-green-50 dark:hover:bg-green-950/20"
+              onClick={() => sendViaWhatsApp("proposal")}
+              disabled={!data.proposalPdfUrl}
+              data-testid="button-whatsapp-proposal"
+            >
+              <FileText className="w-4 h-4 mr-2" /> Send Proposal PDF
+              {!data.proposalPdfUrl && <span className="ml-auto text-xs text-muted-foreground">(not generated)</span>}
+            </Button>
+            <Button
+              variant="outline"
+              className="w-full justify-start text-green-600 hover:text-green-700 hover:bg-green-50 dark:hover:bg-green-950/20"
+              onClick={() => sendViaWhatsApp("email")}
+              disabled={!data.emailBody}
+              data-testid="button-whatsapp-email"
+            >
+              <Mail className="w-4 h-4 mr-2" /> Send Email Draft
+              {!data.emailBody && <span className="ml-auto text-xs text-muted-foreground">(not generated)</span>}
+            </Button>
+            <Button
+              className="w-full justify-start bg-green-600 hover:bg-green-700 text-white"
+              onClick={() => sendViaWhatsApp("both")}
+              disabled={!data.proposalPdfUrl || !data.emailBody}
+              data-testid="button-whatsapp-both"
+            >
+              <Send className="w-4 h-4 mr-2" /> Send Both
+              {(!data.proposalPdfUrl || !data.emailBody) && <span className="ml-auto text-xs text-muted-foreground">(requires both)</span>}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>
