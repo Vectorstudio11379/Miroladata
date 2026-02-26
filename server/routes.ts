@@ -8047,6 +8047,63 @@ ${signature}`;
     }
   });
 
+  // ==================== MiroScrape Queue Routes ====================
+
+  app.post("/api/miroscrape/queue", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const { tasks } = req.body;
+      if (!Array.isArray(tasks) || tasks.length === 0) {
+        return res.status(400).json({ message: "tasks array is required" });
+      }
+
+      const items = [];
+      for (let i = 0; i < tasks.length; i++) {
+        const task = tasks[i];
+        if (!task.state || !task.zipCodes || !Array.isArray(task.zipCodes) || task.zipCodes.length === 0 || !task.businessType) {
+          return res.status(400).json({ message: `Task ${i + 1} is missing required fields (state, zipCodes, businessType)` });
+        }
+        const item = await storage.createScrapeQueueItem({
+          userId: req.session.userId!,
+          state: task.state,
+          zipCodes: task.zipCodes,
+          businessType: task.businessType,
+          status: "pending",
+          priority: i,
+        });
+        items.push(item);
+      }
+
+      const { startQueueForUser } = await import("./scrape-jobs");
+      const startedJob = await startQueueForUser(req.session.userId!);
+
+      res.json({ items, started: !!startedJob, jobId: startedJob?.jobId || null });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/miroscrape/queue", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const items = await storage.getScrapeQueueItems(req.session.userId!);
+      res.json(items);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/miroscrape/queue/:id", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const item = await storage.getScrapeQueueItem(Number(req.params.id));
+      if (!item) return res.status(404).json({ message: "Queue item not found" });
+      if (item.userId !== req.session.userId!) return res.status(403).json({ message: "Not your queue item" });
+      if (item.status === "running") return res.status(400).json({ message: "Cannot delete a running task" });
+      await storage.deleteScrapeQueueItem(item.id);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // ==================== MiroChat Routes ====================
 
   app.get("/api/chat/designations", requireAuth, async (req: Request, res: Response) => {

@@ -101,6 +101,244 @@ function TopScrollbar({ tableScrollRef }: { tableScrollRef: React.RefObject<HTML
   );
 }
 
+interface BatchTask {
+  id: string;
+  state: string;
+  zipCodes: string[];
+  businessType: string;
+  zipInput: string;
+}
+
+interface QueueItem {
+  id: number;
+  userId: number;
+  state: string;
+  zipCodes: string[];
+  businessType: string;
+  status: string;
+  jobId: string | null;
+  sessionIds: number[] | null;
+  totalResults: number | null;
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+function BatchQueueBuilder({ onViewResults }: { onViewResults: (sessionIds: number[]) => void }) {
+  const { toast } = useToast();
+  const [tasks, setTasks] = useState<BatchTask[]>([]);
+  const [taskState, setTaskState] = useState("");
+  const [taskZips, setTaskZips] = useState("");
+  const [taskBusiness, setTaskBusiness] = useState("");
+
+  const { data: queueItems, isLoading: queueLoading } = useQuery<QueueItem[]>({
+    queryKey: ["/api/miroscrape/queue"],
+    refetchInterval: 5000,
+  });
+
+  const submitMutation = useMutation({
+    mutationFn: async (batchTasks: BatchTask[]) => {
+      const res = await apiRequest("POST", "/api/miroscrape/queue", {
+        tasks: batchTasks.map(t => ({
+          state: t.state,
+          zipCodes: t.zipCodes,
+          businessType: t.businessType,
+        })),
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/queue"] });
+      setTasks([]);
+      toast({ title: "Batch queue started", description: "Tasks will run automatically one by one." });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error starting queue", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/miroscrape/queue/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/queue"] });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error removing task", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const addTask = () => {
+    const zips = parseZipCodes(taskZips);
+    if (!taskState || zips.length === 0 || !taskBusiness.trim()) {
+      toast({ title: "Fill all fields", description: "State, zip codes, and business type are required.", variant: "destructive" });
+      return;
+    }
+    setTasks(prev => [...prev, {
+      id: `task_${Date.now()}_${Math.random()}`,
+      state: taskState,
+      zipCodes: Array.from(new Set(zips)),
+      businessType: taskBusiness.trim(),
+      zipInput: taskZips,
+    }]);
+    setTaskBusiness("");
+    setTaskZips("");
+  };
+
+  const removeTask = (id: string) => {
+    setTasks(prev => prev.filter(t => t.id !== id));
+  };
+
+  const hasActiveQueue = (queueItems || []).some(q => q.status === "running" || q.status === "pending");
+
+  return (
+    <div className="space-y-6">
+      <div className="space-y-3">
+        <p className="text-sm text-muted-foreground">
+          Add multiple scraping tasks below. Each task runs independently and produces its own separate result sheet.
+        </p>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="space-y-1.5">
+            <Label className="text-sm font-medium">State</Label>
+            <Select value={taskState} onValueChange={setTaskState}>
+              <SelectTrigger data-testid="select-batch-state">
+                <MapPin className="w-4 h-4 mr-2 text-muted-foreground" />
+                <SelectValue placeholder="Select state" />
+              </SelectTrigger>
+              <SelectContent>
+                {US_STATES.map(s => (
+                  <SelectItem key={s} value={s}>{s}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-sm font-medium">Zip Codes</Label>
+            <Textarea
+              placeholder="Paste zip codes..."
+              value={taskZips}
+              onChange={(e) => setTaskZips(e.target.value)}
+              className="min-h-[60px] font-mono text-sm"
+              data-testid="input-batch-zips"
+            />
+            {taskZips.trim() && (
+              <p className="text-xs text-muted-foreground">
+                {Array.from(new Set(parseZipCodes(taskZips))).length} unique zips
+              </p>
+            )}
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-sm font-medium">Business Type</Label>
+            <Input
+              placeholder="e.g. daycare"
+              value={taskBusiness}
+              onChange={(e) => setTaskBusiness(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") addTask(); }}
+              data-testid="input-batch-business"
+            />
+            <Button onClick={addTask} className="w-full mt-1.5" variant="outline" size="sm" data-testid="button-add-task">
+              <Plus className="w-3.5 h-3.5 mr-1.5" /> Add Task
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {tasks.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold">{tasks.length} Task{tasks.length !== 1 ? "s" : ""} Ready</h3>
+            <Button
+              onClick={() => submitMutation.mutate(tasks)}
+              disabled={submitMutation.isPending || hasActiveQueue}
+              data-testid="button-start-batch"
+            >
+              {submitMutation.isPending ? (
+                <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Submitting...</>
+              ) : (
+                <><Zap className="w-4 h-4 mr-2" /> Start Batch</>
+              )}
+            </Button>
+          </div>
+          {hasActiveQueue && (
+            <p className="text-xs text-amber-500">A queue is already running. Wait for it to finish before starting a new batch.</p>
+          )}
+          <div className="space-y-2">
+            {tasks.map((t, i) => (
+              <div key={t.id} className="flex items-center justify-between bg-muted/30 rounded-lg px-4 py-2.5 border border-border/50" data-testid={`batch-task-${i}`}>
+                <div className="flex items-center gap-3 text-sm">
+                  <Badge variant="outline" className="font-mono">{i + 1}</Badge>
+                  <span className="font-medium">{t.businessType}</span>
+                  <span className="text-muted-foreground">in {t.state}</span>
+                  <span className="text-muted-foreground">({t.zipCodes.length} zips)</span>
+                </div>
+                <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => removeTask(t.id)} data-testid={`button-remove-task-${i}`}>
+                  <Trash2 className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {queueLoading ? (
+        <div className="space-y-2">
+          <Skeleton className="h-6 w-32" />
+          <Skeleton className="h-16" />
+        </div>
+      ) : (queueItems && queueItems.length > 0) ? (
+        <div className="space-y-3">
+          <h3 className="text-sm font-semibold flex items-center gap-2">
+            <Clock className="w-4 h-4" /> Queue Status
+          </h3>
+          <div className="space-y-2">
+            {queueItems.map((item) => {
+              const statusColor = item.status === "completed" ? "text-green-500" : item.status === "running" ? "text-amber-500" : item.status === "failed" ? "text-red-500" : "text-muted-foreground";
+              const statusBg = item.status === "completed" ? "bg-green-500/10 border-green-500/30" : item.status === "running" ? "bg-amber-500/10 border-amber-500/30" : item.status === "failed" ? "bg-red-500/10 border-red-500/30" : "bg-muted/30 border-border/50";
+              return (
+                <div key={item.id} className={`rounded-lg px-4 py-3 border ${statusBg}`} data-testid={`queue-item-${item.id}`}>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3 text-sm">
+                      <Badge variant="outline" className={statusColor}>
+                        {item.status === "running" && <Loader2 className="w-3 h-3 mr-1 animate-spin" />}
+                        {item.status.charAt(0).toUpperCase() + item.status.slice(1)}
+                      </Badge>
+                      <span className="font-medium">{item.businessType}</span>
+                      <span className="text-muted-foreground">in {item.state}</span>
+                      <span className="text-muted-foreground">({item.zipCodes.length} zips)</span>
+                      {item.totalResults != null && item.totalResults > 0 && (
+                        <Badge variant="secondary" className="text-xs">{item.totalResults} leads</Badge>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {item.status === "completed" && item.sessionIds && item.sessionIds.length > 0 && (
+                        <Button size="sm" variant="outline" onClick={() => onViewResults(item.sessionIds!)} data-testid={`button-view-results-${item.id}`}>
+                          <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" /> View Results
+                        </Button>
+                      )}
+                      {(item.status === "pending" || item.status === "completed" || item.status === "failed") && (
+                        <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => deleteMutation.mutate(item.id)} data-testid={`button-delete-queue-${item.id}`}>
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {item.error && (
+                    <p className="text-xs text-red-400 mt-1.5 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3" /> {item.error}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export default function MiroscrapePage() {
   const { toast } = useToast();
   const [, navigate] = useLocation();
@@ -112,7 +350,7 @@ export default function MiroscrapePage() {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [currentResults, setCurrentResults] = useState<ScrapedLead[] | null>(null);
   const [currentSession, setCurrentSession] = useState<ScrapeSession | null>(null);
-  const [searchMode, setSearchMode] = useState<"single" | "multi">("single");
+  const [searchMode, setSearchMode] = useState<"single" | "multi" | "batch">("single");
   const [multiZips, setMultiZips] = useState("");
   const [multiStats, setMultiStats] = useState<{ totalZips: number; totalFound: number; duplicatesRemoved: number; uniqueResults: number } | null>(null);
   const [multiSessionIds, setMultiSessionIds] = useState<number[] | null>(null);
@@ -498,118 +736,134 @@ export default function MiroscrapePage() {
 
       <Card>
         <CardContent className="p-6 space-y-4">
-          <Tabs value={searchMode} onValueChange={(v) => setSearchMode(v as "single" | "multi")}>
-            <TabsList className="grid w-full grid-cols-2 max-w-xs">
+          <Tabs value={searchMode} onValueChange={(v) => setSearchMode(v as "single" | "multi" | "batch")}>
+            <TabsList className="grid w-full grid-cols-3 max-w-md">
               <TabsTrigger value="single" disabled={isSearching} data-testid="tab-single-zip">
                 <MapPin className="w-3.5 h-3.5 mr-1.5" /> Single Zip
               </TabsTrigger>
               <TabsTrigger value="multi" disabled={isSearching} data-testid="tab-multi-zip">
                 <Layers className="w-3.5 h-3.5 mr-1.5" /> Multi-Zip
               </TabsTrigger>
+              <TabsTrigger value="batch" disabled={isSearching} data-testid="tab-batch-queue">
+                <Zap className="w-3.5 h-3.5 mr-1.5" /> Batch Queue
+              </TabsTrigger>
             </TabsList>
           </Tabs>
 
-          <div className={`grid grid-cols-1 ${searchMode === "single" ? "md:grid-cols-4" : "md:grid-cols-3"} gap-4`}>
-            <div className="space-y-2">
-              <Label className="text-sm font-medium">State</Label>
-              <Select value={searchState} onValueChange={setSearchState} disabled={isSearching}>
-                <SelectTrigger data-testid="select-state">
-                  <MapPin className="w-4 h-4 mr-2 text-muted-foreground" />
-                  <SelectValue placeholder="Select state" />
-                </SelectTrigger>
-                <SelectContent>
-                  {US_STATES.map(s => (
-                    <SelectItem key={s} value={s}>{s}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+          {searchMode !== "batch" ? (
+            <>
+              <div className={`grid grid-cols-1 ${searchMode === "single" ? "md:grid-cols-4" : "md:grid-cols-3"} gap-4`}>
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium">State</Label>
+                  <Select value={searchState} onValueChange={setSearchState} disabled={isSearching}>
+                    <SelectTrigger data-testid="select-state">
+                      <MapPin className="w-4 h-4 mr-2 text-muted-foreground" />
+                      <SelectValue placeholder="Select state" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {US_STATES.map(s => (
+                        <SelectItem key={s} value={s}>{s}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-            {searchMode === "single" ? (
-              <div className="space-y-2">
-                <Label className="text-sm font-medium">Zip Code</Label>
-                <Input
-                  placeholder="e.g. 08810"
-                  value={searchZip}
-                  onChange={(e) => setSearchZip(e.target.value.replace(/\D/g, "").slice(0, 5))}
-                  disabled={isSearching}
-                  data-testid="input-zipcode"
-                />
-              </div>
-            ) : (
-              <div className="space-y-2 md:col-span-2">
-                <Label className="text-sm font-medium">Zip Codes <span className="text-xs text-muted-foreground font-normal">(paste or type — any format)</span></Label>
-                <Textarea
-                  placeholder={"Paste zip codes in any format:\n08810 08816 08820\n08810, 08816, 08820\n08810\n08816\n08820"}
-                  value={multiZips}
-                  onChange={(e) => setMultiZips(e.target.value)}
-                  disabled={isSearching}
-                  className="min-h-[80px] font-mono text-sm"
-                  data-testid="input-multi-zips"
-                />
-                {multiZips.trim() && (
-                  <p className="text-xs text-muted-foreground">
-                    {Array.from(new Set(parseZipCodes(multiZips))).length} unique zip codes detected
-                  </p>
-                )}
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <Label className="text-sm font-medium">Business Type</Label>
-              <Input
-                placeholder="e.g. daycare, gym, restaurant"
-                value={searchBusiness}
-                onChange={(e) => setSearchBusiness(e.target.value)}
-                disabled={isSearching}
-                onKeyDown={(e) => { if (e.key === "Enter" && searchMode === "single") startSearch(); }}
-                data-testid="input-business-type"
-              />
-            </div>
-
-            {searchMode === "single" && (
-              <div className="space-y-2">
-                <Label className="text-sm font-medium">&nbsp;</Label>
-                <Button
-                  className="w-full"
-                  onClick={startSearch}
-                  disabled={isSearching || !searchState || !searchZip || !searchBusiness}
-                  data-testid="button-search"
-                >
-                  {isSearching ? (
-                    <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Scraping...</>
-                  ) : (
-                    <><Search className="w-4 h-4 mr-2" /> Scrape Leads</>
-                  )}
-                </Button>
-              </div>
-            )}
-          </div>
-
-          {searchMode === "multi" && (
-            <div className="flex gap-2">
-              <Button
-                className="flex-1"
-                onClick={startMultiSearch}
-                disabled={isSearching || !searchState || !multiZips.trim() || !searchBusiness}
-                data-testid="button-multi-search"
-              >
-                {isSearching ? (
-                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Auto-Curating...</>
+                {searchMode === "single" ? (
+                  <div className="space-y-2">
+                    <Label className="text-sm font-medium">Zip Code</Label>
+                    <Input
+                      placeholder="e.g. 08810"
+                      value={searchZip}
+                      onChange={(e) => setSearchZip(e.target.value.replace(/\D/g, "").slice(0, 5))}
+                      disabled={isSearching}
+                      data-testid="input-zipcode"
+                    />
+                  </div>
                 ) : (
-                  <><Layers className="w-4 h-4 mr-2" /> Auto-Curate All Zip Codes</>
+                  <div className="space-y-2 md:col-span-2">
+                    <Label className="text-sm font-medium">Zip Codes <span className="text-xs text-muted-foreground font-normal">(paste or type — any format)</span></Label>
+                    <Textarea
+                      placeholder={"Paste zip codes in any format:\n08810 08816 08820\n08810, 08816, 08820\n08810\n08816\n08820"}
+                      value={multiZips}
+                      onChange={(e) => setMultiZips(e.target.value)}
+                      disabled={isSearching}
+                      className="min-h-[80px] font-mono text-sm"
+                      data-testid="input-multi-zips"
+                    />
+                    {multiZips.trim() && (
+                      <p className="text-xs text-muted-foreground">
+                        {Array.from(new Set(parseZipCodes(multiZips))).length} unique zip codes detected
+                      </p>
+                    )}
+                  </div>
                 )}
-              </Button>
-              {isSearching && activeJobId && (
-                <Button
-                  variant="destructive"
-                  onClick={stopMultiSearch}
-                  data-testid="button-stop-search"
-                >
-                  <Square className="w-4 h-4 mr-2" /> Stop
-                </Button>
+
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium">Business Type</Label>
+                  <Input
+                    placeholder="e.g. daycare, gym, restaurant"
+                    value={searchBusiness}
+                    onChange={(e) => setSearchBusiness(e.target.value)}
+                    disabled={isSearching}
+                    onKeyDown={(e) => { if (e.key === "Enter" && searchMode === "single") startSearch(); }}
+                    data-testid="input-business-type"
+                  />
+                </div>
+
+                {searchMode === "single" && (
+                  <div className="space-y-2">
+                    <Label className="text-sm font-medium">&nbsp;</Label>
+                    <Button
+                      className="w-full"
+                      onClick={startSearch}
+                      disabled={isSearching || !searchState || !searchZip || !searchBusiness}
+                      data-testid="button-search"
+                    >
+                      {isSearching ? (
+                        <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Scraping...</>
+                      ) : (
+                        <><Search className="w-4 h-4 mr-2" /> Scrape Leads</>
+                      )}
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              {searchMode === "multi" && (
+                <div className="flex gap-2">
+                  <Button
+                    className="flex-1"
+                    onClick={startMultiSearch}
+                    disabled={isSearching || !searchState || !multiZips.trim() || !searchBusiness}
+                    data-testid="button-multi-search"
+                  >
+                    {isSearching ? (
+                      <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Auto-Curating...</>
+                    ) : (
+                      <><Layers className="w-4 h-4 mr-2" /> Auto-Curate All Zip Codes</>
+                    )}
+                  </Button>
+                  {isSearching && activeJobId && (
+                    <Button
+                      variant="destructive"
+                      onClick={stopMultiSearch}
+                      data-testid="button-stop-search"
+                    >
+                      <Square className="w-4 h-4 mr-2" /> Stop
+                    </Button>
+                  )}
+                </div>
               )}
-            </div>
+            </>
+          ) : (
+            <BatchQueueBuilder
+              onViewResults={(sessionIds: number[]) => {
+                if (sessionIds.length > 0) {
+                  setViewingSessionId(sessionIds[0]);
+                  setShowHistory(true);
+                }
+              }}
+            />
           )}
 
           {progress && (

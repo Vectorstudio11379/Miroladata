@@ -1010,6 +1010,27 @@ export const insertScrapedLeadSchema = createInsertSchema(scrapedLeads).omit({ i
 export type InsertScrapedLead = z.infer<typeof insertScrapedLeadSchema>;
 export type ScrapedLead = typeof scrapedLeads.$inferSelect;
 
+export const scrapeQueue = pgTable("scrape_queue", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  state: text("state").notNull(),
+  zipCodes: text("zip_codes").array().notNull(),
+  businessType: text("business_type").notNull(),
+  status: text("status").notNull().default("pending"),
+  priority: integer("priority").notNull().default(0),
+  jobId: text("job_id"),
+  sessionIds: integer("session_ids").array().default([]),
+  totalResults: integer("total_results").default(0),
+  error: text("error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  startedAt: timestamp("started_at"),
+  completedAt: timestamp("completed_at"),
+});
+
+export const insertScrapeQueueSchema = createInsertSchema(scrapeQueue).omit({ id: true, createdAt: true });
+export type InsertScrapeQueue = z.infer<typeof insertScrapeQueueSchema>;
+export type ScrapeQueueItem = typeof scrapeQueue.$inferSelect;
+
 export const keywordFeedback = pgTable("keyword_feedback", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   businessType: text("business_type").notNull(),

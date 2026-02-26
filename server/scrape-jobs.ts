@@ -85,11 +85,14 @@ function emitProgress(jobId: string, event: ScrapeJobProgress) {
   getEmitter(jobId).emit("progress", event);
 }
 
+const queueItemJobMap = new Map<string, number>();
+
 export function createJob(
   userId: number,
   state: string,
   zipCodes: string[],
-  businessType: string
+  businessType: string,
+  queueItemId?: number
 ): ScrapeJob {
   const uniqueZips = Array.from(new Set(zipCodes));
   const dupsRemoved = zipCodes.length - uniqueZips.length;
@@ -118,6 +121,9 @@ export function createJob(
   };
 
   jobs.set(jobId, job);
+  if (queueItemId) {
+    queueItemJobMap.set(jobId, queueItemId);
+  }
 
   emitProgress(jobId, {
     phase: "starting",
@@ -379,7 +385,7 @@ export async function runJob(jobId: string): Promise<void> {
   }
 }
 
-function finishJob(job: ScrapeJob, status: "completed" | "failed" | "stopped") {
+async function finishJob(job: ScrapeJob, status: "completed" | "failed" | "stopped") {
   job.status = status;
   job.completedAt = new Date();
 
@@ -394,6 +400,30 @@ function finishJob(job: ScrapeJob, status: "completed" | "failed" | "stopped") {
     });
   }
 
+  const queueItemId = queueItemJobMap.get(job.jobId);
+  if (queueItemId) {
+    queueItemJobMap.delete(job.jobId);
+    try {
+      const queueStatus = status === "completed" ? "completed" : status === "stopped" ? "failed" : "failed";
+      const updateData: any = {
+        status: queueStatus,
+        completedAt: new Date(),
+      };
+      if (status === "completed" && job.result) {
+        updateData.sessionIds = job.result.sessionIds;
+        updateData.totalResults = job.result.stats.uniqueResults;
+      }
+      if (status !== "completed") {
+        updateData.error = status === "stopped" ? "Stopped by user" : (job.errors.join("; ") || "Unknown error");
+      }
+      await storage.updateScrapeQueueItem(queueItemId, updateData);
+
+      setTimeout(() => startQueueForUser(job.userId), 2000);
+    } catch (err) {
+      console.error("[ScrapeQueue] Error updating queue item:", err);
+    }
+  }
+
   setTimeout(() => {
     jobs.delete(job.jobId);
     const emitter = jobEmitters.get(job.jobId);
@@ -402,6 +432,28 @@ function finishJob(job: ScrapeJob, status: "completed" | "failed" | "stopped") {
       jobEmitters.delete(job.jobId);
     }
   }, 3600000);
+}
+
+export async function startQueueForUser(userId: number): Promise<ScrapeJob | null> {
+  const activeJob = getActiveJobForUser(userId);
+  if (activeJob) return null;
+
+  const nextItem = await storage.getNextPendingScrapeQueueItem(userId);
+  if (!nextItem) return null;
+
+  const claimed = await storage.updateScrapeQueueItem(nextItem.id, {
+    status: "running",
+    startedAt: new Date(),
+  });
+  if (!claimed || claimed.status !== "running") return null;
+
+  const job = createJob(userId, nextItem.state, nextItem.zipCodes, nextItem.businessType, nextItem.id);
+
+  await storage.updateScrapeQueueItem(nextItem.id, { jobId: job.jobId });
+
+  runJob(job.jobId);
+
+  return job;
 }
 
 export function cleanupOldJobs() {

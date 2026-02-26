@@ -57,9 +57,10 @@ import {
   qualityChecks, qualityCheckMedia,
   type QualityCheck, type InsertQualityCheck,
   type QualityCheckMedia, type InsertQualityCheckMedia,
-  scrapeSessions, scrapedLeads, keywordFeedback,
+  scrapeSessions, scrapedLeads, keywordFeedback, scrapeQueue,
   type ScrapeSession, type InsertScrapeSession,
   type ScrapedLead, type InsertScrapedLead,
+  type ScrapeQueueItem, type InsertScrapeQueue,
   DEFAULT_LEAD_COLUMNS,
   activeCleans,
   type ActiveClean, type InsertActiveClean,
@@ -366,6 +367,13 @@ export interface IStorage {
   getScrapedLeads(sessionId: number): Promise<ScrapedLead[]>;
   getKeywordFeedback(businessType: string): Promise<{ keyword: string; useful: boolean }[]>;
   createKeywordFeedback(data: { businessType: string; keyword: string; useful: boolean; userId: number }): Promise<void>;
+
+  createScrapeQueueItem(data: InsertScrapeQueue): Promise<ScrapeQueueItem>;
+  getScrapeQueueItems(userId: number): Promise<ScrapeQueueItem[]>;
+  getScrapeQueueItem(id: number): Promise<ScrapeQueueItem | undefined>;
+  updateScrapeQueueItem(id: number, data: Partial<ScrapeQueueItem>): Promise<ScrapeQueueItem | undefined>;
+  deleteScrapeQueueItem(id: number): Promise<void>;
+  getNextPendingScrapeQueueItem(userId: number): Promise<ScrapeQueueItem | undefined>;
 
   getChatConversation(id: number): Promise<ChatConversation | undefined>;
   getChatConversationByParticipants(partnerId: number, teamMemberId: number): Promise<ChatConversation | undefined>;
@@ -1921,6 +1929,37 @@ export class DatabaseStorage implements IStorage {
 
   async createKeywordFeedback(data: { businessType: string; keyword: string; useful: boolean; userId: number }): Promise<void> {
     await db.insert(keywordFeedback).values({ ...data, businessType: data.businessType.toLowerCase() });
+  }
+
+  async createScrapeQueueItem(data: InsertScrapeQueue): Promise<ScrapeQueueItem> {
+    const [item] = await db.insert(scrapeQueue).values(data).returning();
+    return item;
+  }
+
+  async getScrapeQueueItems(userId: number): Promise<ScrapeQueueItem[]> {
+    return db.select().from(scrapeQueue).where(eq(scrapeQueue.userId, userId)).orderBy(scrapeQueue.priority, scrapeQueue.createdAt);
+  }
+
+  async getScrapeQueueItem(id: number): Promise<ScrapeQueueItem | undefined> {
+    const [item] = await db.select().from(scrapeQueue).where(eq(scrapeQueue.id, id));
+    return item;
+  }
+
+  async updateScrapeQueueItem(id: number, data: Partial<ScrapeQueueItem>): Promise<ScrapeQueueItem | undefined> {
+    const [item] = await db.update(scrapeQueue).set(data).where(eq(scrapeQueue.id, id)).returning();
+    return item;
+  }
+
+  async deleteScrapeQueueItem(id: number): Promise<void> {
+    await db.delete(scrapeQueue).where(eq(scrapeQueue.id, id));
+  }
+
+  async getNextPendingScrapeQueueItem(userId: number): Promise<ScrapeQueueItem | undefined> {
+    const [item] = await db.select().from(scrapeQueue)
+      .where(and(eq(scrapeQueue.userId, userId), eq(scrapeQueue.status, "pending")))
+      .orderBy(scrapeQueue.priority, scrapeQueue.createdAt)
+      .limit(1);
+    return item;
   }
 
   async createActiveClean(data: { partnerId?: number; userId?: number; accountId: number }): Promise<ActiveClean> {
