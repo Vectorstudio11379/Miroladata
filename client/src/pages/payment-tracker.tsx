@@ -127,6 +127,7 @@ export default function PaymentTrackerPage() {
   const [filterCategory, setFilterCategory] = useState<string>("all");
   const [filterRecipient, setFilterRecipient] = useState<string>("all");
   const [searchTerm, setSearchTerm] = useState("");
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const [activeTab, setActiveTab] = useState("payments");
   const [chartType, setChartType] = useState<Record<string, string>>({});
 
@@ -357,6 +358,10 @@ export default function PaymentTrackerPage() {
       if (!name.toLowerCase().includes(term) && !p.reason.toLowerCase().includes(term)) return false;
     }
     return true;
+  }).sort((a, b) => {
+    const dateA = new Date(a.date).getTime();
+    const dateB = new Date(b.date).getTime();
+    return sortDirection === "asc" ? dateA - dateB : dateB - dateA;
   });
 
   function getChartType(chartId: string, defaultType: string = "pie") {
@@ -565,6 +570,16 @@ export default function PaymentTrackerPage() {
                   className="w-64"
                   data-testid="input-search-payments"
                 />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSortDirection(prev => prev === "asc" ? "desc" : "asc")}
+                  className="flex items-center gap-1.5"
+                  data-testid="button-sort-date"
+                >
+                  <ArrowUpDown className="w-4 h-4" />
+                  {sortDirection === "asc" ? "Oldest First" : "Newest First"}
+                </Button>
                 <span className="text-sm text-muted-foreground ml-auto">
                   {filteredPayments.length} payment{filteredPayments.length !== 1 ? "s" : ""}
                 </span>
