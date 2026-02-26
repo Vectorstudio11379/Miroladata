@@ -125,6 +125,21 @@ export default function RingCentralPage() {
     onError: (err: Error) => toast({ title: "Error", description: err.message, variant: "destructive" }),
   });
 
+  const [reconnecting, setReconnecting] = useState(false);
+  const handleReconnect = async () => {
+    setReconnecting(true);
+    try {
+      await apiRequest("DELETE", "/api/ringcentral/disconnect");
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/status"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/phone-numbers"] });
+      connectMutation.mutate();
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    } finally {
+      setReconnecting(false);
+    }
+  };
+
   const defaultNumber = phoneNumbers?.[0]?.phoneNumber || "";
 
   return (
@@ -146,8 +161,10 @@ export default function RingCentralPage() {
         phonesLoading={phonesLoading}
         onConnect={() => connectMutation.mutate()}
         onDisconnect={() => disconnectMutation.mutate()}
+        onReconnect={handleReconnect}
         connectPending={connectMutation.isPending || connecting}
         disconnectPending={disconnectMutation.isPending}
+        reconnectPending={reconnecting || connectMutation.isPending}
       />
 
       {status?.connected && (
@@ -207,8 +224,10 @@ function ConnectionPanel({
   phonesLoading,
   onConnect,
   onDisconnect,
+  onReconnect,
   connectPending,
   disconnectPending,
+  reconnectPending,
 }: {
   status: RCStatus | undefined;
   statusLoading: boolean;
@@ -216,8 +235,10 @@ function ConnectionPanel({
   phonesLoading: boolean;
   onConnect: () => void;
   onDisconnect: () => void;
+  onReconnect: () => void;
   connectPending: boolean;
   disconnectPending: boolean;
+  reconnectPending: boolean;
 }) {
   if (statusLoading) {
     return (
@@ -271,15 +292,26 @@ function ConnectionPanel({
               <p className="text-sm text-muted-foreground">No phone numbers found</p>
             )}
 
-            <Button
-              variant="outline"
-              onClick={onDisconnect}
-              disabled={disconnectPending}
-              data-testid="button-disconnect"
-            >
-              {disconnectPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <PhoneOff className="w-4 h-4 mr-2" />}
-              Disconnect
-            </Button>
+            <div className="flex gap-2">
+              <Button
+                variant="default"
+                onClick={onReconnect}
+                disabled={reconnectPending || disconnectPending}
+                data-testid="button-reconnect"
+              >
+                {reconnectPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-2" />}
+                Reconnect
+              </Button>
+              <Button
+                variant="outline"
+                onClick={onDisconnect}
+                disabled={disconnectPending || reconnectPending}
+                data-testid="button-disconnect"
+              >
+                {disconnectPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <PhoneOff className="w-4 h-4 mr-2" />}
+                Disconnect
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="space-y-3">

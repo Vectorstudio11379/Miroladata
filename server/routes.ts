@@ -4605,11 +4605,11 @@ ${signature}`;
       const account = accounts.find(a => a.id === accountId && a.partnerId === partner.id);
       if (!account) return res.status(403).json({ message: "Account not assigned to you" });
 
-      if (!account.latitude || !account.longitude) return res.status(400).json({ message: "Account location not set up yet. Contact admin." });
-
-      const distance = getDistanceMeters(userLat, userLng, account.latitude, account.longitude);
-      if (distance > 150) {
-        return res.status(403).json({ message: "geo_denied", distance: Math.round(distance) });
+      if (account.latitude && account.longitude) {
+        const distance = getDistanceMeters(userLat, userLng, account.latitude, account.longitude);
+        if (distance > 150) {
+          return res.status(403).json({ message: "geo_denied", distance: Math.round(distance) });
+        }
       }
 
       const existing = await storage.getActiveClean(partner.id, accountId);
@@ -4668,7 +4668,9 @@ ${signature}`;
       const account = accounts.find(a => a.id === accountId && a.partnerId === partner.id);
       if (!account) return res.status(403).json({ message: "Account not assigned to you" });
 
-      if (!account.latitude || !account.longitude) return res.status(400).json({ message: "Account location not set up yet. Contact admin." });
+      if (!account.latitude || !account.longitude) {
+        return res.json({ allowed: true, distance: 0 });
+      }
 
       const distance = getDistanceMeters(userLat, userLng, account.latitude, account.longitude);
       res.json({ allowed: distance <= 150, distance: Math.round(distance) });
@@ -4692,11 +4694,11 @@ ${signature}`;
       const account = await storage.getCleaningAccount(accountId);
       if (!account || account.assignedUserId !== userId) return res.status(403).json({ message: "Account not assigned to you" });
 
-      if (!account.latitude || !account.longitude) return res.status(400).json({ message: "Account location not set up yet. Contact admin." });
-
-      const distance = getDistanceMeters(userLat, userLng, account.latitude, account.longitude);
-      if (distance > 150) {
-        return res.status(403).json({ message: "geo_denied", distance: Math.round(distance) });
+      if (account.latitude && account.longitude) {
+        const distance = getDistanceMeters(userLat, userLng, account.latitude, account.longitude);
+        if (distance > 150) {
+          return res.status(403).json({ message: "geo_denied", distance: Math.round(distance) });
+        }
       }
 
       const existing = await storage.getActiveCleanByUser(userId, accountId);
@@ -4757,7 +4759,9 @@ ${signature}`;
       const isAssigned = account.assignedUserId === userId;
       if (!isAssigned && user.role !== "admin") return res.status(403).json({ message: "Account not assigned to you" });
 
-      if (!account.latitude || !account.longitude) return res.status(400).json({ message: "Account location not set up yet. Contact admin." });
+      if (!account.latitude || !account.longitude) {
+        return res.json({ allowed: true, distance: 0 });
+      }
 
       const distance = getDistanceMeters(userLat, userLng, account.latitude, account.longitude);
       res.json({ allowed: distance <= 150, distance: Math.round(distance) });
