@@ -141,6 +141,11 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "mirobrain_teach", label: "MiroBrain Teacher" },
     { key: "miroscrape", label: "Miroscrape" },
     { key: "miromap", label: "MiroMap" },
+    { key: "miromap_accounts", label: "MiroMap: Accounts" },
+    { key: "miromap_partners", label: "MiroMap: Partners" },
+    { key: "miromap_walkthroughs", label: "MiroMap: Proposals" },
+    { key: "miromap_meetings", label: "MiroMap: Meetings" },
+    { key: "miromap_nigerian_team", label: "MiroMap: Nigerian Team" },
     { key: "ringcentral", label: "RingCentral" },
     { key: "mirochat", label: "MiroChat" },
     { key: "tasks", label: "Tasks" },
@@ -152,6 +157,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "misconduct", label: "Misconduct Tracker" },
     { key: "fired_members", label: "Fired Members" },
     { key: "nigerian_payments", label: "Payment Tracker" },
+    { key: "daily_reports", label: "Daily Reports" },
   ],
 };
 

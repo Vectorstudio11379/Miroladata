@@ -3343,13 +3343,10 @@ export async function registerRoutes(
 
   app.get("/api/sales/walkthroughs", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSalesAccess(req.session.userId!, "VIEW", "physical_sales"))) return res.status(403).json({ message: "No access" });
-    const user = await storage.getUser(req.session.userId!);
     const filters: { status?: string; search?: string; salespersonUserId?: number } = {};
     if (req.query.status) filters.status = req.query.status as string;
     if (req.query.search) filters.search = req.query.search as string;
-    if (user?.role !== "admin") {
-      filters.salespersonUserId = req.session.userId!;
-    } else if (req.query.salespersonUserId) {
+    if (req.query.salespersonUserId) {
       filters.salespersonUserId = Number(req.query.salespersonUserId);
     }
     const walkthroughs = await storage.getWalkthroughs(filters);
@@ -6200,140 +6197,163 @@ ${signature}`;
     }
   }
 
-  app.get("/api/admin/map-data", requireAuth, async (_req: Request, res: Response) => {
+  app.get("/api/admin/map-data", requireAuth, async (req: Request, res: Response) => {
     try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      const isAdmin = user?.role === "admin";
+
+      const canSeeAccounts = isAdmin || await checkVirtualSectionAccess(userId, "TOOLS", "miromap_accounts", "VIEW");
+      const canSeePartners = isAdmin || await checkVirtualSectionAccess(userId, "TOOLS", "miromap_partners", "VIEW");
+      const canSeeWalkthroughs = isAdmin || await checkVirtualSectionAccess(userId, "TOOLS", "miromap_walkthroughs", "VIEW");
+      const canSeeMeetings = isAdmin || await checkVirtualSectionAccess(userId, "TOOLS", "miromap_meetings", "VIEW");
+      const canSeeNigerianTeam = isAdmin || await checkVirtualSectionAccess(userId, "TOOLS", "miromap_nigerian_team", "VIEW");
+
+      const hasNoLayerPerms = !canSeeAccounts && !canSeePartners && !canSeeWalkthroughs && !canSeeMeetings && !canSeeNigerianTeam;
+      const showAll = isAdmin || hasNoLayerPerms;
+
       const markers: any[] = [];
 
-      const accounts = await storage.getCleaningAccounts();
       const allPartners = await storage.getPartners();
       const partnerMap = new Map(allPartners.map(p => [p.id, p.name]));
 
-      for (const a of accounts) {
-        if (a.address) {
-          const schedule = (a.cleaningSchedule as any[]) || [];
-          const fullAddr = [a.address, a.city, a.state, a.zip].filter(Boolean).join(", ");
-          let lat = a.latitude || null;
-          let lng = a.longitude || null;
-          if (lat == null || lng == null) {
-            const coords = await serverGeocode(fullAddr);
-            if (coords) { lat = coords.lat; lng = coords.lng; }
+      if (showAll || canSeeAccounts) {
+        const accounts = await storage.getCleaningAccounts();
+        for (const a of accounts) {
+          if (a.address) {
+            const schedule = (a.cleaningSchedule as any[]) || [];
+            const fullAddr = [a.address, a.city, a.state, a.zip].filter(Boolean).join(", ");
+            let lat = a.latitude || null;
+            let lng = a.longitude || null;
+            if (lat == null || lng == null) {
+              const coords = await serverGeocode(fullAddr);
+              if (coords) { lat = coords.lat; lng = coords.lng; }
+            }
+            markers.push({
+              type: "building",
+              label: a.name || a.address,
+              address: fullAddr,
+              status: a.status || "active",
+              color: "gold",
+              lat,
+              lng,
+              details: {
+                buildingType: a.buildingType || null,
+                contactName: a.contactName || null,
+                contactEmail: a.contactEmail || null,
+                contactPhone: a.contactPhone || null,
+                pointOfContact: a.pointOfContact || null,
+                grossRevenue: a.grossRevenue || null,
+                laborCost: a.laborCost || null,
+                startDate: a.startDate || null,
+                notes: a.notes || null,
+                partnerName: a.partnerId ? partnerMap.get(a.partnerId) || null : null,
+                schedule: schedule.length > 0 ? schedule.map((s: any) => `${s.day} (${s.cadence})`).join(", ") : null,
+              },
+            });
           }
-          markers.push({
-            type: "building",
-            label: a.name || a.address,
-            address: fullAddr,
-            status: a.status || "active",
-            color: "gold",
-            lat,
-            lng,
-            details: {
-              buildingType: a.buildingType || null,
-              contactName: a.contactName || null,
-              contactEmail: a.contactEmail || null,
-              contactPhone: a.contactPhone || null,
-              pointOfContact: a.pointOfContact || null,
-              grossRevenue: a.grossRevenue || null,
-              laborCost: a.laborCost || null,
-              startDate: a.startDate || null,
-              notes: a.notes || null,
-              partnerName: a.partnerId ? partnerMap.get(a.partnerId) || null : null,
-              schedule: schedule.length > 0 ? schedule.map((s: any) => `${s.day} (${s.cadence})`).join(", ") : null,
-            },
-          });
         }
       }
 
-      for (const p of allPartners) {
-        const pq = p.userId ? await storage.getPartnerQuestionnaireByUserId(p.userId) : null;
-        const addr = pq?.mailingAddress || p.region;
-        if (addr) {
-          const fullAddr = pq ? [pq.mailingAddress, pq.township, pq.mailingZip].filter(Boolean).join(", ") : p.region || "";
-          const coords = await serverGeocode(fullAddr);
-          markers.push({
-            type: "cleaner",
-            label: p.name,
-            address: fullAddr,
-            status: p.status || "active",
-            color: "red",
-            lat: coords?.lat || null,
-            lng: coords?.lng || null,
-            details: {
-              email: p.email || null,
-              phone: p.phone || null,
-              region: p.region || null,
-              payRate: p.payRate || null,
-            },
-          });
+      if (showAll || canSeePartners) {
+        for (const p of allPartners) {
+          const pq = p.userId ? await storage.getPartnerQuestionnaireByUserId(p.userId) : null;
+          const addr = pq?.mailingAddress || p.region;
+          if (addr) {
+            const fullAddr = pq ? [pq.mailingAddress, pq.township, pq.mailingZip].filter(Boolean).join(", ") : p.region || "";
+            const coords = await serverGeocode(fullAddr);
+            markers.push({
+              type: "cleaner",
+              label: p.name,
+              address: fullAddr,
+              status: p.status || "active",
+              color: "red",
+              lat: coords?.lat || null,
+              lng: coords?.lng || null,
+              details: {
+                email: p.email || null,
+                phone: p.phone || null,
+                region: p.region || null,
+                payRate: p.payRate || null,
+              },
+            });
+          }
         }
       }
 
-      const walkthroughs = await storage.getWalkthroughs();
-      for (const w of walkthroughs) {
-        if (w.facilityAddress && w.status !== "draft") {
-          const fullAddr = [w.facilityAddress, w.facilityCity, w.facilityState, w.facilityZip].filter(Boolean).join(", ");
-          const coords = await serverGeocode(fullAddr);
-          markers.push({
-            type: "proposal",
-            label: w.facilityName || w.facilityAddress,
-            address: fullAddr,
-            status: w.status,
-            color: "green",
-            lat: coords?.lat || null,
-            lng: coords?.lng || null,
-            details: {
-              contactName: w.pocName || null,
-              contactPhone: w.pocPhone || null,
-              contactEmail: w.pocEmail || null,
-              priceQuote: w.priceQuote || null,
-              meetingDate: w.meetingDate || null,
-            },
-          });
+      if (showAll || canSeeWalkthroughs) {
+        const walkthroughs = await storage.getWalkthroughs();
+        for (const w of walkthroughs) {
+          if (w.facilityAddress && w.status !== "draft") {
+            const fullAddr = [w.facilityAddress, w.facilityCity, w.facilityState, w.facilityZip].filter(Boolean).join(", ");
+            const coords = await serverGeocode(fullAddr);
+            markers.push({
+              type: "proposal",
+              label: w.facilityName || w.facilityAddress,
+              address: fullAddr,
+              status: w.status,
+              color: "green",
+              lat: coords?.lat || null,
+              lng: coords?.lng || null,
+              details: {
+                contactName: w.pocName || null,
+                contactPhone: w.pocPhone || null,
+                contactEmail: w.pocEmail || null,
+                priceQuote: w.priceQuote || null,
+                meetingDate: w.meetingDate || null,
+              },
+            });
+          }
         }
       }
 
-      const bookings = await storage.getSalesBookings();
-      for (const b of bookings) {
-        if (b.facilityAddress) {
-          const coords = await serverGeocode(b.facilityAddress);
-          markers.push({
-            type: "meeting",
-            label: b.facilityName || b.facilityAddress,
-            address: b.facilityAddress,
-            status: b.status === "scheduled" ? "Booked" : b.status || "Pending",
-            color: "blue",
-            lat: coords?.lat || null,
-            lng: coords?.lng || null,
-            details: {
-              pocName: b.pocName || null,
-              meetingDate: b.walkthroughDate || null,
-              meetingTime: b.walkthroughTime || null,
-              appSetter: b.appSetterName || null,
-            },
-          });
+      if (showAll || canSeeMeetings) {
+        const bookings = await storage.getSalesBookings();
+        for (const b of bookings) {
+          if (b.facilityAddress) {
+            const coords = await serverGeocode(b.facilityAddress);
+            markers.push({
+              type: "meeting",
+              label: b.facilityName || b.facilityAddress,
+              address: b.facilityAddress,
+              status: b.status === "scheduled" ? "Booked" : b.status || "Pending",
+              color: "blue",
+              lat: coords?.lat || null,
+              lng: coords?.lng || null,
+              details: {
+                pocName: b.pocName || null,
+                meetingDate: b.walkthroughDate || null,
+                meetingTime: b.walkthroughTime || null,
+                appSetter: b.appSetterName || null,
+              },
+            });
+          }
         }
       }
 
-      const nigerianMembers = await storage.getNigerianTeamMembers();
-      for (const m of nigerianMembers) {
-        if (m.address) {
-          const fullAddr = [m.address, m.city, m.state].filter(Boolean).join(", ");
-          const coords = await serverGeocode(fullAddr);
-          markers.push({
-            type: "nigerian_team",
-            label: m.name,
-            address: fullAddr,
-            status: m.status || "active",
-            color: "purple",
-            lat: coords?.lat || null,
-            lng: coords?.lng || null,
-            details: {
-              email: m.email || null,
-              phone: m.phone || null,
-              position: m.position || null,
-              hierarchyLevel: m.hierarchyLevel || null,
-              startDate: m.startDate || null,
-            },
-          });
+      if (showAll || canSeeNigerianTeam) {
+        const nigerianMembers = await storage.getNigerianTeamMembers();
+        for (const m of nigerianMembers) {
+          if (m.address) {
+            const fullAddr = [m.address, m.city, m.state].filter(Boolean).join(", ");
+            const coords = await serverGeocode(fullAddr);
+            markers.push({
+              type: "nigerian_team",
+              label: m.name,
+              address: fullAddr,
+              status: m.status || "active",
+              color: "purple",
+              lat: coords?.lat || null,
+              lng: coords?.lng || null,
+              details: {
+                email: m.email || null,
+                phone: m.phone || null,
+                position: m.position || null,
+                hierarchyLevel: m.hierarchyLevel || null,
+                startDate: m.startDate || null,
+              },
+            });
+          }
         }
       }
 
@@ -7498,15 +7518,16 @@ ${signature}`;
       if (!user) return res.status(401).json({ message: "Not authenticated" });
       const isAdmin = user.role === "admin";
       const hasNigerianAccess = await checkVirtualSectionAccess(userId, "ADMIN", "nigerian_team", "VIEW");
+      const hasDailyReportsAccess = await checkVirtualSectionAccess(userId, "ADMIN", "daily_reports", "VIEW");
       const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
       const isExecutive = nigerianMember?.hierarchyLevel === "executive";
 
-      if (!isAdmin && !hasNigerianAccess && !nigerianMember) {
+      if (!isAdmin && !hasNigerianAccess && !hasDailyReportsAccess && !nigerianMember) {
         return res.status(403).json({ message: "No access" });
       }
 
       const filters: any = {};
-      if (!isAdmin && !hasNigerianAccess && !isExecutive && nigerianMember) {
+      if (!isAdmin && !hasNigerianAccess && !hasDailyReportsAccess && !isExecutive && nigerianMember) {
         filters.nigerianMemberId = nigerianMember.id;
       } else if (req.query.memberId) {
         filters.nigerianMemberId = Number(req.query.memberId);

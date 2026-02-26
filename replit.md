@@ -24,7 +24,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **ORM:** Drizzle ORM
 
 **Core Architectural Decisions & Features:**
--   **Role-Based Access Control (RBAC):** Granular permissions (NONE/VIEW/EDIT) for sections, subsections, and tables, including account request and approval workflows.
+-   **Role-Based Access Control (RBAC):** Granular permissions (NONE/VIEW/EDIT) for sections, subsections, and tables, including account request and approval workflows. Physical sales VIEW access shows all walkthroughs (not just user's own). Daily Reports has its own `daily_reports` subsection under ADMIN. MiroMap has layer-level permissions (`miromap_accounts`, `miromap_partners`, `miromap_walkthroughs`, `miromap_meetings`, `miromap_nigerian_team`) under TOOLS — if none are set, all layers show (backward compatible).
 -   **Data Management:** Section-based data organization, inline spreadsheet-like editing, configurable CSV upload/export, and configurable screening rules engine.
 -   **Duplicate Detection:** Multi-location-aware duplicate detection and segregation of clean vs. flagged data.
 -   **Collections System:** Categorizes data sheets (`STATE_DATA_SHEETS`, `BUSINESS_DATA_SHEETS`) with many-to-many relationships.

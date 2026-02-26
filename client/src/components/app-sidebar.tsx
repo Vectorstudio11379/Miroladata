@@ -611,6 +611,7 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 )}
+                {canSee("ADMIN", "daily_reports") && (
                 <SidebarMenuItem>
                   <SidebarMenuButton asChild tooltip="Daily Reports" data-active={location === "/admin/daily-reports"}>
                     <Link href="/admin/daily-reports" data-testid="link-daily-reports">
@@ -619,6 +620,7 @@ export function AppSidebar() {
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+                )}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
