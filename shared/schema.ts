@@ -340,7 +340,7 @@ export const insertSalesAppointmentDailyStatsSchema = createInsertSchema(salesAp
 export type SalesAppointmentDailyStats = typeof salesAppointmentDailyStats.$inferSelect;
 export type InsertSalesAppointmentDailyStats = z.infer<typeof insertSalesAppointmentDailyStatsSchema>;
 
-export const walkthroughStatusEnum = pgEnum("walkthrough_status", ["draft", "proposal_generated", "sent", "won", "lost"]);
+export const walkthroughStatusEnum = pgEnum("walkthrough_status", ["draft", "proposal_ready", "proposal_generated", "sent", "won", "lost"]);
 
 export const salespersonProfiles = pgTable("salesperson_profiles", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),

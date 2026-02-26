@@ -176,6 +176,7 @@ export interface IStorage {
 
   getCleaningAccounts(): Promise<CleaningAccount[]>;
   getCleaningAccount(id: number): Promise<CleaningAccount | undefined>;
+  findCleaningAccountByNameAndAddress(name: string, address: string): Promise<CleaningAccount | undefined>;
   createCleaningAccount(data: InsertCleaningAccount): Promise<CleaningAccount>;
   updateCleaningAccount(id: number, data: Partial<CleaningAccount>): Promise<CleaningAccount | undefined>;
   deleteCleaningAccount(id: number): Promise<void>;
@@ -951,6 +952,16 @@ export class DatabaseStorage implements IStorage {
 
   async getCleaningAccount(id: number): Promise<CleaningAccount | undefined> {
     const [account] = await db.select().from(cleaningAccounts).where(eq(cleaningAccounts.id, id));
+    return account;
+  }
+
+  async findCleaningAccountByNameAndAddress(name: string, address: string): Promise<CleaningAccount | undefined> {
+    const [account] = await db.select().from(cleaningAccounts).where(
+      and(
+        sql`LOWER(TRIM(${cleaningAccounts.name})) = LOWER(TRIM(${name}))`,
+        sql`LOWER(TRIM(${cleaningAccounts.address})) = LOWER(TRIM(${address}))`
+      )
+    );
     return account;
   }
 

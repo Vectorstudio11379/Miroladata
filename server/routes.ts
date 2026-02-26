@@ -3523,6 +3523,7 @@ export async function registerRoutes(
     try {
       const walkthrough = await storage.getWalkthrough(Number(req.params.id));
       if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+      if (walkthrough.status === "draft") return res.status(400).json({ message: "Proposal must be finished before generating an email draft" });
 
       const profile = await storage.getSalespersonProfile(walkthrough.salespersonUserId);
       const salesperson = await storage.getUser(walkthrough.salespersonUserId);
@@ -3567,6 +3568,7 @@ ${signature}`;
     try {
       const walkthrough = await storage.getWalkthrough(Number(req.params.id));
       if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+      if (walkthrough.status === "draft") return res.status(400).json({ message: "Proposal must be finished before generating a PDF" });
 
       const areas = await storage.getSowAreasByWalkthrough(walkthrough.id);
       const areasWithTasks = await Promise.all(areas.map(async (area) => {
@@ -3627,6 +3629,23 @@ ${signature}`;
 
   // =================== TRANSFER TO ACCOUNT ===================
 
+  app.get("/api/sales/walkthroughs/:id/check-existing-account", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+      if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+
+      if (walkthrough.facilityName && walkthrough.facilityAddress) {
+        const existing = await storage.findCleaningAccountByNameAndAddress(walkthrough.facilityName, walkthrough.facilityAddress);
+        if (existing) {
+          return res.json({ exists: true, account: { id: existing.id, name: existing.name, address: existing.address } });
+        }
+      }
+      res.json({ exists: false });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.post("/api/sales/walkthroughs/:id/transfer-to-account", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSalesAccess(req.session.userId!, "EDIT", "physical_sales"))) return res.status(403).json({ message: "No access" });
     try {
@@ -3634,21 +3653,34 @@ ${signature}`;
       if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
       if (walkthrough.accountId) return res.status(400).json({ message: "Already transferred to an account" });
 
-      const account = await storage.createCleaningAccount({
-        name: walkthrough.facilityName,
-        address: walkthrough.facilityAddress || undefined,
-        city: walkthrough.facilityCity || undefined,
-        state: walkthrough.facilityState || undefined,
-        zip: walkthrough.facilityZip || undefined,
-        contactName: walkthrough.pocName || undefined,
-        contactEmail: walkthrough.pocEmail || undefined,
-        contactPhone: walkthrough.pocPhone || undefined,
-        cleaningSchedule: walkthrough.cleaningSchedule as any || undefined,
-        grossRevenue: walkthrough.priceQuote ? String(walkthrough.priceQuote) : "0",
-        laborCost: "0",
-        status: "active",
-        createdById: req.session.userId!,
-      });
+      let account;
+      let linkedExisting = false;
+
+      if (walkthrough.facilityName && walkthrough.facilityAddress) {
+        const existing = await storage.findCleaningAccountByNameAndAddress(walkthrough.facilityName, walkthrough.facilityAddress);
+        if (existing) {
+          account = existing;
+          linkedExisting = true;
+        }
+      }
+
+      if (!account) {
+        account = await storage.createCleaningAccount({
+          name: walkthrough.facilityName,
+          address: walkthrough.facilityAddress || undefined,
+          city: walkthrough.facilityCity || undefined,
+          state: walkthrough.facilityState || undefined,
+          zip: walkthrough.facilityZip || undefined,
+          contactName: walkthrough.pocName || undefined,
+          contactEmail: walkthrough.pocEmail || undefined,
+          contactPhone: walkthrough.pocPhone || undefined,
+          cleaningSchedule: walkthrough.cleaningSchedule as any || undefined,
+          grossRevenue: walkthrough.priceQuote ? String(walkthrough.priceQuote) : "0",
+          laborCost: "0",
+          status: "active",
+          createdById: req.session.userId!,
+        });
+      }
 
       await storage.updateWalkthrough(Number(req.params.id), {
         status: "won",
@@ -3657,9 +3689,61 @@ ${signature}`;
       });
 
       await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "won", details: "Deal marked as won" });
-      await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "transferred_to_account", details: `Transferred to account: ${account.name} (ID: ${account.id})` });
+      if (linkedExisting) {
+        await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "linked_to_account", details: `Linked to existing account: ${account.name} (ID: ${account.id})` });
+      } else {
+        await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "transferred_to_account", details: `Transferred to account: ${account.name} (ID: ${account.id})` });
+      }
 
-      res.json({ account, walkthrough: await storage.getWalkthrough(Number(req.params.id)) });
+      res.json({ account, walkthrough: await storage.getWalkthrough(Number(req.params.id)), linkedExisting });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/sales/walkthroughs/:id/finish", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "physical_sales"))) return res.status(403).json({ message: "No access" });
+    try {
+      const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+      if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+
+      if (!walkthrough.facilityName || !walkthrough.facilityAddress || walkthrough.priceQuote == null || !walkthrough.pcaSummary) {
+        return res.status(400).json({ message: "Cannot finish proposal: missing required fields (facility name, address, price quote, or PCA summary)" });
+      }
+
+      const oldStatus = walkthrough.status;
+      await storage.updateWalkthrough(Number(req.params.id), {
+        status: "proposal_ready",
+        updatedAt: new Date(),
+      });
+
+      await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "status_changed", details: `Proposal finished (status changed from ${oldStatus} to proposal_ready)` });
+
+      res.json({ success: true, status: "proposal_ready" });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/sales/walkthroughs/:id/unfinish", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "physical_sales"))) return res.status(403).json({ message: "No access" });
+    try {
+      const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+      if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+
+      if (walkthrough.status === "won" || walkthrough.status === "lost") {
+        return res.status(400).json({ message: "Cannot unfinish a walkthrough that has been won or lost" });
+      }
+
+      const oldStatus = walkthrough.status;
+      await storage.updateWalkthrough(Number(req.params.id), {
+        status: "draft",
+        updatedAt: new Date(),
+      });
+
+      await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "status_changed", details: `Proposal unfinished (status changed from ${oldStatus} to draft)` });
+
+      res.json({ success: true, status: "draft" });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -6165,7 +6249,7 @@ ${signature}`;
 
       const walkthroughs = await storage.getWalkthroughs();
       for (const w of walkthroughs) {
-        if (w.facilityAddress) {
+        if (w.facilityAddress && w.status !== "draft") {
           const fullAddr = [w.facilityAddress, w.facilityCity, w.facilityState, w.facilityZip].filter(Boolean).join(", ");
           const coords = await serverGeocode(fullAddr);
           markers.push({

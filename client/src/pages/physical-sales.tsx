@@ -19,7 +19,7 @@ import {
   ShoppingBag, Plus, ArrowLeft, Pencil, Trash2, Phone, Mail, MapPin,
   Calendar, User, FileText, Download, Copy, Search, Building2, ClipboardList,
   Send, CheckCircle, XCircle, Clock, DollarSign, History, Trophy, ExternalLink,
-  Paperclip, Upload
+  Paperclip, Upload, Lock, Undo2, Info
 } from "lucide-react";
 import type { Walkthrough, SalespersonProfile, SowArea, SowTask, CleaningScheduleEntry, WalkthroughHistoryEntry } from "@shared/schema";
 import { X, MessageCircle } from "lucide-react";
@@ -187,8 +187,36 @@ export default function PhysicalSalesPage() {
     },
     onSuccess: ({ id }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs"] });
-      toast({ title: "Proposal finished successfully" });
+      toast({ title: "Proposal PDF generated successfully" });
       window.open(`/api/sales/walkthroughs/${id}/proposal-pdf`, "_blank");
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const finishMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiRequest("POST", `/api/sales/walkthroughs/${id}/finish`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs"] });
+      toast({ title: "Proposal marked as finished" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const unfinishMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiRequest("POST", `/api/sales/walkthroughs/${id}/unfinish`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs"] });
+      toast({ title: "Proposal reverted to draft" });
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -235,8 +263,11 @@ export default function PhysicalSalesPage() {
         onDelete={() => detail && setDeleteTarget(detail)}
         onGenerateProposal={() => generateProposalMutation.mutate(selectedId)}
         onGenerateEmail={() => generateEmailMutation.mutate(selectedId)}
+        onFinish={() => finishMutation.mutate(selectedId)}
+        onUnfinish={() => unfinishMutation.mutate(selectedId)}
         proposalPending={generateProposalMutation.isPending}
         emailPending={generateEmailMutation.isPending}
+        finishPending={finishMutation.isPending || unfinishMutation.isPending}
         showEmailDraft={showEmailDraft}
         setShowEmailDraft={setShowEmailDraft}
       />
@@ -677,7 +708,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
   );
 }
 
-function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, onEdit, onDelete, onGenerateProposal, onGenerateEmail, proposalPending, emailPending, showEmailDraft, setShowEmailDraft }: {
+function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, onEdit, onDelete, onGenerateProposal, onGenerateEmail, onFinish, onUnfinish, proposalPending, emailPending, finishPending, showEmailDraft, setShowEmailDraft }: {
   data?: WalkthroughWithAreas | null;
   isLoading: boolean;
   error: Error | null;
@@ -688,14 +719,25 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
   onDelete: () => void;
   onGenerateProposal: () => void;
   onGenerateEmail: () => void;
+  onFinish: () => void;
+  onUnfinish: () => void;
   proposalPending: boolean;
   emailPending: boolean;
+  finishPending: boolean;
   showEmailDraft: boolean;
   setShowEmailDraft: (v: boolean) => void;
 }) {
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const [showTransferDialog, setShowTransferDialog] = useState(false);
+
+  const isFinished = data?.status !== "draft";
+
+  const existingAccountCheck = useQuery<{ exists: boolean; account?: { id: number; name: string; address: string } }>({
+    queryKey: ['/api/sales/walkthroughs', data?.id, 'check-existing-account'],
+    queryFn: () => fetch(`/api/sales/walkthroughs/${data?.id}/check-existing-account`).then(r => r.json()),
+    enabled: !!data?.id && showTransferDialog,
+  });
 
   const historyQuery = useQuery<WalkthroughHistoryEntry[]>({
     queryKey: ['/api/sales/walkthroughs', data?.id, 'history'],
@@ -704,13 +746,16 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
   });
 
   const transferMutation = useMutation({
-    mutationFn: () => apiRequest("POST", `/api/sales/walkthroughs/${data!.id}/transfer-to-account`),
-    onSuccess: () => {
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/sales/walkthroughs/${data!.id}/transfer-to-account`);
+      return res.json();
+    },
+    onSuccess: (result: any) => {
       queryClient.invalidateQueries({ queryKey: ['/api/sales/walkthroughs'] });
       queryClient.invalidateQueries({ queryKey: ['/api/sales/walkthroughs', data!.id] });
       queryClient.invalidateQueries({ queryKey: ['/api/sales/walkthroughs', data!.id, 'history'] });
       queryClient.invalidateQueries({ queryKey: ['/api/cleaning-accounts'] });
-      toast({ title: "Deal won! Account created successfully." });
+      toast({ title: result.linkedExisting ? "Deal won! Linked to existing account." : "Deal won! Account created successfully." });
       setShowTransferDialog(false);
     },
     onError: (err: any) => {
@@ -868,14 +913,32 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
           <Card>
             <CardHeader><CardTitle className="text-base">Actions</CardTitle></CardHeader>
             <CardContent className="space-y-3">
-              {canEdit ? (
-                <Button className="w-full justify-start" onClick={onGenerateProposal} disabled={proposalPending} data-testid="button-generate-proposal">
-                  <FileText className="w-4 h-4 mr-2" />
-                  {proposalPending ? "Finishing..." : "Finish Proposal"}
-                </Button>
-              ) : (
-                <p className="text-xs text-muted-foreground">You need Edit access to generate proposals.</p>
+              {canEdit && data.status !== "won" && data.status !== "lost" && (
+                isFinished ? (
+                  <Button className="w-full justify-start" variant="outline" onClick={onUnfinish} disabled={finishPending} data-testid="button-unfinish-proposal">
+                    <Undo2 className="w-4 h-4 mr-2" />
+                    {finishPending ? "Processing..." : "Unfinish Proposal"}
+                  </Button>
+                ) : (
+                  <Button className="w-full justify-start" onClick={onFinish} disabled={finishPending} data-testid="button-finish-proposal">
+                    <CheckCircle className="w-4 h-4 mr-2" />
+                    {finishPending ? "Processing..." : "Finish Proposal"}
+                  </Button>
+                )
               )}
+              {!canEdit && data.status === "draft" && (
+                <p className="text-xs text-muted-foreground">You need Edit access to finish proposals.</p>
+              )}
+              {canEdit && isFinished ? (
+                <Button variant="outline" className="w-full justify-start" onClick={onGenerateProposal} disabled={proposalPending} data-testid="button-generate-proposal">
+                  <FileText className="w-4 h-4 mr-2" />
+                  {proposalPending ? "Generating..." : "Generate Proposal PDF"}
+                </Button>
+              ) : !isFinished && canEdit && data.status !== "won" && data.status !== "lost" ? (
+                <Button variant="outline" className="w-full justify-start opacity-50 cursor-not-allowed" disabled data-testid="button-generate-proposal-locked">
+                  <Lock className="w-4 h-4 mr-2" /> Generate Proposal PDF
+                </Button>
+              ) : null}
               {data.proposalPdfUrl && (
                 <a href={`/api/sales/walkthroughs/${data.id}/proposal-pdf`} target="_blank" rel="noopener noreferrer" className="block">
                   <Button variant="outline" className="w-full justify-start" data-testid="button-download-proposal">
@@ -883,13 +946,17 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
                   </Button>
                 </a>
               )}
-              {canEdit ? (
+              {canEdit && isFinished ? (
                 <Button variant="outline" className="w-full justify-start" onClick={onGenerateEmail} disabled={emailPending} data-testid="button-generate-email">
                   <Send className="w-4 h-4 mr-2" />
                   {emailPending ? "Generating..." : "Generate Email Draft"}
                 </Button>
+              ) : !isFinished && canEdit && data.status !== "won" && data.status !== "lost" ? (
+                <Button variant="outline" className="w-full justify-start opacity-50 cursor-not-allowed" disabled data-testid="button-generate-email-locked">
+                  <Lock className="w-4 h-4 mr-2" /> Generate Email Draft
+                </Button>
               ) : null}
-              {data.emailBody && (
+              {data.emailBody && isFinished && (
                 <>
                   <Button variant="outline" className="w-full justify-start" onClick={() => setShowEmailDraft(true)} data-testid="button-view-email">
                     <Mail className="w-4 h-4 mr-2" /> View Email Draft
@@ -898,6 +965,11 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
                     <SiWhatsapp className="w-4 h-4 mr-2" /> Send via WhatsApp
                   </Button>
                 </>
+              )}
+              {!isFinished && data.status !== "won" && data.status !== "lost" && (
+                <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-1">
+                  <Info className="w-3.5 h-3.5" /> Finish the proposal to unlock all actions
+                </p>
               )}
             </CardContent>
           </Card>
@@ -986,8 +1058,29 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2"><Trophy className="w-5 h-5 text-green-500" /> Mark Deal as Won</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will mark "{data.facilityName}" as won and create a new cleaning account with the walkthrough details (facility info, POC, schedule, pricing). The account will appear in Accounts / Buildings.
+            <AlertDialogDescription asChild>
+              <div className="space-y-3">
+                {existingAccountCheck.isLoading ? (
+                  <p className="text-sm text-muted-foreground">Checking for existing account...</p>
+                ) : existingAccountCheck.isError ? (
+                  <p className="text-sm text-muted-foreground">
+                    This will mark "{data.facilityName}" as won and create a new cleaning account with the walkthrough details. The account will appear in Accounts / Buildings.
+                  </p>
+                ) : existingAccountCheck.data?.exists ? (
+                  <div className="rounded-md border border-green-500/30 bg-green-950/10 p-3">
+                    <p className="text-sm text-green-400 font-medium flex items-center gap-2">
+                      <Info className="w-4 h-4" /> Existing account found
+                    </p>
+                    <p className="text-sm text-muted-foreground mt-1">
+                      An account named "{existingAccountCheck.data.account?.name}" already exists at this address. This walkthrough will be <strong>linked to the existing account</strong> instead of creating a duplicate.
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    This will mark "{data.facilityName}" as won and create a new cleaning account with the walkthrough details (facility info, POC, schedule, pricing). The account will appear in Accounts / Buildings.
+                  </p>
+                )}
+              </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -998,7 +1091,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, onBack, o
               disabled={transferMutation.isPending}
               data-testid="button-confirm-transfer"
             >
-              {transferMutation.isPending ? "Transferring..." : "Confirm & Create Account"}
+              {transferMutation.isPending ? "Transferring..." : existingAccountCheck.data?.exists ? "Link to Existing Account" : "Confirm & Create Account"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
