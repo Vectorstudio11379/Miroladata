@@ -20,6 +20,46 @@ import { addSSEClient, broadcastTyping, broadcastNewMessage, broadcastMessageRea
 import * as rcModule from "./ringcentral";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
+const chunkUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => {
+      const dir = path.join(process.cwd(), "uploads", "chunks");
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      cb(null, dir);
+    },
+    filename: (req, file, cb) => {
+      cb(null, `chunk_${Date.now()}_${Math.random().toString(36).slice(2)}`);
+    },
+  }),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
+
+interface ChunkedUploadSession {
+  userId: number;
+  accountId: number;
+  partnerId: number | null;
+  assignedUserId: number | null;
+  notes: string | null;
+  fileName: string;
+  fileSize: number;
+  totalChunks: number;
+  receivedChunks: Map<number, string>;
+  createdAt: number;
+}
+const chunkedUploads = new Map<string, ChunkedUploadSession>();
+
+setInterval(() => {
+  const oneHourAgo = Date.now() - 3600000;
+  for (const [id, session] of chunkedUploads) {
+    if (session.createdAt < oneHourAgo) {
+      for (const chunkPath of session.receivedChunks.values()) {
+        try { fs.unlinkSync(chunkPath); } catch {}
+      }
+      chunkedUploads.delete(id);
+    }
+  }
+}, 600000);
+
 const largeVideoUpload = multer({
   storage: multer.diskStorage({
     destination: (req, file, cb) => {
@@ -4184,6 +4224,148 @@ ${signature}`;
         filename: finalFilename,
         originalName,
         notes: req.body.notes || null,
+      });
+      res.status(201).json(fw);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/final-walkthroughs/init-upload", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "final_walkthroughs", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const { accountId, partnerId, assignedUserId, notes, fileName, fileSize, totalChunks } = req.body;
+      if (!accountId || !fileName || !fileSize || !totalChunks) return res.status(400).json({ message: "Missing required fields" });
+      if (!partnerId && !assignedUserId) return res.status(400).json({ message: "Partner or team member required" });
+
+      const maxFileSize = 1024 * 1024 * 1024;
+      const maxChunks = 250;
+      if (Number(fileSize) > maxFileSize) return res.status(400).json({ message: "File exceeds 1GB limit" });
+      if (Number(totalChunks) > maxChunks || Number(totalChunks) < 1) return res.status(400).json({ message: "Invalid chunk count" });
+
+      const userSessions = [...chunkedUploads.values()].filter(s => s.userId === req.session.userId!);
+      if (userSessions.length >= 3) return res.status(429).json({ message: "Too many active uploads. Please wait for current uploads to finish." });
+
+      const requestingUser = await storage.getUser(req.session.userId!);
+      if (!requestingUser) return res.status(401).json({ message: "Not authenticated" });
+      if (requestingUser.role !== "admin") {
+        const account = await storage.getCleaningAccount(Number(accountId));
+        if (!account) return res.status(404).json({ message: "Account not found" });
+        const isAssignedUser = (account as any).assignedUserId === req.session.userId;
+        const isAssignedPartner = account.partnerId && Number(partnerId) === account.partnerId;
+        const isSelfSubmitting = Number(assignedUserId) === req.session.userId;
+        if (!isAssignedUser && !isAssignedPartner && !isSelfSubmitting) {
+          return res.status(403).json({ message: "You can only upload walkthroughs for accounts assigned to you" });
+        }
+      }
+
+      const uploadId = randomUUID();
+      chunkedUploads.set(uploadId, {
+        userId: req.session.userId!,
+        accountId: Number(accountId),
+        partnerId: partnerId ? Number(partnerId) : null,
+        assignedUserId: assignedUserId ? Number(assignedUserId) : null,
+        notes: notes || null,
+        fileName,
+        fileSize: Number(fileSize),
+        totalChunks: Number(totalChunks),
+        receivedChunks: new Map(),
+        createdAt: Date.now(),
+      });
+      res.status(201).json({ uploadId });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/final-walkthroughs/upload-chunk", requireAuth, chunkUpload.single("chunk"), async (req: Request, res: Response) => {
+    try {
+      const { uploadId, chunkIndex } = req.body;
+      if (!uploadId || chunkIndex === undefined) return res.status(400).json({ message: "Missing uploadId or chunkIndex" });
+
+      const session = chunkedUploads.get(uploadId);
+      if (!session) return res.status(404).json({ message: "Upload session not found or expired" });
+      if (session.userId !== req.session.userId) return res.status(403).json({ message: "Not your upload session" });
+
+      const idx = Number(chunkIndex);
+      if (idx < 0 || idx >= session.totalChunks) return res.status(400).json({ message: "Chunk index out of range" });
+
+      const file = req.file;
+      if (!file) return res.status(400).json({ message: "No chunk data" });
+
+      if (session.receivedChunks.has(idx)) {
+        try { fs.unlinkSync(file.path); } catch {}
+        return res.json({ received: session.receivedChunks.size, total: session.totalChunks });
+      }
+
+      session.receivedChunks.set(idx, file.path);
+      res.json({ received: session.receivedChunks.size, total: session.totalChunks });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  const completingUploads = new Set<string>();
+
+  app.post("/api/final-walkthroughs/complete-upload", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const { uploadId } = req.body;
+      if (!uploadId) return res.status(400).json({ message: "Missing uploadId" });
+
+      if (completingUploads.has(uploadId)) return res.status(409).json({ message: "Upload is already being finalized" });
+
+      const session = chunkedUploads.get(uploadId);
+      if (!session) return res.status(404).json({ message: "Upload session not found or expired" });
+      if (session.userId !== req.session.userId) return res.status(403).json({ message: "Not your upload session" });
+
+      if (session.receivedChunks.size !== session.totalChunks) {
+        return res.status(400).json({ message: `Missing chunks: received ${session.receivedChunks.size} of ${session.totalChunks}` });
+      }
+
+      completingUploads.add(uploadId);
+
+      const ts = Date.now();
+      const idPrefix = session.partnerId || session.assignedUserId;
+      const safeName = session.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const finalFilename = `walkthrough_${idPrefix}_${session.accountId}_${ts}_${safeName}`;
+      const finalPath = path.join(walkthroughsDir, finalFilename);
+
+      const writeStream = fs.createWriteStream(finalPath);
+      for (let i = 0; i < session.totalChunks; i++) {
+        const chunkPath = session.receivedChunks.get(i);
+        if (!chunkPath) {
+          writeStream.destroy();
+          try { fs.unlinkSync(finalPath); } catch {}
+          completingUploads.delete(uploadId);
+          return res.status(400).json({ message: `Missing chunk ${i}` });
+        }
+        await new Promise<void>((resolve, reject) => {
+          const readStream = fs.createReadStream(chunkPath);
+          readStream.on("error", reject);
+          readStream.pipe(writeStream, { end: false });
+          readStream.on("end", resolve);
+        });
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        writeStream.on("finish", resolve);
+        writeStream.on("error", reject);
+        writeStream.end();
+      });
+
+      for (const chunkPath of session.receivedChunks.values()) {
+        try { fs.unlinkSync(chunkPath); } catch {}
+      }
+      chunkedUploads.delete(uploadId);
+      completingUploads.delete(uploadId);
+
+      const fw = await storage.createFinalWalkthrough({
+        partnerId: session.partnerId,
+        assignedUserId: session.assignedUserId,
+        accountId: session.accountId,
+        filename: finalFilename,
+        originalName: session.fileName,
+        notes: session.notes,
       });
       res.status(201).json(fw);
     } catch (err: any) {

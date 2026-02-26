@@ -105,6 +105,76 @@ export default function FinalWalkthroughsPage() {
     });
   };
 
+  const CHUNK_SIZE = 5 * 1024 * 1024;
+
+  const sendChunkWithRetry = async (uploadId: string, chunkIndex: number, chunkBlob: Blob, maxRetries = 3): Promise<void> => {
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      try {
+        const formData = new FormData();
+        formData.append("chunk", chunkBlob, "chunk");
+        formData.append("uploadId", uploadId);
+        formData.append("chunkIndex", String(chunkIndex));
+        const res = await fetch("/api/final-walkthroughs/upload-chunk", {
+          method: "POST",
+          credentials: "include",
+          body: formData,
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.message || `Chunk upload failed (${res.status})`);
+        }
+        return;
+      } catch (err) {
+        if (attempt === maxRetries - 1) throw err;
+        await new Promise(r => setTimeout(r, 1000 * (attempt + 1)));
+      }
+    }
+  };
+
+  const chunkedUpload = async (file: File, metadata: { accountId: string; partnerId: string | null; assignedUserId: string | null; notes: string }) => {
+    const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+
+    const initRes = await fetch("/api/final-walkthroughs/init-upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        accountId: Number(metadata.accountId),
+        partnerId: metadata.partnerId ? Number(metadata.partnerId) : null,
+        assignedUserId: metadata.assignedUserId ? Number(metadata.assignedUserId) : null,
+        notes: metadata.notes || null,
+        fileName: file.name,
+        fileSize: file.size,
+        totalChunks,
+      }),
+    });
+    if (!initRes.ok) {
+      const data = await initRes.json().catch(() => ({}));
+      throw new Error(data.message || "Failed to start upload");
+    }
+    const { uploadId } = await initRes.json();
+
+    for (let i = 0; i < totalChunks; i++) {
+      const start = i * CHUNK_SIZE;
+      const end = Math.min(start + CHUNK_SIZE, file.size);
+      const chunk = file.slice(start, end);
+      await sendChunkWithRetry(uploadId, i, chunk);
+      setUploadProgress(Math.round(((i + 1) / totalChunks) * 100));
+    }
+
+    const completeRes = await fetch("/api/final-walkthroughs/complete-upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ uploadId }),
+    });
+    if (!completeRes.ok) {
+      const data = await completeRes.json().catch(() => ({}));
+      throw new Error(data.message || "Failed to finalize upload");
+    }
+    return completeRes.json();
+  };
+
   const uploadMutation = useMutation({
     mutationFn: async () => {
       if (uploadFiles.length === 0 || !uploadAccountId) throw new Error("Missing required fields");
@@ -130,6 +200,18 @@ export default function FinalWalkthroughsPage() {
         }
       }
 
+      const totalSize = uploadFiles.reduce((sum, f) => sum + f.size, 0);
+      const metadata = {
+        accountId: uploadAccountId,
+        partnerId: effectiveMode === "partner" ? uploadPartnerId : null,
+        assignedUserId: effectiveMode === "team" ? effectiveUserId : null,
+        notes: uploadNotes,
+      };
+
+      if (uploadFiles.length === 1 && totalSize > 50 * 1024 * 1024) {
+        return chunkedUpload(uploadFiles[0], metadata);
+      }
+
       const formData = new FormData();
       uploadFiles.forEach(f => formData.append("files", f));
       if (effectiveMode === "partner") {
@@ -143,6 +225,7 @@ export default function FinalWalkthroughsPage() {
       return new Promise<any>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.withCredentials = true;
+        xhr.timeout = 300000;
         xhr.open("POST", "/api/final-walkthroughs");
         xhr.upload.onprogress = (e) => {
           if (e.lengthComputable) {
@@ -153,18 +236,26 @@ export default function FinalWalkthroughsPage() {
           setUploadProgress(null);
           if (xhr.status >= 200 && xhr.status < 300) {
             resolve(JSON.parse(xhr.responseText));
+          } else if (xhr.status === 413) {
+            reject(new Error("File is too large. Please try a smaller file or compress the video."));
+          } else if (xhr.status === 502 || xhr.status === 504) {
+            reject(new Error("Server timed out processing the upload. Please try again."));
           } else {
             try {
               const err = JSON.parse(xhr.responseText);
-              reject(new Error(err.message || "Upload failed"));
+              reject(new Error(err.message || `Upload failed (status ${xhr.status})`));
             } catch {
-              reject(new Error("Upload failed"));
+              reject(new Error(`Upload failed (status ${xhr.status}). The file may be too large for direct upload.`));
             }
           }
         };
         xhr.onerror = () => {
           setUploadProgress(null);
-          reject(new Error("Network error during upload"));
+          reject(new Error("Network error — check your connection and try again."));
+        };
+        xhr.ontimeout = () => {
+          setUploadProgress(null);
+          reject(new Error("Upload timed out. Please check your connection and try again."));
         };
         xhr.send(formData);
       });
