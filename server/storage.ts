@@ -2531,8 +2531,17 @@ export class DatabaseStorage implements IStorage {
     if (filters?.batchId) conditions.push(eq(screenerApplicants.batchId, filters.batchId));
     if (filters?.minRating) conditions.push(sql`${screenerApplicants.ratingOverall} >= ${filters.minRating}`);
     if (filters?.maxRating) conditions.push(sql`${screenerApplicants.ratingOverall} <= ${filters.maxRating}`);
-    if (filters?.location) conditions.push(sql`${screenerApplicants.normalizedFields}->>'location' ILIKE ${'%' + filters.location + '%'}`);
+    if (filters?.location) {
+      conditions.push(sql`(
+        ${screenerApplicants.normalizedFields}->>'location' ILIKE ${'%' + filters.location + '%'}
+        OR ${screenerApplicants.normalizedFields}->>'state' ILIKE ${'%' + filters.location + '%'}
+        OR ${screenerApplicants.normalizedFields}->>'city' ILIKE ${'%' + filters.location + '%'}
+      )`);
+    }
+    if (filters?.state) conditions.push(sql`${screenerApplicants.normalizedFields}->>'state' ILIKE ${'%' + filters.state + '%'}`);
     if (filters?.gender) conditions.push(sql`${screenerApplicants.normalizedFields}->>'gender' ILIKE ${filters.gender}`);
+    if (filters?.ageMin) conditions.push(sql`CAST(NULLIF(${screenerApplicants.normalizedFields}->>'age', '') AS INTEGER) >= ${Number(filters.ageMin)}`);
+    if (filters?.ageMax) conditions.push(sql`CAST(NULLIF(${screenerApplicants.normalizedFields}->>'age', '') AS INTEGER) <= ${Number(filters.ageMax)}`);
     if (filters?.search) {
       conditions.push(sql`(
         ${screenerApplicants.normalizedFields}->>'name' ILIKE ${'%' + filters.search + '%'}
@@ -2564,8 +2573,17 @@ export class DatabaseStorage implements IStorage {
     if (filters?.status) conditions.push(eq(screenerApplicants.status, filters.status));
     if (filters?.minRating) conditions.push(sql`${screenerApplicants.ratingOverall} >= ${filters.minRating}`);
     if (filters?.maxRating) conditions.push(sql`${screenerApplicants.ratingOverall} <= ${filters.maxRating}`);
-    if (filters?.location) conditions.push(sql`${screenerApplicants.normalizedFields}->>'location' ILIKE ${'%' + filters.location + '%'}`);
+    if (filters?.location) {
+      conditions.push(sql`(
+        ${screenerApplicants.normalizedFields}->>'location' ILIKE ${'%' + filters.location + '%'}
+        OR ${screenerApplicants.normalizedFields}->>'state' ILIKE ${'%' + filters.location + '%'}
+        OR ${screenerApplicants.normalizedFields}->>'city' ILIKE ${'%' + filters.location + '%'}
+      )`);
+    }
+    if (filters?.state) conditions.push(sql`${screenerApplicants.normalizedFields}->>'state' ILIKE ${'%' + filters.state + '%'}`);
     if (filters?.gender) conditions.push(sql`${screenerApplicants.normalizedFields}->>'gender' ILIKE ${filters.gender}`);
+    if (filters?.ageMin) conditions.push(sql`CAST(NULLIF(${screenerApplicants.normalizedFields}->>'age', '') AS INTEGER) >= ${Number(filters.ageMin)}`);
+    if (filters?.ageMax) conditions.push(sql`CAST(NULLIF(${screenerApplicants.normalizedFields}->>'age', '') AS INTEGER) <= ${Number(filters.ageMax)}`);
     if (filters?.search) {
       conditions.push(sql`(
         ${screenerApplicants.normalizedFields}->>'name' ILIKE ${'%' + filters.search + '%'}

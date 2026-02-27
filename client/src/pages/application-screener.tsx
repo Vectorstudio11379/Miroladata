@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
@@ -12,10 +12,28 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
-import { Briefcase, Plus, ArrowLeft, Upload, FileText, Users, Star, RefreshCw, Eye, CheckCircle, XCircle, Calendar, Filter, Search, Globe, Trash2, ExternalLink, Paperclip, Video, ImageIcon } from "lucide-react";
+import { Briefcase, Plus, ArrowLeft, Upload, FileText, Users, Star, RefreshCw, Eye, CheckCircle, XCircle, Calendar, Filter, Search, Globe, Trash2, ExternalLink, Paperclip, Video, ImageIcon, AlertTriangle, Wrench, FileUp } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import type { ScreenerJob, ScreenerApplicant, ScreenerRubric, ScreenerBatch } from "@shared/schema";
+
+const KNOWN_HEADERS_MAP: Record<string, string> = {
+  "full name": "name",
+  "email address": "email",
+  "whats app #": "phone",
+  "whatsapp #": "phone",
+  "whatsapp number": "phone",
+  "telegram #": "phone_telegram",
+  "which state do you live in?": "state",
+  "gender": "gender",
+  "your date of birth": "dob",
+  "date of birth": "dob",
+  "timestamp": "timestamp",
+  "today's date": "todays_date",
+  "nin #": "nin",
+  "nin number": "nin",
+};
 
 type JobWithMeta = ScreenerJob & { applicantCount: number; lastBatch: ScreenerBatch | null };
 
@@ -215,6 +233,7 @@ function JobManagerView({ onSelectJob }: { onSelectJob: (id: number) => void }) 
 
 function JobDetailView({ jobId, onBack }: { jobId: number; onBack: () => void }) {
   const [detailTab, setDetailTab] = useState("applicants");
+  const [repairResult, setRepairResult] = useState<any>(null);
   const { toast } = useToast();
 
   const { data: job } = useQuery<ScreenerJob & { applicantCount: number }>({
@@ -234,6 +253,20 @@ function JobDetailView({ jobId, onBack }: { jobId: number; onBack: () => void })
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
+  const repairMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/screener/jobs/${jobId}/repair`, {});
+      return res.json();
+    },
+    onSuccess: (data) => {
+      setRepairResult(data);
+      queryClient.invalidateQueries({ queryKey: ["/api/screener/jobs", jobId, "applicants"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/screener/applicants/all"] });
+      toast({ title: "Repair complete", description: `${data.repairedCount || 0} applicants re-mapped.` });
+    },
+    onError: (e: any) => toast({ title: "Repair Error", description: e.message, variant: "destructive" }),
+  });
+
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center gap-4">
@@ -250,7 +283,33 @@ function JobDetailView({ jobId, onBack }: { jobId: number; onBack: () => void })
           </Badge>
         )}
         {job && (
-          <div className="ml-auto">
+          <div className="ml-auto flex gap-2">
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="outline" size="sm" data-testid="button-repair-job">
+                  <Wrench className="w-4 h-4 mr-1" />Repair
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Repair / Re-map Applicants?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This will re-parse all {job.applicantCount} applicant(s) using the current questions schema and known header dictionary. It rebuilds normalizedFields and answersJson from the stored raw row data. Previously mis-mapped fields (e.g. URLs in name/gender) will be corrected.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={() => repairMutation.mutate()}
+                    disabled={repairMutation.isPending}
+                    data-testid="button-confirm-repair"
+                  >
+                    {repairMutation.isPending ? "Repairing..." : "Repair All"}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button variant="ghost" size="icon" data-testid="button-delete-job-detail">
@@ -280,6 +339,21 @@ function JobDetailView({ jobId, onBack }: { jobId: number; onBack: () => void })
           </div>
         )}
       </div>
+
+      {repairResult && (
+        <Card className="border-green-500/50">
+          <CardContent className="py-4">
+            <div className="flex items-center gap-2 mb-2">
+              <CheckCircle className="w-5 h-5 text-green-500" />
+              <span className="font-medium">Repair Complete</span>
+            </div>
+            <div className="text-sm text-muted-foreground">
+              {repairResult.totalApplicants || 0} applicants processed, {repairResult.repairedCount || 0} updated, {repairResult.skippedNoRawData || 0} skipped (no raw data)
+            </div>
+            <Button variant="ghost" size="sm" className="mt-2" onClick={() => setRepairResult(null)}>Dismiss</Button>
+          </CardContent>
+        </Card>
+      )}
 
       <Tabs value={detailTab} onValueChange={setDetailTab}>
         <TabsList>
@@ -336,19 +410,29 @@ function FormSetupView({ jobId }: { jobId: number }) {
 
     const schema = questions.map((question, index) => {
       const qLower = question.toLowerCase();
+      const normKey = question.trim().toLowerCase().replace(/\s+/g, " ");
       let fieldType: string | undefined;
-      const fileKeywords = ["upload", "video", "mp4", "image", "photo", "picture", "resume", "cv", "screenshot", "attachment", "file", "recording", "document", "portfolio"];
-      const timestampKeywords = ["timestamp", "date", "time", "submitted", "created"];
-      if (fileKeywords.some(kw => qLower.includes(kw))) fieldType = "file_url";
-      else if (timestampKeywords.some(kw => qLower.includes(kw))) fieldType = "timestamp";
-      else if (qLower.includes("name") && !qLower.includes("user")) fieldType = "name";
-      else if (qLower.includes("email")) fieldType = "email";
-      else if (qLower.includes("phone") || qLower.includes("mobile") || qLower.includes("whatsapp")) fieldType = "phone";
-      else if (qLower.includes("gender") || qLower.includes("sex")) fieldType = "gender";
-      else if (qLower.includes("age") || qLower.includes("old")) fieldType = "age";
-      else if (qLower.includes("city")) fieldType = "city";
-      else if (qLower.includes("state") || qLower.includes("province")) fieldType = "state";
-      else if (qLower.includes("location") || qLower.includes("address") || qLower.includes("country")) fieldType = "location";
+
+      const knownField = KNOWN_HEADERS_MAP[normKey];
+      if (knownField) {
+        fieldType = knownField;
+      } else {
+        const fileKeywords = ["upload", "video", "mp4", "image", "photo", "picture", "resume", "cv", "screenshot", "attachment", "file", "recording", "document", "portfolio"];
+        const timestampKeywords = ["timestamp"];
+        if (fileKeywords.some(kw => qLower.includes(kw))) fieldType = "file_url";
+        else if (timestampKeywords.some(kw => qLower === kw)) fieldType = "timestamp";
+        else if (qLower.includes("name") && !qLower.includes("user")) fieldType = "name";
+        else if (qLower.includes("email")) fieldType = "email";
+        else if (qLower.includes("phone") || qLower.includes("mobile") || qLower.includes("whatsapp")) fieldType = "phone";
+        else if (qLower.includes("gender") || qLower.includes("sex")) fieldType = "gender";
+        else if ((qLower.includes("date of birth") || qLower.includes("dob")) && !qLower.includes("today")) fieldType = "dob";
+        else if (qLower.includes("age") || qLower.includes("old")) fieldType = "age";
+        else if (qLower.includes("city")) fieldType = "city";
+        else if (qLower.includes("state") || qLower.includes("province")) fieldType = "state";
+        else if (qLower.includes("location") || qLower.includes("address") || qLower.includes("country")) fieldType = "location";
+        else if (qLower.includes("nin")) fieldType = "nin";
+        else if (qLower.includes("telegram")) fieldType = "phone_telegram";
+      }
       return { index, question, fieldType };
     });
 
@@ -426,13 +510,17 @@ function FormSetupView({ jobId }: { jobId: number }) {
                           <SelectItem value="none">— None —</SelectItem>
                           <SelectItem value="name">Name</SelectItem>
                           <SelectItem value="email">Email</SelectItem>
-                          <SelectItem value="phone">Phone</SelectItem>
+                          <SelectItem value="phone">Phone (WhatsApp)</SelectItem>
+                          <SelectItem value="phone_telegram">Phone (Telegram)</SelectItem>
                           <SelectItem value="gender">Gender</SelectItem>
+                          <SelectItem value="dob">Date of Birth</SelectItem>
                           <SelectItem value="age">Age</SelectItem>
                           <SelectItem value="city">City</SelectItem>
                           <SelectItem value="state">State</SelectItem>
                           <SelectItem value="location">Location</SelectItem>
+                          <SelectItem value="nin">NIN</SelectItem>
                           <SelectItem value="timestamp">Timestamp</SelectItem>
+                          <SelectItem value="todays_date">Today's Date</SelectItem>
                           <SelectItem value="file_url">File / URL</SelectItem>
                         </SelectContent>
                       </Select>
@@ -450,14 +538,31 @@ function FormSetupView({ jobId }: { jobId: number }) {
 
 function ImportView({ jobId }: { jobId: number }) {
   const { toast } = useToast();
-  const [tsvText, setTsvText] = useState("");
-  const [hasHeader, setHasHeader] = useState(true);
+  const [rawText, setRawText] = useState("");
   const [importNotes, setImportNotes] = useState("");
+  const [previewData, setPreviewData] = useState<any>(null);
+  const [mappingConfirmed, setMappingConfirmed] = useState(false);
   const [duplicatesResponse, setDuplicatesResponse] = useState<any>(null);
   const [selectedDuplicates, setSelectedDuplicates] = useState<Set<string>>(new Set());
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: job } = useQuery<ScreenerJob>({
     queryKey: ["/api/screener/jobs", jobId],
+  });
+
+  const previewMutation = useMutation({
+    mutationFn: async (body: any) => {
+      const res = await apiRequest("POST", `/api/screener/jobs/${jobId}/import-preview`, body);
+      return res.json();
+    },
+    onSuccess: (data) => {
+      setPreviewData(data);
+      setMappingConfirmed(false);
+      if (data.hasBlockingErrors) {
+        toast({ title: "Import has errors", description: "Fix the issues shown below before importing.", variant: "destructive" });
+      }
+    },
+    onError: (e: any) => toast({ title: "Preview Error", description: e.message, variant: "destructive" }),
   });
 
   const importMutation = useMutation({
@@ -473,30 +578,48 @@ function ImportView({ jobId }: { jobId: number }) {
         queryClient.invalidateQueries({ queryKey: ["/api/screener/jobs", jobId, "applicants"] });
         queryClient.invalidateQueries({ queryKey: ["/api/screener/jobs"] });
         queryClient.invalidateQueries({ queryKey: ["/api/screener/applicants/all"] });
-        setTsvText("");
+        setRawText("");
         setImportNotes("");
+        setPreviewData(null);
         setDuplicatesResponse(null);
         setSelectedDuplicates(new Set());
+        setMappingConfirmed(false);
         toast({ title: "Import successful", description: `${data.importedCount} applicants imported. AI scoring started in background.` });
       }
     },
     onError: (e: any) => toast({ title: "Import Error", description: e.message, variant: "destructive" }),
   });
 
+  const handlePreview = () => {
+    previewMutation.mutate({ rows: rawText, format: "auto" });
+  };
+
   const handleImport = () => {
-    importMutation.mutate({ rows: tsvText, hasHeader, notes: importNotes });
+    importMutation.mutate({ rows: rawText, format: "auto", notes: importNotes });
   };
 
   const handleImportWithSkips = () => {
     const skipIds = duplicatesResponse.duplicates
       .filter((d: any) => !selectedDuplicates.has(d.rowId))
       .map((d: any) => d.rowId);
-    importMutation.mutate({ rows: tsvText, hasHeader, notes: importNotes, skipDuplicateIds: skipIds });
+    importMutation.mutate({ rows: rawText, format: "auto", notes: importNotes, skipDuplicateIds: skipIds });
   };
 
-  const previewLines = tsvText.split("\n").filter((l) => l.trim());
-  const dataRowCount = hasHeader && previewLines.length > 0 ? previewLines.length - 1 : previewLines.length;
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = ev.target?.result as string;
+      setRawText(text);
+      setPreviewData(null);
+      setDuplicatesResponse(null);
+    };
+    reader.readAsText(file);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
 
+  const previewLines = rawText.split("\n").filter((l) => l.trim());
   const schemaReady = job?.questionsSchema && job.questionsSchema.length > 0;
 
   return (
@@ -512,26 +635,25 @@ function ImportView({ jobId }: { jobId: number }) {
       <Card>
         <CardHeader>
           <CardTitle>Import Applicants</CardTitle>
-          <CardDescription>Paste rows from Google Sheets (TSV format). Each row becomes one applicant.</CardDescription>
+          <CardDescription>Paste from Google Sheets (TSV), paste raw CSV, or upload a CSV file. First row must be the header.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} data-testid="button-upload-csv">
+              <FileUp className="w-4 h-4 mr-1" />Upload CSV File
+            </Button>
+            <input ref={fileInputRef} type="file" accept=".csv,.tsv,.txt" className="hidden" onChange={handleFileUpload} />
+            <span className="text-xs text-muted-foreground">or paste data below</span>
+          </div>
           <Textarea
             data-testid="textarea-import-paste"
-            placeholder="Paste rows from Google Sheets here..."
-            value={tsvText}
-            onChange={(e) => { setTsvText(e.target.value); setDuplicatesResponse(null); }}
-            rows={10}
+            placeholder="Paste rows from Google Sheets (TSV) or raw CSV text here. First row should be the header row..."
+            value={rawText}
+            onChange={(e) => { setRawText(e.target.value); setPreviewData(null); setDuplicatesResponse(null); }}
+            rows={8}
             className="font-mono text-sm"
           />
           <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2">
-              <Switch
-                data-testid="switch-has-header"
-                checked={hasHeader}
-                onCheckedChange={setHasHeader}
-              />
-              <Label>First row is header</Label>
-            </div>
             <Input
               data-testid="input-import-notes"
               placeholder="Import notes (optional)"
@@ -541,25 +663,103 @@ function ImportView({ jobId }: { jobId: number }) {
             />
           </div>
 
-          {tsvText.trim() && (
+          {rawText.trim() && (
             <div className="p-3 rounded-md bg-muted text-sm">
-              <strong>Preview:</strong> {previewLines.length} total line{previewLines.length !== 1 ? "s" : ""}
-              {hasHeader && <span>, {dataRowCount} data row{dataRowCount !== 1 ? "s" : ""} (header excluded)</span>}
-              {job?.questionsSchema && (
-                <span> · {job.questionsSchema.length} columns mapped</span>
-              )}
+              {previewLines.length} total lines ({previewLines.length > 0 ? previewLines.length - 1 : 0} data rows, header excluded)
             </div>
           )}
 
           <Button
-            data-testid="button-import"
-            onClick={handleImport}
-            disabled={!tsvText.trim() || !schemaReady || importMutation.isPending}
+            data-testid="button-preview-import"
+            onClick={handlePreview}
+            disabled={!rawText.trim() || !schemaReady || previewMutation.isPending}
+            variant="outline"
           >
-            {importMutation.isPending ? "Importing..." : <><Upload className="w-4 h-4 mr-1" />Import Applicants</>}
+            {previewMutation.isPending ? "Analyzing..." : <><Eye className="w-4 h-4 mr-1" />Preview Import</>}
           </Button>
         </CardContent>
       </Card>
+
+      {previewData && (
+        <Card className={previewData.hasBlockingErrors ? "border-red-500/50" : "border-green-500/50"}>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              Import Preview
+              <Badge variant={previewData.hasBlockingErrors ? "destructive" : "default"}>
+                {previewData.headerCount} columns, {previewData.dataRowCount} rows
+              </Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {previewData.warnings && previewData.warnings.length > 0 && (
+              <div className="space-y-2">
+                {previewData.warnings.map((w: any, i: number) => (
+                  <div key={i} className={`p-3 rounded-md flex items-center gap-2 text-sm ${w.type === "error" ? "bg-red-500/10 text-red-400 border border-red-500/30" : "bg-yellow-500/10 text-yellow-400 border border-yellow-500/30"}`}>
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>{w.type === "error" ? "BLOCKING: " : "WARNING: "}{w.message}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {previewData.columnMappings && (
+              <div className="border rounded-md overflow-auto max-h-[400px]">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-12">#</TableHead>
+                      <TableHead>Column Header</TableHead>
+                      <TableHead className="w-40">Mapped Field</TableHead>
+                      <TableHead>Sample Values</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {previewData.columnMappings.map((col: any) => (
+                      <TableRow key={col.index} data-testid={`preview-col-${col.index}`}>
+                        <TableCell className="text-muted-foreground">{col.index + 1}</TableCell>
+                        <TableCell className="font-medium text-sm max-w-[200px] truncate">{col.header}</TableCell>
+                        <TableCell>
+                          <Badge variant={col.mappedField ? "default" : "secondary"} className="text-xs">
+                            {col.mappedField || "answer"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground max-w-[300px]">
+                          {(col.sampleValues || []).map((v: string, i: number) => (
+                            <div key={i} className="truncate">{v || "—"}</div>
+                          ))}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+
+            {!previewData.hasBlockingErrors && (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="confirm-mapping"
+                    checked={mappingConfirmed}
+                    onCheckedChange={(checked) => setMappingConfirmed(!!checked)}
+                    data-testid="checkbox-confirm-mapping"
+                  />
+                  <Label htmlFor="confirm-mapping" className="text-sm cursor-pointer">
+                    I confirm the mapping is correct and data looks valid
+                  </Label>
+                </div>
+                <Button
+                  data-testid="button-import"
+                  onClick={handleImport}
+                  disabled={!mappingConfirmed || importMutation.isPending}
+                >
+                  {importMutation.isPending ? "Importing..." : <><Upload className="w-4 h-4 mr-1" />Import {previewData.dataRowCount} Applicants</>}
+                </Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {duplicatesResponse && (
         <Card className="border-yellow-500/50">
@@ -883,12 +1083,32 @@ function ApplicantsDashboard({ jobId }: { jobId: number }) {
                 </Select>
               </div>
               <div>
-                <Label className="text-xs">Location</Label>
+                <Label className="text-xs">State</Label>
                 <Input
-                  placeholder="Location..."
-                  value={filters.location || ""}
-                  onChange={(e) => setFilters({ ...filters, location: e.target.value || undefined })}
-                  data-testid="input-filter-location"
+                  placeholder="State..."
+                  value={filters.state || ""}
+                  onChange={(e) => setFilters({ ...filters, state: e.target.value || undefined })}
+                  data-testid="input-filter-state"
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Age Min</Label>
+                <Input
+                  type="number"
+                  placeholder="Min"
+                  value={filters.ageMin || ""}
+                  onChange={(e) => setFilters({ ...filters, ageMin: e.target.value ? Number(e.target.value) : undefined })}
+                  data-testid="input-filter-age-min"
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Age Max</Label>
+                <Input
+                  type="number"
+                  placeholder="Max"
+                  value={filters.ageMax || ""}
+                  onChange={(e) => setFilters({ ...filters, ageMax: e.target.value ? Number(e.target.value) : undefined })}
+                  data-testid="input-filter-age-max"
                 />
               </div>
               <div>
@@ -937,8 +1157,8 @@ function ApplicantsDashboard({ jobId }: { jobId: number }) {
                 <TableRow>
                   <TableHead>Name</TableHead>
                   <TableHead>Email</TableHead>
-                  <TableHead>Phone</TableHead>
-                  <TableHead>Location</TableHead>
+                  <TableHead>WhatsApp</TableHead>
+                  <TableHead>State</TableHead>
                   <TableHead>Gender</TableHead>
                   <TableHead>Age</TableHead>
                   <TableHead>Rating</TableHead>
@@ -1014,10 +1234,10 @@ function ApplicantRow({
   const nf = a.normalizedFields as any;
   return (
     <TableRow data-testid={`row-applicant-${a.id}`}>
-      <TableCell className="font-medium">{nf?.name || "—"}</TableCell>
-      <TableCell className="text-sm">{nf?.email || "—"}</TableCell>
-      <TableCell className="text-sm">{nf?.phone || "—"}</TableCell>
-      <TableCell className="text-sm">{nf?.location || nf?.city || nf?.state || "—"}</TableCell>
+      <TableCell className="font-medium max-w-[160px] truncate" title={nf?.name || ""}>{nf?.name || "—"}</TableCell>
+      <TableCell className="text-sm max-w-[180px] truncate" title={nf?.email || ""}>{nf?.email || "—"}</TableCell>
+      <TableCell className="text-sm max-w-[120px] truncate" title={nf?.phone || ""}>{nf?.phone || "—"}</TableCell>
+      <TableCell className="text-sm max-w-[120px] truncate" title={nf?.state || ""}>{nf?.state || "—"}</TableCell>
       <TableCell className="text-sm">{nf?.gender || "—"}</TableCell>
       <TableCell className="text-sm">{nf?.age || "—"}</TableCell>
       <TableCell>
@@ -1028,7 +1248,7 @@ function ApplicantRow({
       <TableCell>
         <StatusBadge status={a.status} />
       </TableCell>
-      {showJob && <TableCell className="text-sm">{(a as any).jobTitle || "—"}</TableCell>}
+      {showJob && <TableCell className="text-sm max-w-[120px] truncate">{(a as any).jobTitle || "—"}</TableCell>}
       <TableCell className="text-sm">#{a.batchId}</TableCell>
       <TableCell>
         <div className="flex gap-1">
@@ -1131,47 +1351,82 @@ function ApplicantDetailDialog({
 
   const nf = a.normalizedFields as any;
 
+  const answers = a.answersJson as Record<string, any> || {};
+  const urlAnswers: [string, string][] = [];
+  const textAnswers: [string, string][] = [];
+  Object.entries(answers).forEach(([q, ans]) => {
+    const val = String(ans || "");
+    if (isUrl(val)) urlAnswers.push([q, val]);
+    else textAnswers.push([q, val]);
+  });
+
   return (
     <Dialog open onOpenChange={() => onClose()}>
       <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{nf?.name || "Applicant"} Details</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div><Label className="text-xs text-muted-foreground">Email</Label><div>{nf?.email || "—"}</div></div>
-            <div><Label className="text-xs text-muted-foreground">Phone</Label><div>{nf?.phone || "—"}</div></div>
-            <div><Label className="text-xs text-muted-foreground">Location</Label><div>{nf?.location || nf?.city || nf?.state || "—"}</div></div>
-            <div><Label className="text-xs text-muted-foreground">Gender</Label><div>{nf?.gender || "—"}</div></div>
-            <div><Label className="text-xs text-muted-foreground">Age</Label><div>{nf?.age || "—"}</div></div>
-            {nf?.timestamp && <div><Label className="text-xs text-muted-foreground">Submitted</Label><div>{nf.timestamp}</div></div>}
-            <div>
-              <Label className="text-xs text-muted-foreground">Rating</Label>
-              <div className={`font-bold text-lg ${getRatingColor(a.ratingOverall)}`}>
-                {a.ratingOverall !== null && a.ratingOverall !== undefined ? `${a.ratingOverall}/10` : "Not scored"}
-              </div>
+        <div className="space-y-5">
+          <div>
+            <h4 className="text-sm font-semibold mb-2 text-muted-foreground uppercase tracking-wide">Contact Info</h4>
+            <div className="grid grid-cols-2 gap-3">
+              <div><Label className="text-xs text-muted-foreground">Email</Label><div className="text-sm">{nf?.email || "—"}</div></div>
+              <div><Label className="text-xs text-muted-foreground">WhatsApp</Label><div className="text-sm">{nf?.phone || "—"}</div></div>
+              {nf?.phone_telegram && <div><Label className="text-xs text-muted-foreground">Telegram</Label><div className="text-sm">{nf.phone_telegram}</div></div>}
+              {nf?.nin && <div><Label className="text-xs text-muted-foreground">NIN</Label><div className="text-sm">{nf.nin}</div></div>}
             </div>
           </div>
 
-          {a.ratingReasoning && (
+          <div>
+            <h4 className="text-sm font-semibold mb-2 text-muted-foreground uppercase tracking-wide">Personal</h4>
+            <div className="grid grid-cols-2 gap-3">
+              <div><Label className="text-xs text-muted-foreground">Gender</Label><div className="text-sm">{nf?.gender || "—"}</div></div>
+              <div><Label className="text-xs text-muted-foreground">Age</Label><div className="text-sm">{nf?.age || "—"}{nf?.dob ? ` (DOB: ${nf.dob})` : ""}</div></div>
+              <div><Label className="text-xs text-muted-foreground">State</Label><div className="text-sm">{nf?.state || "—"}</div></div>
+              {nf?.timestamp && <div><Label className="text-xs text-muted-foreground">Submitted</Label><div className="text-sm">{nf.timestamp}</div></div>}
+            </div>
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold mb-2 text-muted-foreground uppercase tracking-wide">Rating</h4>
+            <div className={`font-bold text-lg ${getRatingColor(a.ratingOverall)}`}>
+              {a.ratingOverall !== null && a.ratingOverall !== undefined ? `${a.ratingOverall}/10` : "Not scored"}
+            </div>
+            {a.ratingReasoning && (
+              <div className="mt-2">
+                <div className="p-3 bg-muted rounded-md text-sm whitespace-pre-wrap">{a.ratingReasoning}</div>
+                {a.rubricVersionUsed && <div className="text-xs text-muted-foreground mt-1">Rubric v{a.rubricVersionUsed}</div>}
+              </div>
+            )}
+          </div>
+
+          {urlAnswers.length > 0 && (
             <div>
-              <Label className="text-xs text-muted-foreground">Rating Reasoning</Label>
-              <div className="p-3 bg-muted rounded-md text-sm whitespace-pre-wrap">{a.ratingReasoning}</div>
-              {a.rubricVersionUsed && <div className="text-xs text-muted-foreground mt-1">Rubric v{a.rubricVersionUsed}</div>}
+              <h4 className="text-sm font-semibold mb-2 text-muted-foreground uppercase tracking-wide">Uploads / Links</h4>
+              <div className="space-y-2">
+                {urlAnswers.map(([q, val]) => (
+                  <div key={q} className="p-2 bg-muted rounded-md">
+                    <div className="text-xs text-muted-foreground font-medium mb-1">{q}</div>
+                    <AnswerValue question={q} answer={val} questionsSchema={job?.questionsSchema as any[]} />
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
-          <div>
-            <Label className="text-xs text-muted-foreground mb-2 block">Answers</Label>
-            <div className="space-y-2">
-              {Object.entries(a.answersJson || {}).map(([q, ans]) => (
-                <div key={q} className="p-2 bg-muted rounded-md">
-                  <div className="text-xs text-muted-foreground font-medium">{q}</div>
-                  <AnswerValue question={q} answer={String(ans)} questionsSchema={job?.questionsSchema as any[]} />
-                </div>
-              ))}
+          {textAnswers.length > 0 && (
+            <div>
+              <h4 className="text-sm font-semibold mb-2 text-muted-foreground uppercase tracking-wide">All Answers</h4>
+              <div className="space-y-2">
+                {textAnswers.map(([q, val]) => (
+                  <div key={q} className="p-2 bg-muted rounded-md">
+                    <div className="text-xs text-muted-foreground font-medium">{q}</div>
+                    <div className="text-sm break-words">{val || "—"}</div>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           <div>
             <Label className="text-xs text-muted-foreground">Notes</Label>
@@ -1319,12 +1574,32 @@ function AllApplicantsView() {
                 </Select>
               </div>
               <div>
-                <Label className="text-xs">Location</Label>
+                <Label className="text-xs">State</Label>
                 <Input
-                  placeholder="Location..."
-                  value={filters.location || ""}
-                  onChange={(e) => setFilters({ ...filters, location: e.target.value || undefined })}
-                  data-testid="input-filter-global-location"
+                  placeholder="State..."
+                  value={filters.state || ""}
+                  onChange={(e) => setFilters({ ...filters, state: e.target.value || undefined })}
+                  data-testid="input-filter-global-state"
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Age Min</Label>
+                <Input
+                  type="number"
+                  placeholder="Min"
+                  value={filters.ageMin || ""}
+                  onChange={(e) => setFilters({ ...filters, ageMin: e.target.value ? Number(e.target.value) : undefined })}
+                  data-testid="input-filter-global-age-min"
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Age Max</Label>
+                <Input
+                  type="number"
+                  placeholder="Max"
+                  value={filters.ageMax || ""}
+                  onChange={(e) => setFilters({ ...filters, ageMax: e.target.value ? Number(e.target.value) : undefined })}
+                  data-testid="input-filter-global-age-max"
                 />
               </div>
               <div>
@@ -1367,8 +1642,8 @@ function AllApplicantsView() {
                 <TableRow>
                   <TableHead>Name</TableHead>
                   <TableHead>Email</TableHead>
-                  <TableHead>Phone</TableHead>
-                  <TableHead>Location</TableHead>
+                  <TableHead>WhatsApp</TableHead>
+                  <TableHead>State</TableHead>
                   <TableHead>Gender</TableHead>
                   <TableHead>Age</TableHead>
                   <TableHead>Rating</TableHead>

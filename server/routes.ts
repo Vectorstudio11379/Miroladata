@@ -10830,11 +10830,175 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
     }
   });
 
+  const KNOWN_HEADERS_MAP: Record<string, string> = {
+    "full name": "name",
+    "email address": "email",
+    "whats app #": "phone",
+    "whatsapp #": "phone",
+    "whatsapp number": "phone",
+    "telegram #": "phone_telegram",
+    "which state do you live in?": "state",
+    "gender": "gender",
+    "your date of birth": "dob",
+    "date of birth": "dob",
+    "timestamp": "timestamp",
+    "today's date": "todays_date",
+    "nin #": "nin",
+    "nin number": "nin",
+  };
+
+  function normalizeHeaderKey(header: string): string {
+    return header.trim().toLowerCase().replace(/\s+/g, " ");
+  }
+
+  function calculateAge(dobStr: string): string | undefined {
+    if (!dobStr) return undefined;
+    const formats = [
+      /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/,
+      /^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/,
+    ];
+    let date: Date | null = null;
+    const m1 = dobStr.match(formats[0]);
+    if (m1) {
+      const [, a, b, year] = m1;
+      const monthNum = Number(a);
+      const dayNum = Number(b);
+      if (monthNum > 12) date = new Date(Number(year), dayNum - 1, monthNum);
+      else date = new Date(Number(year), monthNum - 1, dayNum);
+    }
+    const m2 = dobStr.match(formats[1]);
+    if (!date && m2) {
+      date = new Date(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]));
+    }
+    if (!date) {
+      const parsed = new Date(dobStr);
+      if (!isNaN(parsed.getTime()) && parsed.getFullYear() > 1900) date = parsed;
+    }
+    if (!date || isNaN(date.getTime())) return undefined;
+    const now = new Date();
+    let age = now.getFullYear() - date.getFullYear();
+    const monthDiff = now.getMonth() - date.getMonth();
+    if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < date.getDate())) age--;
+    if (age < 0 || age > 120) return undefined;
+    return String(age);
+  }
+
+  function parseImportData(rawText: string, format: "tsv" | "csv" | "auto"): string[][] {
+    const text = rawText.trim();
+    if (!text) return [];
+    if (format === "csv" || (format === "auto" && !text.includes("\t") && text.includes(","))) {
+      const Papa = require("papaparse");
+      const result = Papa.parse(text, { header: false, skipEmptyLines: true });
+      return result.data as string[][];
+    }
+    return text.split("\n").filter((l: string) => l.trim()).map((l: string) => l.split("\t"));
+  }
+
+  function buildNormalizedFromRow(
+    headers: string[],
+    values: string[],
+    schema: { index: number; question: string; fieldType?: string }[]
+  ): { answersJson: Record<string, string>; normalizedFields: Record<string, string> } {
+    const answersJson: Record<string, string> = {};
+    const normalizedFields: Record<string, string> = {};
+    const normalFieldKeys = ["name", "email", "phone", "phone_telegram", "location", "gender", "age", "city", "state", "timestamp", "dob", "todays_date", "nin"];
+
+    for (let i = 0; i < headers.length; i++) {
+      const header = headers[i];
+      const val = (values[i] || "").trim();
+      answersJson[header] = val;
+      const normKey = normalizeHeaderKey(header);
+      const knownField = KNOWN_HEADERS_MAP[normKey];
+      if (knownField) {
+        normalizedFields[knownField] = val;
+      } else {
+        const schemaEntry = schema.find(q => q.index === i);
+        if (schemaEntry?.fieldType && normalFieldKeys.includes(schemaEntry.fieldType)) {
+          normalizedFields[schemaEntry.fieldType] = val;
+        }
+      }
+    }
+    if (normalizedFields.dob && !normalizedFields.age) {
+      const age = calculateAge(normalizedFields.dob);
+      if (age) normalizedFields.age = age;
+    }
+    return { answersJson, normalizedFields };
+  }
+
+  app.post("/api/screener/jobs/:id/import-preview", requireAuth, async (req, res) => {
+    try {
+      const jobId = Number(req.params.id);
+      const { rows: rawText, format } = req.body;
+      if (!rawText) return res.status(400).json({ message: "No data provided" });
+
+      const job = await storage.getScreenerJob(jobId);
+      if (!job) return res.status(404).json({ message: "Job not found" });
+
+      const parsed = parseImportData(rawText, format || "auto");
+      if (parsed.length < 2) return res.status(400).json({ message: "Need at least a header row and one data row" });
+
+      const headers = parsed[0].map((h: string) => h.trim());
+      const dataRows = parsed.slice(1);
+      const schema = job.questionsSchema || [];
+
+      const columnMappings = headers.map((header: string, idx: number) => {
+        const normKey = normalizeHeaderKey(header);
+        const knownField = KNOWN_HEADERS_MAP[normKey] || null;
+        const schemaEntry = schema.find((q: any) => q.index === idx);
+        const fieldType = knownField || schemaEntry?.fieldType || null;
+        const sampleValues = dataRows.slice(0, 3).map((row: string[]) => (row[idx] || "").trim());
+        return { index: idx, header, mappedField: fieldType, sampleValues };
+      });
+
+      const warnings: { type: "error" | "warning"; message: string }[] = [];
+      const genderMapping = columnMappings.find((m: any) => m.mappedField === "gender");
+      if (genderMapping) {
+        const hasUrls = genderMapping.sampleValues.some((v: string) => /https?:\/\//i.test(v));
+        if (hasUrls) warnings.push({ type: "error", message: "Gender column contains URLs — mapping is incorrect" });
+      }
+      const stateMapping = columnMappings.find((m: any) => m.mappedField === "state");
+      if (stateMapping) {
+        const hasUrls = stateMapping.sampleValues.some((v: string) => /https?:\/\//i.test(v));
+        if (hasUrls) warnings.push({ type: "error", message: "State column contains URLs — mapping is incorrect" });
+      }
+      const emailMapping = columnMappings.find((m: any) => m.mappedField === "email");
+      if (emailMapping) {
+        const sampleEmails = dataRows.slice(0, 10).map((row: string[]) => (row[emailMapping.index] || "").trim());
+        const validCount = sampleEmails.filter((e: string) => e.includes("@")).length;
+        if (sampleEmails.length > 0 && validCount / sampleEmails.length < 0.5) {
+          warnings.push({ type: "error", message: "Email column — most values don't contain '@'" });
+        }
+      }
+      const nameMapping = columnMappings.find((m: any) => m.mappedField === "name");
+      if (nameMapping) {
+        const sampleNames = dataRows.slice(0, 10).map((row: string[]) => (row[nameMapping.index] || "").trim());
+        const longNames = sampleNames.filter((n: string) => n.length > 100);
+        if (longNames.length > sampleNames.length * 0.3) {
+          warnings.push({ type: "warning", message: "Name column — many values are unusually long (may be wrong column)" });
+        }
+      }
+      const colCountIssues = dataRows.slice(0, 10).filter((row: string[]) => row.length !== headers.length).length;
+      if (colCountIssues > 0) {
+        warnings.push({ type: "warning", message: `${colCountIssues} of first ${Math.min(10, dataRows.length)} rows have mismatched column count (expected ${headers.length})` });
+      }
+
+      res.json({
+        headerCount: headers.length,
+        dataRowCount: dataRows.length,
+        columnMappings,
+        warnings,
+        hasBlockingErrors: warnings.some((w: any) => w.type === "error"),
+      });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
   app.post("/api/screener/jobs/:id/import", requireAuth, async (req, res) => {
     try {
       const jobId = Number(req.params.id);
-      const { rows: tsvText, hasHeader, skipDuplicateIds } = req.body;
-      if (!tsvText) return res.status(400).json({ message: "No data provided" });
+      const { rows: rawText, format, skipDuplicateIds, mappingOverrides } = req.body;
+      if (!rawText) return res.status(400).json({ message: "No data provided" });
 
       const job = await storage.getScreenerJob(jobId);
       if (!job) return res.status(404).json({ message: "Job not found" });
@@ -10842,37 +11006,32 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
         return res.status(400).json({ message: "Job has no questions schema. Set up the form first." });
       }
 
-      const lines = tsvText.split("\n").filter((l: string) => l.trim());
-      if (!lines.length) return res.status(400).json({ message: "No rows found" });
+      const parsed = parseImportData(rawText, format || "auto");
+      if (parsed.length < 2) return res.status(400).json({ message: "Need at least a header row and one data row" });
 
-      let dataLines = lines;
-      if (hasHeader) {
-        dataLines = lines.slice(1);
-      }
-
-      if (!dataLines.length) return res.status(400).json({ message: "No data rows found (only header)" });
-
+      const headers = parsed[0].map((h: string) => h.trim());
+      const dataRows = parsed.slice(1);
       const schema = job.questionsSchema;
-      const normalFieldKeys = ["name", "email", "phone", "location", "gender", "age", "city", "state", "timestamp"];
 
       const applicants: any[] = [];
       const duplicates: any[] = [];
       const skippedIds = new Set(skipDuplicateIds || []);
 
-      for (let i = 0; i < dataLines.length; i++) {
-        const line = dataLines[i];
-        const cols = line.split("\t");
-        const answersJson: Record<string, string> = {};
-        const normalizedFields: Record<string, string> = {};
+      for (let i = 0; i < dataRows.length; i++) {
+        const row = dataRows[i];
+        const rawRowText = row.join("\t");
+        const { answersJson, normalizedFields } = buildNormalizedFromRow(headers, row, schema);
 
-        for (const q of schema) {
-          const val = (cols[q.index] || "").trim();
-          answersJson[q.question] = val;
-          const qLower = q.question.toLowerCase();
-          for (const key of normalFieldKeys) {
-            if (qLower.includes(key) || (q.fieldType && q.fieldType.toLowerCase() === key)) {
-              normalizedFields[key] = val;
+        if (mappingOverrides) {
+          for (const [colIdx, field] of Object.entries(mappingOverrides)) {
+            const idx = Number(colIdx);
+            if (idx < headers.length && field) {
+              normalizedFields[field as string] = (row[idx] || "").trim();
             }
+          }
+          if (normalizedFields.dob && !normalizedFields.age) {
+            const age = calculateAge(normalizedFields.dob);
+            if (age) normalizedFields.age = age;
           }
         }
 
@@ -10888,7 +11047,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
             duplicates.push({
               rowIndex: i,
               rowId: `row-${i}`,
-              rawRow: line,
+              rawRow: rawRowText,
               answersJson,
               normalizedFields,
               existingMatches: dupes.map(d => ({
@@ -10903,7 +11062,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
         }
 
         applicants.push({
-          rawRowText: line,
+          rawRowText,
           answersJson,
           normalizedFields,
         });
@@ -10913,7 +11072,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
         return res.json({
           status: "duplicates_found",
           duplicates,
-          totalRows: dataLines.length,
+          totalRows: dataRows.length,
           cleanRows: applicants.length,
           duplicateCount: duplicates.length,
         });
@@ -10953,6 +11112,62 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
     }
   });
 
+  app.post("/api/screener/jobs/:id/repair", requireAuth, async (req, res) => {
+    try {
+      const jobId = Number(req.params.id);
+      const job = await storage.getScreenerJob(jobId);
+      if (!job) return res.status(404).json({ message: "Job not found" });
+      if (!job.questionsSchema || !job.questionsSchema.length) {
+        return res.status(400).json({ message: "Job has no questions schema" });
+      }
+
+      const allApplicants = await storage.getScreenerApplicants(jobId);
+      const schema = job.questionsSchema;
+      const headers = schema.map((q: any) => q.question);
+      let repaired = 0;
+      const changes: any[] = [];
+
+      for (const applicant of allApplicants) {
+        if (!applicant.rawRowText) continue;
+        const values = applicant.rawRowText.split("\t");
+        const { answersJson, normalizedFields } = buildNormalizedFromRow(headers, values, schema);
+
+        const oldNf = applicant.normalizedFields as any || {};
+        const changedFields: string[] = [];
+        for (const key of Object.keys(normalizedFields)) {
+          if (oldNf[key] !== normalizedFields[key]) changedFields.push(key);
+        }
+        for (const key of Object.keys(oldNf)) {
+          if (!(key in normalizedFields)) changedFields.push(key);
+        }
+
+        if (changedFields.length > 0) {
+          await storage.updateScreenerApplicant(applicant.id, {
+            answersJson,
+            normalizedFields,
+          });
+          repaired++;
+          changes.push({
+            id: applicant.id,
+            name: normalizedFields.name || oldNf.name || "Unknown",
+            changedFields,
+          });
+        }
+      }
+
+      res.json({
+        status: "repaired",
+        totalApplicants: allApplicants.length,
+        repairedCount: repaired,
+        skippedNoRawData: allApplicants.filter(a => !a.rawRowText).length,
+        changes: changes.slice(0, 50),
+      });
+    } catch (error: any) {
+      console.error("[Screener Repair Error]", error);
+      res.status(500).json({ message: error.message });
+    }
+  });
+
   app.get("/api/screener/jobs/:id/applicants", requireAuth, async (req, res) => {
     try {
       const jobId = Number(req.params.id);
@@ -10962,7 +11177,10 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
       if (req.query.minRating) filters.minRating = Number(req.query.minRating);
       if (req.query.maxRating) filters.maxRating = Number(req.query.maxRating);
       if (req.query.location) filters.location = req.query.location;
+      if (req.query.state) filters.state = req.query.state;
       if (req.query.gender) filters.gender = req.query.gender;
+      if (req.query.ageMin) filters.ageMin = Number(req.query.ageMin);
+      if (req.query.ageMax) filters.ageMax = Number(req.query.ageMax);
       if (req.query.search) filters.search = req.query.search;
       const applicants = await storage.getScreenerApplicants(jobId, filters);
       res.json(applicants);
@@ -10979,7 +11197,10 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
       if (req.query.minRating) filters.minRating = Number(req.query.minRating);
       if (req.query.maxRating) filters.maxRating = Number(req.query.maxRating);
       if (req.query.location) filters.location = req.query.location;
+      if (req.query.state) filters.state = req.query.state;
       if (req.query.gender) filters.gender = req.query.gender;
+      if (req.query.ageMin) filters.ageMin = Number(req.query.ageMin);
+      if (req.query.ageMax) filters.ageMax = Number(req.query.ageMax);
       if (req.query.search) filters.search = req.query.search;
       const applicants = await storage.getAllScreenerApplicants(filters);
       res.json(applicants);
