@@ -20,6 +20,7 @@ export interface ScrapeJobResult {
     totalFound: number;
     duplicatesRemoved: number;
     uniqueResults: number;
+    failedZips?: string[];
   };
   session: {
     id: number;
@@ -205,6 +206,7 @@ export async function runJob(jobId: string): Promise<void> {
   const allLeads: any[] = [];
   let duplicatesRemoved = 0;
   let zipsCompleted = 0;
+  const failedZips: string[] = [];
 
   try {
     const { runScrape, expandKeywords } = await import("./miroscrape");
@@ -268,14 +270,16 @@ export async function runJob(jobId: string): Promise<void> {
       zipsCompleted: 0,
     });
 
-    async function processZip(zip: string, index: number): Promise<void> {
+    async function processZip(zip: string, index: number, isRetry = false): Promise<void> {
       if (job.stopRequested) return;
 
       emitProgress(jobId, {
-        phase: "zip_start",
+        phase: isRetry ? "retry_zip_start" : "zip_start",
         current: zipsCompleted,
         total: zipCodes.length,
-        message: `Starting zip ${zip} (${index + 1} of ${zipCodes.length})...`,
+        message: isRetry
+          ? `Retrying zip ${zip}...`
+          : `Starting zip ${zip} (${index + 1} of ${zipCodes.length})...`,
         currentZip: index + 1,
         totalZips: zipCodes.length,
         zip,
@@ -319,22 +323,31 @@ export async function runJob(jobId: string): Promise<void> {
         const leads = await storage.getScrapedLeads(session.id);
         allLeads.push(...leads);
 
-        zipsCompleted++;
-        job.zipsCompleted = zipsCompleted;
+        if (!isRetry) {
+          zipsCompleted++;
+          job.zipsCompleted = zipsCompleted;
+        }
         emitProgress(jobId, {
-          phase: "zip_complete",
+          phase: isRetry ? "retry_zip_complete" : "zip_complete",
           current: zipsCompleted,
           total: zipCodes.length,
-          message: `Completed zip ${zip} — ${zipsCompleted}/${zipCodes.length} done (${leads.length} leads found)`,
+          message: isRetry
+            ? `Retry succeeded for zip ${zip} (${leads.length} leads found)`
+            : `Completed zip ${zip} — ${zipsCompleted}/${zipCodes.length} done (${leads.length} leads found)`,
           currentZip: index + 1,
           totalZips: zipCodes.length,
           zip,
           zipsCompleted,
         });
       } catch (zipErr: any) {
-        zipsCompleted++;
-        job.zipsCompleted = zipsCompleted;
-        const errMsg = `Error on zip ${zip}: ${zipErr.message}`;
+        if (!isRetry) {
+          zipsCompleted++;
+          job.zipsCompleted = zipsCompleted;
+        }
+        failedZips.push(zip);
+        const errMsg = isRetry
+          ? `Retry failed for zip ${zip}: ${zipErr.message}`
+          : `Error on zip ${zip}: ${zipErr.message}`;
         job.errors.push(errMsg);
         emitProgress(jobId, {
           phase: "zip_error",
@@ -357,6 +370,40 @@ export async function runJob(jobId: string): Promise<void> {
       await Promise.allSettled(
         batch.map((zip, batchIdx) => processZip(zip, i + batchIdx))
       );
+    }
+
+    if (job.stopRequested) { buildPartialResult(); finishJob(job, "stopped"); return; }
+
+    if (failedZips.length > 0 && !job.stopRequested) {
+      const retryZips = [...failedZips];
+      failedZips.length = 0;
+
+      emitProgress(jobId, {
+        phase: "retrying",
+        current: zipsCompleted,
+        total: zipCodes.length,
+        message: `Retrying ${retryZips.length} failed zip code${retryZips.length > 1 ? "s" : ""}: ${retryZips.join(", ")}...`,
+        currentZip: zipsCompleted,
+        totalZips: zipCodes.length,
+        zipsCompleted,
+      });
+
+      for (let i = 0; i < retryZips.length; i += ZIP_CONCURRENCY) {
+        if (job.stopRequested) { buildPartialResult(); finishJob(job, "stopped"); return; }
+
+        const batch = retryZips.slice(i, i + ZIP_CONCURRENCY);
+        await Promise.allSettled(
+          batch.map((zip, batchIdx) => {
+            const originalIndex = zipCodes.indexOf(zip);
+            return processZip(zip, originalIndex >= 0 ? originalIndex : i + batchIdx, true);
+          })
+        );
+      }
+    }
+
+    const permanentlyFailedZips = [...failedZips];
+    if (permanentlyFailedZips.length > 0) {
+      console.log(`[ScrapeJob] ${permanentlyFailedZips.length} zip(s) failed after retry: ${permanentlyFailedZips.join(", ")}`);
     }
 
     if (job.stopRequested) { buildPartialResult(); finishJob(job, "stopped"); return; }
@@ -391,6 +438,7 @@ export async function runJob(jobId: string): Promise<void> {
         totalFound: allLeads.length,
         duplicatesRemoved,
         uniqueResults: uniqueLeads.length,
+        ...(permanentlyFailedZips.length > 0 ? { failedZips: permanentlyFailedZips } : {}),
       },
       session: {
         id: allSessionIds[0] || 0,

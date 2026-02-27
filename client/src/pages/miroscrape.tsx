@@ -17,7 +17,7 @@ import { Progress } from "@/components/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  Search, Globe, MapPin, Phone, Mail, ExternalLink, Star, AlertCircle,
+  Search, Globe, MapPin, Phone, Mail, ExternalLink, Star, AlertCircle, AlertTriangle,
   Download, Save, Loader2, History, Trash2, ThumbsUp, ThumbsDown,
   Building2, Zap, TrendingUp, Clock, Plus, FileSpreadsheet, Layers, Square,
 } from "lucide-react";
@@ -352,7 +352,7 @@ export default function MiroscrapePage() {
   const [currentSession, setCurrentSession] = useState<ScrapeSession | null>(null);
   const [searchMode, setSearchMode] = useState<"single" | "multi" | "batch">("single");
   const [multiZips, setMultiZips] = useState("");
-  const [multiStats, setMultiStats] = useState<{ totalZips: number; totalFound: number; duplicatesRemoved: number; uniqueResults: number } | null>(null);
+  const [multiStats, setMultiStats] = useState<{ totalZips: number; totalFound: number; duplicatesRemoved: number; uniqueResults: number; failedZips?: string[] } | null>(null);
   const [multiSessionIds, setMultiSessionIds] = useState<number[] | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [showSaveDialog, setShowSaveDialog] = useState(false);
@@ -1020,6 +1020,19 @@ export default function MiroscrapePage() {
               </Button>
             </div>
           </div>
+
+          {!viewingQueueId && multiStats?.failedZips && multiStats.failedZips.length > 0 && (
+            <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3 flex items-start gap-2" data-testid="alert-failed-zips">
+              <AlertTriangle className="w-4 h-4 text-yellow-500 mt-0.5 shrink-0" />
+              <div className="text-sm">
+                <span className="font-medium text-yellow-500">
+                  {multiStats.failedZips.length} zip code{multiStats.failedZips.length > 1 ? "s" : ""} could not be processed
+                </span>
+                <span className="text-muted-foreground"> (even after retry): </span>
+                <span className="text-foreground">{multiStats.failedZips.join(", ")}</span>
+              </div>
+            </div>
+          )}
 
           {displayLeads && displayLeads.length > 0 ? (
             <div>
