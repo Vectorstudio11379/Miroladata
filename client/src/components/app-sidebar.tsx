@@ -363,7 +363,7 @@ export function AppSidebar() {
           </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              <Collapsible defaultOpen className="group/state">
+              <Collapsible className="group/state">
                 <SidebarMenuItem>
                   <CollapsibleTrigger asChild>
                     <SidebarMenuButton tooltip="State Sheets" data-testid="button-toggle-state-sheets">
@@ -416,7 +416,7 @@ export function AppSidebar() {
                 </SidebarMenuItem>
               </Collapsible>
 
-              <Collapsible defaultOpen className="group/business">
+              <Collapsible className="group/business">
                 <SidebarMenuItem>
                   <CollapsibleTrigger asChild>
                     <SidebarMenuButton tooltip="Business Sheets" data-testid="button-toggle-business-sheets">
