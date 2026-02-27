@@ -103,6 +103,8 @@ type DashboardData = {
     meetingsToday: Array<{ id: number; facilityName: string; walkthroughTime: string; appSetterName: string }>;
     meetingsTodayCount: number;
     meetingsThisWeekCount: number;
+    pendingOutcome: Array<{ id: number; facilityName: string; walkthroughDate: string; appSetterName: string }>;
+    pendingOutcomeCount: number;
   } | null;
   dataPanel: {
     recentJobs: Array<{ id: number; filename: string; targetState: string; targetBusinessType: string; cleanRows: number; flaggedRows: number }>;
@@ -490,7 +492,27 @@ function AppointmentPanel({ data }: { data: NonNullable<DashboardData["appointme
 }
 
 function SalesPanel({ data }: { data: NonNullable<DashboardData["salesPanel"]> }) {
+  const { toast } = useToast();
+  const [notHeldId, setNotHeldId] = useState<number | null>(null);
+  const [notHeldNotes, setNotHeldNotes] = useState("");
+
+  const outcomeMutation = useMutation({
+    mutationFn: async ({ id, outcome, notes }: { id: number; outcome: string; notes?: string }) => {
+      await apiRequest("PATCH", `/api/sales/bookings/${id}/outcome`, { outcome, notes });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/bookings"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/bookings/not-held"] });
+      toast({ title: "Meeting outcome recorded" });
+      setNotHeldId(null);
+      setNotHeldNotes("");
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
   return (
+    <>
     <Card data-testid="panel-sales">
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
@@ -512,6 +534,47 @@ function SalesPanel({ data }: { data: NonNullable<DashboardData["salesPanel"]> }
           <StatBox label="Sent / Awaiting" value={data.sentAwaitingCount} color="text-green-500" />
           <StatBox label="Drafts" value={data.draftsCount} color="text-muted-foreground" />
         </div>
+
+        {data.pendingOutcome && data.pendingOutcome.length > 0 && (
+          <div className="border-t pt-3 mb-3">
+            <p className="text-xs font-medium text-amber-500 mb-2 flex items-center gap-1" data-testid="text-pending-outcome-title">
+              <AlertCircle className="w-3 h-3" /> Pending Meeting Outcomes ({data.pendingOutcomeCount})
+            </p>
+            <div className="space-y-1.5">
+              {data.pendingOutcome.map(b => (
+                <div key={b.id} className="flex items-center justify-between text-sm p-2 rounded bg-amber-500/10 border border-amber-500/20" data-testid={`pending-outcome-${b.id}`}>
+                  <div className="min-w-0 mr-2">
+                    <p className="truncate font-medium text-sm">{b.facilityName}</p>
+                    <p className="text-xs text-muted-foreground">{b.walkthroughDate} · {b.appSetterName}</p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-xs border-green-600 text-green-600 hover:bg-green-600 hover:text-white"
+                      onClick={() => outcomeMutation.mutate({ id: b.id, outcome: "held" })}
+                      disabled={outcomeMutation.isPending}
+                      data-testid={`button-held-${b.id}`}
+                    >
+                      <CheckCircle2 className="w-3 h-3 mr-1" /> Held
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-xs border-red-600 text-red-600 hover:bg-red-600 hover:text-white"
+                      onClick={() => setNotHeldId(b.id)}
+                      disabled={outcomeMutation.isPending}
+                      data-testid={`button-not-held-${b.id}`}
+                    >
+                      <XCircle className="w-3 h-3 mr-1" /> Not Held
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {data.meetingsToday && data.meetingsToday.length > 0 && (
           <div className="border-t pt-3">
             <p className="text-xs font-medium text-indigo-500 mb-2 flex items-center gap-1">
@@ -571,6 +634,34 @@ function SalesPanel({ data }: { data: NonNullable<DashboardData["salesPanel"]> }
         </div>
       </CardContent>
     </Card>
+
+    <Dialog open={!!notHeldId} onOpenChange={() => { setNotHeldId(null); setNotHeldNotes(""); }}>
+      <DialogContent className="max-w-md">
+        <div className="space-y-4">
+          <h3 className="text-lg font-semibold" data-testid="text-not-held-dialog-title">Meeting Did Not Hold</h3>
+          <p className="text-sm text-muted-foreground">Optionally provide a reason why this meeting did not take place.</p>
+          <textarea
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 min-h-[80px]"
+            placeholder="Reason (optional)..."
+            value={notHeldNotes}
+            onChange={e => setNotHeldNotes(e.target.value)}
+            data-testid="input-not-held-notes"
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => { setNotHeldId(null); setNotHeldNotes(""); }} data-testid="button-cancel-not-held">Cancel</Button>
+            <Button
+              variant="destructive"
+              onClick={() => notHeldId && outcomeMutation.mutate({ id: notHeldId, outcome: "not_held", notes: notHeldNotes || undefined })}
+              disabled={outcomeMutation.isPending}
+              data-testid="button-confirm-not-held"
+            >
+              {outcomeMutation.isPending ? "Saving..." : "Mark as Not Held"}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
 

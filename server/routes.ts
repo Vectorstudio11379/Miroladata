@@ -889,6 +889,7 @@ export async function registerRoutes(
         const allBookings = await storage.getSalesBookings();
         meetingsToday = allBookings.filter(b => b.walkthroughDate === todayStr && b.status === "scheduled");
         const meetingsThisWeek = allBookings.filter(b => b.walkthroughDate >= todayStr && b.walkthroughDate <= weekFromNow);
+        const pendingOutcome = allBookings.filter(b => b.walkthroughDate < todayStr && !b.meetingOutcome);
 
         salesPanel = {
           scheduledThisWeek: scheduledThisWeek.slice(0, 5).map(w => ({ id: w.id, facilityName: w.facilityName, meetingDate: w.meetingDate, status: w.status })),
@@ -901,6 +902,8 @@ export async function registerRoutes(
           meetingsToday: meetingsToday.slice(0, 5).map(b => ({ id: b.id, facilityName: b.facilityName, walkthroughTime: b.walkthroughTime, appSetterName: b.appSetterName })),
           meetingsTodayCount: meetingsToday.length,
           meetingsThisWeekCount: meetingsThisWeek.length,
+          pendingOutcome: pendingOutcome.slice(0, 10).map(b => ({ id: b.id, facilityName: b.facilityName, walkthroughDate: b.walkthroughDate, appSetterName: b.appSetterName })),
+          pendingOutcomeCount: pendingOutcome.length,
         };
       }
 
@@ -4167,6 +4170,29 @@ ${signature}`;
     res.json(bookings);
   });
 
+  app.get("/api/sales/bookings/pending-outcome", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await checkSalesAccess(req.session.userId!, "VIEW", "sales_calendar"))) return res.status(403).json({ message: "No access" });
+      const allBookings = await storage.getSalesBookings();
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const pending = allBookings.filter(b => b.walkthroughDate < todayStr && !b.meetingOutcome);
+      res.json(pending);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.get("/api/sales/bookings/not-held", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await checkSalesAccess(req.session.userId!, "VIEW", "sales_calendar"))) return res.status(403).json({ message: "No access" });
+      const allBookings = await storage.getSalesBookings();
+      const notHeld = allBookings.filter(b => b.meetingOutcome === "not_held");
+      res.json(notHeld);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
   app.get("/api/sales/bookings/:id", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSalesAccess(req.session.userId!, "VIEW", "sales_calendar"))) return res.status(403).json({ message: "No access" });
     const booking = await storage.getSalesBooking(Number(req.params.id));
@@ -4251,6 +4277,35 @@ ${signature}`;
       try { await videoStorage.deleteRecording(deleted.filename); } catch {}
     }
     res.json({ success: true });
+  });
+
+  app.patch("/api/sales/bookings/:id/outcome", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await checkSalesAccess(req.session.userId!, "VIEW", "sales_calendar"))) return res.status(403).json({ message: "No access" });
+      const booking = await storage.getSalesBooking(Number(req.params.id));
+      if (!booking) return res.status(404).json({ message: "Booking not found" });
+      const { outcome, notes } = req.body;
+      if (!outcome || !["held", "not_held"].includes(outcome)) {
+        return res.status(400).json({ message: "outcome must be 'held' or 'not_held'" });
+      }
+      const user = await storage.getUser(req.session.userId!);
+      const isAdmin = user?.role === "admin";
+      const isLeader = !!user?.isAppointmentSetterLeader;
+      const canManageAll = await checkSalesAccess(req.session.userId!, "EDIT", "manage_all_bookings");
+      if (!isAdmin && !isLeader && !canManageAll && booking.createdById !== req.session.userId) {
+        return res.status(403).json({ message: "Only the booking creator, setter leaders, or admins can mark meeting outcomes" });
+      }
+      const updated = await storage.updateSalesBooking(Number(req.params.id), {
+        meetingOutcome: outcome,
+        outcomeNotes: notes || null,
+        outcomeMarkedAt: new Date(),
+        outcomeMarkedBy: req.session.userId!,
+        status: outcome === "held" ? "completed" : "cancelled",
+      } as any);
+      res.json(updated);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
   });
 
   // Break-In routes

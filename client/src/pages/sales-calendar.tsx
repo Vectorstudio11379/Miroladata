@@ -14,9 +14,11 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Calendar, ChevronLeft, ChevronRight, Plus, Building2, User, Phone, Mail,
   Clock, MapPin, FileAudio, Upload, Trash2, Download, X, Pencil, MessageSquare, Send,
+  CheckCircle2, XCircle, AlertCircle, Ban,
 } from "lucide-react";
 import type { SalesBooking, SalesBookingRecording, SetterFeedback } from "@shared/schema";
 
@@ -73,6 +75,7 @@ export default function SalesCalendarPage() {
   const { user } = useAuth();
   const { toast } = useToast();
   const isAdmin = user?.role === "admin";
+  const [activeTab, setActiveTab] = useState("calendar");
 
   const [currentMonth, setCurrentMonth] = useState(() => {
     const now = new Date();
@@ -85,6 +88,9 @@ export default function SalesCalendarPage() {
   const [deleteTarget, setDeleteTarget] = useState<SalesBooking | null>(null);
 
   const { data: bookings, isLoading } = useQuery<SalesBooking[]>({ queryKey: ["/api/sales/bookings"] });
+  const { data: notHeldBookings, isLoading: notHeldLoading } = useQuery<SalesBooking[]>({ queryKey: ["/api/sales/bookings/not-held"] });
+
+  const notHeldCount = notHeldBookings?.length || 0;
 
   const bookingsByDate = useMemo(() => {
     const map = new Map<string, SalesBooking[]>();
@@ -166,6 +172,16 @@ export default function SalesCalendarPage() {
         </Button>
       </div>
 
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList data-testid="tabs-calendar">
+          <TabsTrigger value="calendar" data-testid="tab-calendar">Calendar</TabsTrigger>
+          <TabsTrigger value="not-held" className="flex items-center gap-1.5" data-testid="tab-not-held">
+            <Ban className="w-3.5 h-3.5" /> Not Held
+            {notHeldCount > 0 && <Badge variant="destructive" className="ml-1 h-5 min-w-[20px] text-[10px] px-1.5">{notHeldCount}</Badge>}
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="calendar" className="mt-4">
       <Card data-testid="card-calendar">
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
@@ -199,17 +215,30 @@ export default function SalesCalendarPage() {
                     data-testid={`calendar-day-${day.date}`}
                   >
                     <p className={`text-xs font-medium mb-0.5 ${day.isToday ? "text-primary font-bold" : ""}`}>{day.day}</p>
-                    {dayBookings.slice(0, 3).map(b => (
+                    {dayBookings.slice(0, 3).map(b => {
+                      const isPast = b.walkthroughDate < new Date().toISOString().slice(0, 10);
+                      const chipClass = b.meetingOutcome === "held"
+                        ? "bg-green-500/15 text-green-400 hover:bg-green-500/25"
+                        : b.meetingOutcome === "not_held"
+                        ? "bg-red-500/15 text-red-400 line-through hover:bg-red-500/25"
+                        : isPast && !b.meetingOutcome
+                        ? "bg-amber-500/15 text-amber-400 hover:bg-amber-500/25"
+                        : "bg-primary/10 text-primary hover:bg-primary/20";
+                      return (
                       <div
                         key={b.id}
-                        className="text-[10px] bg-primary/10 text-primary rounded px-1 py-0.5 truncate mb-0.5 cursor-pointer hover:bg-primary/20"
+                        className={`text-[10px] rounded px-1 py-0.5 truncate mb-0.5 cursor-pointer flex items-center gap-0.5 ${chipClass}`}
                         onClick={e => { e.stopPropagation(); setDetailBooking(b.id); }}
                         data-testid={`booking-chip-${b.id}`}
                       >
+                        {b.meetingOutcome === "held" && <CheckCircle2 className="w-2.5 h-2.5 shrink-0" />}
+                        {b.meetingOutcome === "not_held" && <XCircle className="w-2.5 h-2.5 shrink-0" />}
+                        {isPast && !b.meetingOutcome && <AlertCircle className="w-2.5 h-2.5 shrink-0" />}
                         {b.walkthroughTime && <span className="font-medium">{formatTimeLocal(b.walkthroughTime, (b as any).walkthroughTimezone, b.walkthroughDate)} </span>}
-                        {b.facilityName}
+                        <span className="truncate">{b.facilityName}</span>
                       </div>
-                    ))}
+                      );
+                    })}
                     {dayBookings.length > 3 && (
                       <p className="text-[10px] text-muted-foreground text-center">+{dayBookings.length - 3} more</p>
                     )}
@@ -220,6 +249,63 @@ export default function SalesCalendarPage() {
           )}
         </CardContent>
       </Card>
+        </TabsContent>
+
+        <TabsContent value="not-held" className="mt-4">
+          <Card data-testid="card-not-held">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base flex items-center gap-2">
+                <Ban className="w-4 h-4 text-red-500" />
+                Meetings That Did Not Hold
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {notHeldLoading ? (
+                <Skeleton className="h-32 w-full" />
+              ) : !notHeldBookings || notHeldBookings.length === 0 ? (
+                <p className="text-sm text-muted-foreground text-center py-8" data-testid="text-no-not-held">No meetings marked as not held</p>
+              ) : (
+                <div className="space-y-2">
+                  {notHeldBookings.map(b => (
+                    <div
+                      key={b.id}
+                      className="p-3 rounded-lg border border-red-500/20 bg-red-500/5 cursor-pointer hover:bg-red-500/10 transition-colors"
+                      onClick={() => setDetailBooking(b.id)}
+                      data-testid={`not-held-item-${b.id}`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-medium text-sm flex items-center gap-1.5" data-testid={`text-not-held-name-${b.id}`}>
+                            <XCircle className="w-4 h-4 text-red-500 shrink-0" />
+                            {b.facilityName}
+                          </p>
+                          <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1.5 text-xs text-muted-foreground">
+                            <span className="flex items-center gap-1"><Calendar className="w-3 h-3" />{b.walkthroughDate}</span>
+                            <span className="flex items-center gap-1"><User className="w-3 h-3" />{b.appSetterName}</span>
+                            {b.facilityType && <span className="flex items-center gap-1"><Building2 className="w-3 h-3" />{b.facilityType}</span>}
+                          </div>
+                          {b.outcomeNotes && (
+                            <p className="text-sm text-muted-foreground mt-2 bg-muted/30 p-2 rounded" data-testid={`text-not-held-reason-${b.id}`}>
+                              {b.outcomeNotes}
+                            </p>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0">
+                          {b.outcomeMarkedAt && (
+                            <p className="text-[10px] text-muted-foreground">
+                              {new Date(b.outcomeMarkedAt).toLocaleDateString()}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
 
       {showForm && (
         <BookingFormDialog
@@ -568,6 +654,8 @@ function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: 
   const { user } = useAuth();
   const { toast } = useToast();
   const [feedbackText, setFeedbackText] = useState("");
+  const [showNotHeldDialog, setShowNotHeldDialog] = useState(false);
+  const [outcomeNotes, setOutcomeNotes] = useState("");
 
   const { data: booking, isLoading } = useQuery<BookingWithRecordings>({
     queryKey: ["/api/sales/bookings", bookingId],
@@ -615,6 +703,22 @@ function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: 
     },
   });
 
+  const outcomeMutation = useMutation({
+    mutationFn: async ({ outcome, notes }: { outcome: string; notes?: string }) => {
+      await apiRequest("PATCH", `/api/sales/bookings/${bookingId}/outcome`, { outcome, notes });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/bookings", bookingId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/bookings"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/bookings/not-held"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      toast({ title: "Meeting outcome recorded" });
+      setShowNotHeldDialog(false);
+      setOutcomeNotes("");
+    },
+    onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
   const uploadMutation = useMutation({
     mutationFn: async (file: File) => {
       const formData = new FormData();
@@ -656,6 +760,7 @@ function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: 
   };
 
   return (
+    <>
     <Dialog open onOpenChange={onClose}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         {isLoading || !booking ? (
@@ -722,6 +827,77 @@ function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: 
                   <p className="text-sm bg-muted/30 p-2 rounded" data-testid="text-detail-notes">{booking.notes}</p>
                 </div>
               )}
+
+              <div className="border-t pt-4" data-testid="section-meeting-outcome">
+                <h3 className="text-sm font-semibold flex items-center gap-2 mb-3">
+                  {booking.meetingOutcome === "held" ? (
+                    <CheckCircle2 className="w-4 h-4 text-green-500" />
+                  ) : booking.meetingOutcome === "not_held" ? (
+                    <XCircle className="w-4 h-4 text-red-500" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-amber-500" />
+                  )}
+                  Meeting Outcome
+                </h3>
+
+                {booking.meetingOutcome === "held" && (
+                  <div className="bg-green-500/10 border border-green-500/20 rounded p-3 text-sm" data-testid="text-outcome-held">
+                    <p className="font-medium text-green-500 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" /> Meeting Held
+                    </p>
+                    {booking.outcomeMarkedAt && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Marked on {new Date(booking.outcomeMarkedAt).toLocaleString()}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {booking.meetingOutcome === "not_held" && (
+                  <div className="bg-red-500/10 border border-red-500/20 rounded p-3 text-sm" data-testid="text-outcome-not-held">
+                    <p className="font-medium text-red-500 flex items-center gap-1.5">
+                      <XCircle className="w-4 h-4" /> Meeting Did Not Hold
+                    </p>
+                    {booking.outcomeNotes && (
+                      <p className="text-muted-foreground mt-1.5">{booking.outcomeNotes}</p>
+                    )}
+                    {booking.outcomeMarkedAt && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Marked on {new Date(booking.outcomeMarkedAt).toLocaleString()}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {!booking.meetingOutcome && (isAdmin || isLeader || isMyBooking || canManageAll) && (
+                  <div className="flex items-center gap-2" data-testid="section-mark-outcome">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="border-green-600 text-green-600 hover:bg-green-600 hover:text-white"
+                      onClick={() => outcomeMutation.mutate({ outcome: "held" })}
+                      disabled={outcomeMutation.isPending}
+                      data-testid="button-mark-held"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" /> Mark as Held
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="border-red-600 text-red-600 hover:bg-red-600 hover:text-white"
+                      onClick={() => setShowNotHeldDialog(true)}
+                      disabled={outcomeMutation.isPending}
+                      data-testid="button-mark-not-held"
+                    >
+                      <XCircle className="w-3.5 h-3.5 mr-1.5" /> Mark as Not Held
+                    </Button>
+                  </div>
+                )}
+
+                {!booking.meetingOutcome && !(isAdmin || isLeader || isMyBooking || canManageAll) && (
+                  <p className="text-sm text-muted-foreground">No outcome recorded yet</p>
+                )}
+              </div>
 
               <div className="border-t pt-4">
                 <div className="flex items-center justify-between mb-3">
@@ -840,6 +1016,36 @@ function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: 
         )}
       </DialogContent>
     </Dialog>
+
+    <Dialog open={showNotHeldDialog} onOpenChange={() => { setShowNotHeldDialog(false); setOutcomeNotes(""); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle data-testid="text-not-held-title">Meeting Did Not Hold</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          <p className="text-sm text-muted-foreground">Optionally provide a reason why this meeting did not take place.</p>
+          <Textarea
+            placeholder="Reason (optional)..."
+            value={outcomeNotes}
+            onChange={e => setOutcomeNotes(e.target.value)}
+            rows={3}
+            data-testid="input-outcome-notes"
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => { setShowNotHeldDialog(false); setOutcomeNotes(""); }} data-testid="button-cancel-outcome">Cancel</Button>
+            <Button
+              variant="destructive"
+              onClick={() => outcomeMutation.mutate({ outcome: "not_held", notes: outcomeNotes || undefined })}
+              disabled={outcomeMutation.isPending}
+              data-testid="button-confirm-not-held"
+            >
+              {outcomeMutation.isPending ? "Saving..." : "Mark as Not Held"}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
 

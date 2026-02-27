@@ -551,6 +551,10 @@ export const salesBookings = pgTable("sales_bookings", {
   reasonForBooking: text("reason_for_booking"),
   notes: text("notes"),
   status: text("booking_status").notNull().default("scheduled"),
+  meetingOutcome: text("meeting_outcome"),
+  outcomeNotes: text("outcome_notes"),
+  outcomeMarkedAt: timestamp("outcome_marked_at"),
+  outcomeMarkedBy: integer("outcome_marked_by").references(() => users.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
