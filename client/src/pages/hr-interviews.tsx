@@ -54,6 +54,7 @@ export default function HrInterviewsPage() {
   const [filterPosition, setFilterPosition] = useState("");
 
   const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadForm, setUploadForm] = useState({
     candidateName: "", candidateAge: "", candidateGender: "",
     candidateCity: "", candidateState: "", candidatePhone: "",
@@ -86,24 +87,100 @@ export default function HrInterviewsPage() {
     refetchInterval: 10000,
   });
 
+  const CHUNK_SIZE = 5 * 1024 * 1024;
+
+  const sendChunkWithRetry = async (uploadId: string, chunkIndex: number, chunkBlob: Blob, maxRetries = 3): Promise<void> => {
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      try {
+        const formData = new FormData();
+        formData.append("chunk", chunkBlob, "chunk");
+        formData.append("uploadId", uploadId);
+        formData.append("chunkIndex", String(chunkIndex));
+        const res = await fetch("/api/hr-interviews/upload-chunk", {
+          method: "POST",
+          credentials: "include",
+          body: formData,
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.message || `Chunk upload failed (${res.status})`);
+        }
+        return;
+      } catch (err) {
+        if (attempt === maxRetries - 1) throw err;
+        await new Promise(r => setTimeout(r, 1000 * (attempt + 1)));
+      }
+    }
+  };
+
+  const chunkedUpload = async (file: File) => {
+    const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+    setUploadProgress(0);
+
+    const initRes = await fetch("/api/hr-interviews/init-upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        fileName: file.name,
+        fileSize: file.size,
+        totalChunks,
+        ...uploadForm,
+      }),
+    });
+    if (!initRes.ok) {
+      const data = await initRes.json().catch(() => ({}));
+      throw new Error(data.message || "Failed to start upload");
+    }
+    const { uploadId } = await initRes.json();
+
+    for (let i = 0; i < totalChunks; i++) {
+      const start = i * CHUNK_SIZE;
+      const end = Math.min(start + CHUNK_SIZE, file.size);
+      const chunk = file.slice(start, end);
+      await sendChunkWithRetry(uploadId, i, chunk);
+      setUploadProgress(Math.round(((i + 1) / totalChunks) * 100));
+    }
+
+    const completeRes = await fetch("/api/hr-interviews/complete-upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ uploadId }),
+    });
+    if (!completeRes.ok) {
+      const data = await completeRes.json().catch(() => ({}));
+      throw new Error(data.message || "Failed to finalize upload");
+    }
+    return completeRes.json();
+  };
+
   const uploadMutation = useMutation({
     mutationFn: async () => {
       if (!uploadFile) throw new Error("No file selected");
+      if (uploadFile.size > 50 * 1024 * 1024) {
+        return chunkedUpload(uploadFile);
+      }
+      setUploadProgress(null);
       const formData = new FormData();
       formData.append("video", uploadFile);
       Object.entries(uploadForm).forEach(([k, v]) => { if (v) formData.append(k, v); });
       const res = await fetch("/api/hr-interviews", { method: "POST", body: formData, credentials: "include" });
-      if (!res.ok) { const err = await res.json(); throw new Error(err.message || "Upload failed"); }
+      if (!res.ok) { const err = await res.json().catch(() => ({ message: "Upload failed" })); throw new Error(err.message || "Upload failed"); }
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/hr-interviews"] });
       setShowUpload(false);
       setUploadFile(null);
+      setUploadProgress(null);
       setUploadForm({ candidateName: "", candidateAge: "", candidateGender: "", candidateCity: "", candidateState: "", candidatePhone: "", candidateEmail: "", position: "", notes: "" });
       toast({ title: "Interview uploaded", description: "AI transcription has started in the background." });
     },
-    onError: (err: Error) => { toast({ title: "Upload failed", description: err.message, variant: "destructive" }); },
+    onError: (err: Error) => {
+      setUploadProgress(null);
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+    },
   });
 
   const updateMutation = useMutation({
@@ -414,11 +491,22 @@ export default function HrInterviewsPage() {
                 placeholder="Additional notes about the interview..." data-testid="input-notes" className="mt-1" rows={3} />
             </div>
           </div>
+          {uploadMutation.isPending && uploadProgress !== null && (
+            <div className="space-y-1" data-testid="upload-progress-container">
+              <div className="flex justify-between text-xs text-muted-foreground">
+                <span>Uploading chunks...</span>
+                <span>{uploadProgress}%</span>
+              </div>
+              <div className="w-full bg-muted rounded-full h-2">
+                <div className="bg-red-600 h-2 rounded-full transition-all duration-300" style={{ width: `${uploadProgress}%` }} />
+              </div>
+            </div>
+          )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowUpload(false)} data-testid="button-cancel-upload">Cancel</Button>
+            <Button variant="outline" onClick={() => setShowUpload(false)} disabled={uploadMutation.isPending} data-testid="button-cancel-upload">Cancel</Button>
             <Button onClick={() => uploadMutation.mutate()} disabled={!uploadFile || !uploadForm.candidateName || uploadMutation.isPending}
               data-testid="button-submit-upload">
-              {uploadMutation.isPending ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Uploading...</> : <><Upload className="w-4 h-4 mr-2" />Upload</>}
+              {uploadMutation.isPending ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />{uploadProgress !== null ? `Uploading ${uploadProgress}%` : "Uploading..."}</> : <><Upload className="w-4 h-4 mr-2" />Upload</>}
             </Button>
           </DialogFooter>
         </DialogContent>

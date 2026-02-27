@@ -52,6 +52,25 @@ interface ChunkedUploadSession {
 }
 const chunkedUploads = new Map<string, ChunkedUploadSession>();
 
+interface HrChunkedUploadSession {
+  userId: number;
+  candidateName: string;
+  candidateAge: string;
+  candidateGender: string;
+  candidateCity: string;
+  candidateState: string;
+  candidatePhone: string;
+  candidateEmail: string;
+  position: string;
+  notes: string;
+  fileName: string;
+  fileSize: number;
+  totalChunks: number;
+  receivedChunks: Map<number, string>;
+  createdAt: number;
+}
+const hrChunkedUploads = new Map<string, HrChunkedUploadSession>();
+
 setInterval(() => {
   const oneHourAgo = Date.now() - 3600000;
   for (const [id, session] of chunkedUploads) {
@@ -60,6 +79,14 @@ setInterval(() => {
         try { fs.unlinkSync(chunkPath); } catch {}
       }
       chunkedUploads.delete(id);
+    }
+  }
+  for (const [id, session] of hrChunkedUploads) {
+    if (session.createdAt < oneHourAgo) {
+      for (const chunkPath of session.receivedChunks.values()) {
+        try { fs.unlinkSync(chunkPath); } catch {}
+      }
+      hrChunkedUploads.delete(id);
     }
   }
 }, 600000);
@@ -10078,6 +10105,243 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
     } catch (err: any) {
       console.error("[HR Interviews] Delete error:", err.message);
       res.status(500).json({ message: "Failed to delete interview" });
+    }
+  });
+
+  app.post("/api/hr-interviews/init-upload", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
+        return res.status(403).json({ message: "No access to HR Interviews" });
+      }
+      const { fileName, fileSize, totalChunks, candidateName, candidateAge, candidateGender, candidateCity, candidateState, candidatePhone, candidateEmail, position, notes } = req.body;
+      if (!fileName || !fileSize || !totalChunks) return res.status(400).json({ message: "Missing required fields" });
+      if (!candidateName) return res.status(400).json({ message: "Candidate name is required" });
+
+      const maxFileSize = 1024 * 1024 * 1024;
+      const maxChunks = 250;
+      if (Number(fileSize) > maxFileSize) return res.status(400).json({ message: "File exceeds 1GB limit" });
+      if (Number(totalChunks) > maxChunks || Number(totalChunks) < 1) return res.status(400).json({ message: "Invalid chunk count" });
+
+      const userSessions = [...hrChunkedUploads.values()].filter(s => s.userId === req.session.userId!);
+      if (userSessions.length >= 3) return res.status(429).json({ message: "Too many active uploads. Please wait for current uploads to finish." });
+
+      const uploadId = randomUUID();
+      hrChunkedUploads.set(uploadId, {
+        userId: req.session.userId!,
+        candidateName: String(candidateName),
+        candidateAge: candidateAge ? String(candidateAge) : "",
+        candidateGender: candidateGender ? String(candidateGender) : "",
+        candidateCity: candidateCity ? String(candidateCity) : "",
+        candidateState: candidateState ? String(candidateState) : "",
+        candidatePhone: candidatePhone ? String(candidatePhone) : "",
+        candidateEmail: candidateEmail ? String(candidateEmail) : "",
+        position: position ? String(position) : "",
+        notes: notes ? String(notes) : "",
+        fileName: String(fileName),
+        fileSize: Number(fileSize),
+        totalChunks: Number(totalChunks),
+        receivedChunks: new Map(),
+        createdAt: Date.now(),
+      });
+      res.status(201).json({ uploadId });
+    } catch (err: any) {
+      console.error("[HR Interviews] Init upload error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/hr-interviews/upload-chunk", requireAuth, chunkUpload.single("chunk"), async (req: Request, res: Response) => {
+    try {
+      if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
+        if (req.file) try { fs.unlinkSync(req.file.path); } catch {}
+        return res.status(403).json({ message: "No access to HR Interviews" });
+      }
+      const { uploadId, chunkIndex } = req.body;
+      if (!uploadId || chunkIndex === undefined) return res.status(400).json({ message: "Missing uploadId or chunkIndex" });
+
+      const session = hrChunkedUploads.get(uploadId);
+      if (!session) return res.status(404).json({ message: "Upload session not found or expired" });
+      if (session.userId !== req.session.userId) return res.status(403).json({ message: "Not your upload session" });
+
+      const idx = Number(chunkIndex);
+      if (idx < 0 || idx >= session.totalChunks) return res.status(400).json({ message: "Chunk index out of range" });
+
+      const file = req.file;
+      if (!file) return res.status(400).json({ message: "No chunk data" });
+
+      if (session.receivedChunks.has(idx)) {
+        try { fs.unlinkSync(file.path); } catch {}
+        return res.json({ received: session.receivedChunks.size, total: session.totalChunks });
+      }
+
+      session.receivedChunks.set(idx, file.path);
+      res.json({ received: session.receivedChunks.size, total: session.totalChunks });
+    } catch (err: any) {
+      console.error("[HR Interviews] Chunk upload error:", err.message);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  const completingHrUploads = new Set<string>();
+
+  app.post("/api/hr-interviews/complete-upload", requireAuth, async (req: Request, res: Response) => {
+    let uploadId: string | undefined;
+    try {
+      if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
+        return res.status(403).json({ message: "No access to HR Interviews" });
+      }
+      uploadId = req.body.uploadId;
+      if (!uploadId) return res.status(400).json({ message: "Missing uploadId" });
+
+      if (completingHrUploads.has(uploadId)) return res.status(409).json({ message: "Upload is already being finalized" });
+
+      const session = hrChunkedUploads.get(uploadId);
+      if (!session) return res.status(404).json({ message: "Upload session not found or expired" });
+      if (session.userId !== req.session.userId) return res.status(403).json({ message: "Not your upload session" });
+
+      if (session.receivedChunks.size !== session.totalChunks) {
+        return res.status(400).json({ message: `Missing chunks: received ${session.receivedChunks.size} of ${session.totalChunks}` });
+      }
+
+      completingHrUploads.add(uploadId);
+
+      const ext = path.extname(session.fileName).toLowerCase() || ".mp4";
+      const filename = `hr_interview_${Date.now()}_${randomUUID().slice(0, 8)}${ext}`;
+
+      const tmpDir = path.join(process.cwd(), "uploads", "tmp_chunks");
+      if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+      const tmpFinalPath = path.join(tmpDir, filename);
+      const writeStream = fs.createWriteStream(tmpFinalPath);
+
+      for (let i = 0; i < session.totalChunks; i++) {
+        const chunkPath = session.receivedChunks.get(i);
+        if (!chunkPath) {
+          writeStream.destroy();
+          try { fs.unlinkSync(tmpFinalPath); } catch {}
+          completingHrUploads.delete(uploadId);
+          return res.status(400).json({ message: `Missing chunk ${i}` });
+        }
+        await new Promise<void>((resolve, reject) => {
+          const readStream = fs.createReadStream(chunkPath);
+          readStream.on("error", reject);
+          readStream.pipe(writeStream, { end: false });
+          readStream.on("end", resolve);
+        });
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        writeStream.on("finish", resolve);
+        writeStream.on("error", reject);
+        writeStream.end();
+      });
+
+      await videoStorage.saveHrVideoFromPath(filename, tmpFinalPath);
+      try { fs.unlinkSync(tmpFinalPath); } catch {}
+      for (const chunkPath of session.receivedChunks.values()) {
+        try { fs.unlinkSync(chunkPath); } catch {}
+      }
+      hrChunkedUploads.delete(uploadId);
+      completingHrUploads.delete(uploadId);
+
+      const interview = await storage.createHrInterview({
+        candidateName: session.candidateName,
+        candidateAge: session.candidateAge ? parseInt(session.candidateAge) : null,
+        candidateGender: session.candidateGender || null,
+        candidateCity: session.candidateCity || null,
+        candidateState: session.candidateState || null,
+        candidatePhone: session.candidatePhone || null,
+        candidateEmail: session.candidateEmail || null,
+        position: session.position || null,
+        notes: session.notes || null,
+        filename,
+        originalName: session.fileName,
+        uploadedById: session.userId,
+        transcript: null,
+        aiSummary: null,
+      });
+
+      (async () => {
+        try {
+          await storage.updateHrInterview(interview.id, { aiStatus: "processing" });
+
+          const aiTmpDir = path.join(process.cwd(), "uploads", "hr-interviews");
+          if (!fs.existsSync(aiTmpDir)) fs.mkdirSync(aiTmpDir, { recursive: true });
+          const localPath = path.join(aiTmpDir, filename);
+
+          const videoResult = await videoStorage.getHrVideoStream(filename);
+          if (!videoResult) throw new Error("Could not retrieve uploaded video for transcription");
+
+          await new Promise<void>((resolve, reject) => {
+            const ws = fs.createWriteStream(localPath);
+            (videoResult.stream as any).pipe(ws);
+            ws.on("finish", resolve);
+            ws.on("error", reject);
+          });
+
+          const transcript = await transcribeAudioFile(localPath);
+          try { fs.unlinkSync(localPath); } catch {}
+
+          const summaryResponse = await openai.chat.completions.create({
+            model: "gpt-5.2",
+            messages: [
+              {
+                role: "system",
+                content: `You are an HR interview analyst. Given an interview transcription, provide a comprehensive summary covering:
+
+CANDIDATE ASSESSMENT:
+• Communication skills and professionalism
+• Relevant experience and qualifications discussed
+• Strengths demonstrated during the interview
+• Areas of concern or weakness noted
+
+KEY DISCUSSION POINTS:
+• Main topics and questions covered
+• Notable answers or responses from the candidate
+• Salary/compensation expectations if mentioned
+• Availability and start date if discussed
+
+RECOMMENDATION:
+• Overall impression and hiring recommendation
+• Suggested follow-up questions or next steps
+
+Be concise but thorough. Focus on information useful for hiring decisions.`
+              },
+              {
+                role: "user",
+                content: `Here is the interview transcription:\n\n${transcript}`
+              }
+            ],
+            max_completion_tokens: 2048,
+          });
+
+          const aiSummary = summaryResponse.choices[0]?.message?.content || "Summary generation failed.";
+
+          await storage.updateHrInterview(interview.id, {
+            transcript,
+            aiSummary,
+            aiStatus: "completed",
+          });
+          console.log(`[HR Interviews] AI processing completed for chunked interview ${interview.id}`);
+        } catch (err: any) {
+          console.error(`[HR Interviews] AI processing failed for chunked interview ${interview.id}:`, err.message);
+          await storage.updateHrInterview(interview.id, { aiStatus: "failed" }).catch(() => {});
+        }
+      })();
+
+      res.status(201).json(interview);
+    } catch (err: any) {
+      console.error("[HR Interviews] Complete upload error:", err.message, err.stack?.substring(0, 500));
+      if (uploadId) {
+        completingHrUploads.delete(uploadId);
+        const failedSession = hrChunkedUploads.get(uploadId);
+        if (failedSession) {
+          for (const chunkPath of failedSession.receivedChunks.values()) {
+            try { fs.unlinkSync(chunkPath); } catch {}
+          }
+          hrChunkedUploads.delete(uploadId);
+        }
+      }
+      res.status(500).json({ message: "Failed to complete upload" });
     }
   });
 
