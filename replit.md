@@ -35,7 +35,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Partner Onboarding:** Features a questionnaire system with document uploads for US team partners and a Partner Package System with e-signature for account-specific onboarding.
 -   **Geospatial Visualization (Miromap):** Displays operational points (buildings, cleaners, sales, team members) using Google Maps with color-coded markers. Server-side geocoding is utilized with an in-memory cache.
 -   **Proposal PDF Generation:** Uses `pdf-lib` for generating proposals, sanitizing text to ASCII, and generating unique `proposalShareToken` for public sharing via WhatsApp. Includes a status flow (draft → proposal_ready → proposal_generated → sent → won/lost) with UI workflow gates.
--   **Duplicate Account Detection:** Prevents duplicate cleaning accounts upon winning a walkthrough by checking facility name + address.
+-   **Duplicate Account Detection:** Prevents duplicate cleaning accounts upon winning a walkthrough by checking facility name + address. Transfer dialog offers "New Win" (creates account) vs "Previous Win" (marks won without account creation) options.
 -   **Address Autocomplete:** Integrates Google Places API for address and business name autocomplete in booking forms.
 -   **Communication & AI Integration:**
     -   **Call Logging:** Modules for Sales, Nigerian, and Ops call logs with MP3 attachments, outcome tracking, and statistics. Includes AI transcription/summarization of recordings for Nigerian Follow-Up Log, and a Leader Call Review Tracker.

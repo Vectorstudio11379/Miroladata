@@ -1001,6 +1001,11 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteCleaningAccount(id: number): Promise<void> {
+    await db.update(physicalSalesWalkthroughs).set({ accountId: null }).where(eq(physicalSalesWalkthroughs.accountId, id));
+    await db.update(complaints).set({ accountId: null }).where(eq(complaints.accountId, id));
+    await db.update(breakIns).set({ accountId: null }).where(eq(breakIns.accountId, id));
+    await db.update(opsCallLogs).set({ accountId: null }).where(eq(opsCallLogs.accountId, id));
+    await db.update(ringcentralCallLogs).set({ linkedAccountId: null }).where(eq(ringcentralCallLogs.linkedAccountId, id));
     await db.delete(cleaningAccounts).where(eq(cleaningAccounts.id, id));
   }
 

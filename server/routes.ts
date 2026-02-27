@@ -3669,6 +3669,26 @@ ${signature}`;
     }
   });
 
+  app.post("/api/sales/walkthroughs/:id/mark-previous-win", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSalesAccess(req.session.userId!, "EDIT", "physical_sales"))) return res.status(403).json({ message: "No access" });
+    try {
+      const walkthrough = await storage.getWalkthrough(Number(req.params.id));
+      if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
+
+      await storage.updateWalkthrough(Number(req.params.id), {
+        status: "won",
+        accountId: null,
+        updatedAt: new Date(),
+      });
+
+      await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "won", details: "Marked as previous win (no account created)" });
+
+      res.json({ walkthrough: await storage.getWalkthrough(Number(req.params.id)) });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.post("/api/sales/walkthroughs/:id/transfer-to-account", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSalesAccess(req.session.userId!, "EDIT", "physical_sales"))) return res.status(403).json({ message: "No access" });
     try {

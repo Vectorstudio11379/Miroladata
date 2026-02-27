@@ -749,6 +749,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const [showTransferDialog, setShowTransferDialog] = useState(false);
+  const [winType, setWinType] = useState<"new" | "previous" | null>(null);
   const [showWhatsAppDialog, setShowWhatsAppDialog] = useState(false);
   const [editedSubject, setEditedSubject] = useState(data?.emailSubject || "");
   const [editedBody, setEditedBody] = useState(data?.emailBody || "");
@@ -823,9 +824,28 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
       queryClient.invalidateQueries({ queryKey: ['/api/cleaning-accounts'] });
       toast({ title: result.linkedExisting ? "Deal won! Linked to existing account." : "Deal won! Account created successfully." });
       setShowTransferDialog(false);
+      setWinType(null);
     },
     onError: (err: any) => {
       toast({ title: "Transfer failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const previousWinMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/sales/walkthroughs/${data!.id}/mark-previous-win`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/sales/walkthroughs'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/sales/walkthroughs', data!.id] });
+      queryClient.invalidateQueries({ queryKey: ['/api/sales/walkthroughs', data!.id, 'history'] });
+      toast({ title: "Marked as previous win" });
+      setShowTransferDialog(false);
+      setWinType(null);
+    },
+    onError: (err: any) => {
+      toast({ title: "Failed", description: err.message, variant: "destructive" });
     },
   });
 
@@ -1137,45 +1157,83 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
         </div>
       </div>
 
-      <AlertDialog open={showTransferDialog} onOpenChange={setShowTransferDialog}>
+      <AlertDialog open={showTransferDialog} onOpenChange={(open) => { setShowTransferDialog(open); if (!open) setWinType(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2"><Trophy className="w-5 h-5 text-green-500" /> Mark Deal as Won</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-3">
-                {existingAccountCheck.isLoading ? (
+                {!winType ? (
+                  <div className="space-y-3">
+                    <p className="text-sm text-muted-foreground">Is this a new win or a previously won account?</p>
+                    <div
+                      className="rounded-md border border-green-500/30 bg-green-950/10 p-4 cursor-pointer hover:border-green-500/60 transition-colors"
+                      onClick={() => setWinType("new")}
+                      data-testid="option-new-win"
+                    >
+                      <p className="text-sm font-medium text-green-400 flex items-center gap-2"><Building2 className="w-4 h-4" /> New Win</p>
+                      <p className="text-sm text-muted-foreground mt-1">This is a brand new deal we just won. A new cleaning account will be created with the walkthrough details.</p>
+                    </div>
+                    <div
+                      className="rounded-md border border-yellow-500/30 bg-yellow-950/10 p-4 cursor-pointer hover:border-yellow-500/60 transition-colors"
+                      onClick={() => setWinType("previous")}
+                      data-testid="option-previous-win"
+                    >
+                      <p className="text-sm font-medium text-yellow-400 flex items-center gap-2"><Clock className="w-4 h-4" /> Previous Win</p>
+                      <p className="text-sm text-muted-foreground mt-1">This account was already won before. Just mark it as won without creating a new account.</p>
+                    </div>
+                  </div>
+                ) : winType === "previous" ? (
+                  <div className="rounded-md border border-yellow-500/30 bg-yellow-950/10 p-3">
+                    <p className="text-sm text-yellow-400 font-medium flex items-center gap-2"><Clock className="w-4 h-4" /> Previous Win</p>
+                    <p className="text-sm text-muted-foreground mt-1">This will mark "{data.facilityName}" as won without creating a new cleaning account. Use this for deals that were already won before the app.</p>
+                  </div>
+                ) : existingAccountCheck.isLoading ? (
                   <p className="text-sm text-muted-foreground">Checking for existing account...</p>
                 ) : existingAccountCheck.isError ? (
-                  <p className="text-sm text-muted-foreground">
-                    This will mark "{data.facilityName}" as won and create a new cleaning account with the walkthrough details. The account will appear in Accounts / Buildings.
-                  </p>
+                  <div className="rounded-md border border-green-500/30 bg-green-950/10 p-3">
+                    <p className="text-sm text-green-400 font-medium flex items-center gap-2"><Building2 className="w-4 h-4" /> New Win</p>
+                    <p className="text-sm text-muted-foreground mt-1">This will mark "{data.facilityName}" as won and create a new cleaning account with the walkthrough details.</p>
+                  </div>
                 ) : existingAccountCheck.data?.exists ? (
                   <div className="rounded-md border border-green-500/30 bg-green-950/10 p-3">
-                    <p className="text-sm text-green-400 font-medium flex items-center gap-2">
-                      <Info className="w-4 h-4" /> Existing account found
-                    </p>
-                    <p className="text-sm text-muted-foreground mt-1">
-                      An account named "{existingAccountCheck.data.account?.name}" already exists at this address. This walkthrough will be <strong>linked to the existing account</strong> instead of creating a duplicate.
-                    </p>
+                    <p className="text-sm text-green-400 font-medium flex items-center gap-2"><Info className="w-4 h-4" /> Existing account found</p>
+                    <p className="text-sm text-muted-foreground mt-1">An account named "{existingAccountCheck.data.account?.name}" already exists at this address. This walkthrough will be <strong>linked to the existing account</strong> instead of creating a duplicate.</p>
                   </div>
                 ) : (
-                  <p className="text-sm text-muted-foreground">
-                    This will mark "{data.facilityName}" as won and create a new cleaning account with the walkthrough details (facility info, POC, schedule, pricing). The account will appear in Accounts / Buildings.
-                  </p>
+                  <div className="rounded-md border border-green-500/30 bg-green-950/10 p-3">
+                    <p className="text-sm text-green-400 font-medium flex items-center gap-2"><Building2 className="w-4 h-4" /> New Win</p>
+                    <p className="text-sm text-muted-foreground mt-1">This will mark "{data.facilityName}" as won and create a new cleaning account with the walkthrough details (facility info, POC, schedule, pricing).</p>
+                  </div>
                 )}
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
+            {winType && (
+              <Button variant="ghost" onClick={() => setWinType(null)} className="mr-auto" data-testid="button-back-win-type">Back</Button>
+            )}
             <AlertDialogCancel data-testid="button-cancel-transfer">Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-green-600 hover:bg-green-700 text-white"
-              onClick={() => transferMutation.mutate()}
-              disabled={transferMutation.isPending}
-              data-testid="button-confirm-transfer"
-            >
-              {transferMutation.isPending ? "Transferring..." : existingAccountCheck.data?.exists ? "Link to Existing Account" : "Confirm & Create Account"}
-            </AlertDialogAction>
+            {winType === "previous" && (
+              <AlertDialogAction
+                className="bg-yellow-600 hover:bg-yellow-700 text-white"
+                onClick={() => previousWinMutation.mutate()}
+                disabled={previousWinMutation.isPending}
+                data-testid="button-confirm-previous-win"
+              >
+                {previousWinMutation.isPending ? "Saving..." : "Mark as Previous Win"}
+              </AlertDialogAction>
+            )}
+            {winType === "new" && (
+              <AlertDialogAction
+                className="bg-green-600 hover:bg-green-700 text-white"
+                onClick={() => transferMutation.mutate()}
+                disabled={transferMutation.isPending}
+                data-testid="button-confirm-transfer"
+              >
+                {transferMutation.isPending ? "Transferring..." : existingAccountCheck.data?.exists ? "Link to Existing Account" : "Confirm & Create Account"}
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
