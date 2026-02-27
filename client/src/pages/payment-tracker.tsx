@@ -50,7 +50,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 const RECIPIENT_TYPE_LABELS: Record<string, string> = {
   team_member: "Team Member", employee: "Employee", partner: "Partner", outsider: "Outsider",
-  project_work: "Project Work", misc: "MISC", former_team_member: "Former Team Member",
+  project_work: "Project Work", misc: "MISC", former_team_member: "Former Team Member", mixed: "Mixed",
 };
 
 const CHART_COLORS = [

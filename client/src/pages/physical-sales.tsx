@@ -841,6 +841,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
   const [editedBody, setEditedBody] = useState(data?.emailBody || "");
   const [emailEdited, setEmailEdited] = useState(false);
   const [generateStep, setGenerateStep] = useState<"idle" | "pdf" | "email">("idle");
+  const [emailConfirmed, setEmailConfirmed] = useState(false);
 
   const handleGenerateAll = async () => {
     try {
@@ -849,12 +850,17 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
       setGenerateStep("email");
       await onGenerateEmail();
       setGenerateStep("idle");
+      setEmailConfirmed(false);
     } catch {
       setGenerateStep("idle");
     }
   };
 
   const isGenerating = generateStep !== "idle";
+  const isFinished = data?.status !== "draft";
+  const isProposalComplete = data?.status === "proposal_ready" || data?.status === "proposal_generated";
+  const hasGenerated = !!(data?.proposalPdfUrl && data?.emailBody);
+  const proposalStep = !isFinished ? 1 : !hasGenerated ? 2 : !emailConfirmed ? 3 : 4;
 
   useEffect(() => {
     if (!emailEdited && data) {
@@ -862,9 +868,6 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
       setEditedBody(data.emailBody || "");
     }
   }, [data?.emailSubject, data?.emailBody]);
-
-  const isFinished = data?.status !== "draft";
-  const isProposalComplete = data?.status === "proposal_ready" || data?.status === "proposal_generated";
 
   const assignedProfile = profiles.find(p => p.userId === data?.salespersonUserId);
   const salespersonName = assignedProfile?.fullName || "Unassigned";
@@ -1124,64 +1127,154 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
         </div>
 
         <div className="space-y-4">
+          {data.status !== "won" && data.status !== "lost" && (
           <Card>
-            <CardHeader><CardTitle className="text-base">Actions</CardTitle></CardHeader>
-            <CardContent className="space-y-3">
-              {canEdit && data.status !== "won" && data.status !== "lost" && (
-                isFinished ? (
-                  <Button className="w-full justify-start" variant="outline" onClick={onUnfinish} disabled={finishPending} data-testid="button-unfinish-proposal">
-                    <Undo2 className="w-4 h-4 mr-2" />
+            <CardHeader><CardTitle className="text-base">Proposal Flow</CardTitle></CardHeader>
+            <CardContent className="space-y-4">
+              <div className={`flex items-start gap-3 ${proposalStep >= 1 ? "" : "opacity-40"}`}>
+                <div className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${proposalStep > 1 ? "bg-green-600 text-white" : proposalStep === 1 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+                  {proposalStep > 1 ? <CheckCircle className="w-3.5 h-3.5" /> : "1"}
+                </div>
+                <div className="flex-1 space-y-2">
+                  <p className="text-sm font-medium">Finish Proposal</p>
+                  {proposalStep === 1 && canEdit && (
+                    <Button className="w-full" onClick={onFinish} disabled={finishPending} data-testid="button-finish-proposal">
+                      <CheckCircle className="w-4 h-4 mr-2" />
+                      {finishPending ? "Processing..." : "Finish Proposal"}
+                    </Button>
+                  )}
+                  {proposalStep === 1 && !canEdit && (
+                    <p className="text-xs text-muted-foreground">You need Edit access to finish proposals.</p>
+                  )}
+                </div>
+              </div>
+
+              <div className={`flex items-start gap-3 ${proposalStep >= 2 ? "" : "opacity-40"}`}>
+                <div className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${proposalStep > 2 ? "bg-green-600 text-white" : proposalStep === 2 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+                  {proposalStep > 2 ? <CheckCircle className="w-3.5 h-3.5" /> : "2"}
+                </div>
+                <div className="flex-1 space-y-2">
+                  <p className="text-sm font-medium">Generate Proposal & Email</p>
+                  {proposalStep === 2 && canEdit && (
+                    <Button className="w-full" onClick={handleGenerateAll} disabled={isGenerating} data-testid="button-generate-proposal">
+                      <FileText className="w-4 h-4 mr-2" />
+                      {generateStep === "pdf" ? "Generating PDF..." : generateStep === "email" ? "Generating Email..." : "Generate Proposal"}
+                    </Button>
+                  )}
+                  {proposalStep > 2 && canEdit && (
+                    <button className="text-xs text-muted-foreground hover:text-foreground underline" onClick={handleGenerateAll} disabled={isGenerating} data-testid="button-regenerate">
+                      {isGenerating ? (generateStep === "pdf" ? "Regenerating PDF..." : "Regenerating Email...") : "Regenerate"}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className={`flex items-start gap-3 ${proposalStep >= 3 ? "" : "opacity-40"}`}>
+                <div className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${proposalStep > 3 ? "bg-green-600 text-white" : proposalStep === 3 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+                  {proposalStep > 3 ? <CheckCircle className="w-3.5 h-3.5" /> : "3"}
+                </div>
+                <div className="flex-1 space-y-2">
+                  <p className="text-sm font-medium">Review Email Draft</p>
+                  {proposalStep === 3 && (
+                    <div className="space-y-3 mt-2">
+                      {canEdit ? (
+                        <>
+                          <div>
+                            <Label className="text-xs text-muted-foreground">Subject</Label>
+                            <Input
+                              value={editedSubject}
+                              onChange={(e) => { setEditedSubject(e.target.value); setEmailEdited(true); }}
+                              className="mt-1"
+                              data-testid="input-email-subject"
+                            />
+                          </div>
+                          <div>
+                            <Label className="text-xs text-muted-foreground">Body</Label>
+                            <Textarea
+                              value={editedBody}
+                              onChange={(e) => { setEditedBody(e.target.value); setEmailEdited(true); }}
+                              className="mt-1 min-h-[150px] text-sm font-mono"
+                              data-testid="input-email-body"
+                            />
+                          </div>
+                          <div className="flex gap-2">
+                            {emailEdited && (
+                              <Button variant="outline" size="sm" onClick={() => saveEmailMutation.mutate()} disabled={saveEmailMutation.isPending} data-testid="button-save-email">
+                                {saveEmailMutation.isPending ? "Saving..." : "Save Changes"}
+                              </Button>
+                            )}
+                            <Button onClick={copyEmail} variant="outline" size="sm" data-testid="button-copy-email">
+                              <Copy className="w-3.5 h-3.5 mr-1.5" /> Copy
+                            </Button>
+                          </div>
+                          <Button className="w-full bg-green-600 hover:bg-green-700 text-white" onClick={async () => { if (emailEdited) { try { await saveEmailMutation.mutateAsync(); } catch { return; } } setEmailConfirmed(true); }} disabled={saveEmailMutation.isPending} data-testid="button-confirm-email">
+                            <CheckCircle className="w-4 h-4 mr-2" /> {saveEmailMutation.isPending ? "Saving..." : "Looks Good"}
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <div>
+                            <Label className="text-xs text-muted-foreground">Subject</Label>
+                            <p className="text-sm mt-1">{editedSubject}</p>
+                          </div>
+                          <div>
+                            <Label className="text-xs text-muted-foreground">Body</Label>
+                            <p className="text-sm mt-1 whitespace-pre-wrap font-mono">{editedBody}</p>
+                          </div>
+                          <Button onClick={copyEmail} variant="outline" size="sm" data-testid="button-copy-email">
+                            <Copy className="w-3.5 h-3.5 mr-1.5" /> Copy
+                          </Button>
+                          <Button className="w-full bg-green-600 hover:bg-green-700 text-white" onClick={() => setEmailConfirmed(true)} data-testid="button-confirm-email">
+                            <CheckCircle className="w-4 h-4 mr-2" /> Looks Good
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className={`flex items-start gap-3 ${proposalStep >= 4 ? "" : "opacity-40"}`}>
+                <div className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${proposalStep === 4 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+                  4
+                </div>
+                <div className="flex-1 space-y-2">
+                  <p className="text-sm font-medium">Send & Complete</p>
+                  {proposalStep === 4 && (
+                    <div className="space-y-2">
+                      <Button className="w-full bg-green-600 hover:bg-green-700 text-white" onClick={() => setShowWhatsAppDialog(true)} data-testid="button-send-whatsapp">
+                        <SiWhatsapp className="w-4 h-4 mr-2" /> Send via WhatsApp
+                      </Button>
+                      {canMarkSent && (
+                        <Button
+                          variant="outline"
+                          className="w-full text-yellow-600 hover:text-yellow-700 hover:bg-yellow-50 dark:hover:bg-yellow-950/20"
+                          onClick={() => markSentMutation.mutate()}
+                          disabled={markSentMutation.isPending}
+                          data-testid="button-mark-sent"
+                        >
+                          <CheckCircle className="w-4 h-4 mr-2" />
+                          {markSentMutation.isPending ? "Marking..." : "Mark as Sent"}
+                        </Button>
+                      )}
+                      <button className="text-xs text-muted-foreground hover:text-foreground underline" onClick={() => setEmailConfirmed(false)} data-testid="button-back-to-email">
+                        Back to email review
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {canEdit && isFinished && data.status !== "sent" && (
+                <div className="pt-2 border-t border-border">
+                  <button className="text-xs text-muted-foreground hover:text-foreground underline" onClick={onUnfinish} disabled={finishPending} data-testid="button-unfinish-proposal">
                     {finishPending ? "Processing..." : "Unfinish Proposal"}
-                  </Button>
-                ) : (
-                  <Button className="w-full justify-start" onClick={onFinish} disabled={finishPending} data-testid="button-finish-proposal">
-                    <CheckCircle className="w-4 h-4 mr-2" />
-                    {finishPending ? "Processing..." : "Finish Proposal"}
-                  </Button>
-                )
-              )}
-              {!canEdit && data.status === "draft" && (
-                <p className="text-xs text-muted-foreground">You need Edit access to finish proposals.</p>
-              )}
-              {canEdit && isFinished ? (
-                <Button className="w-full justify-start" onClick={handleGenerateAll} disabled={isGenerating} data-testid="button-generate-proposal">
-                  <FileText className="w-4 h-4 mr-2" />
-                  {generateStep === "pdf" ? "Generating PDF..." : generateStep === "email" ? "Generating Email..." : "Generate Proposal"}
-                </Button>
-              ) : !isFinished && canEdit && data.status !== "won" && data.status !== "lost" ? (
-                <Button variant="outline" className="w-full justify-start opacity-50 cursor-not-allowed" disabled data-testid="button-generate-proposal-locked">
-                  <Lock className="w-4 h-4 mr-2" /> Generate Proposal
-                </Button>
-              ) : null}
-              {data.emailBody && isFinished && (
-                <Button variant="outline" className="w-full justify-start" onClick={() => setShowEmailDraft(true)} data-testid="button-view-email">
-                  <Pencil className="w-4 h-4 mr-2" /> View / Edit Email Draft
-                </Button>
-              )}
-              {(data.emailBody || data.proposalPdfUrl) && isFinished && (
-                <Button variant="outline" className="w-full justify-start text-green-600 hover:text-green-700 hover:bg-green-50 dark:hover:bg-green-950/20" onClick={() => setShowWhatsAppDialog(true)} data-testid="button-send-whatsapp">
-                  <SiWhatsapp className="w-4 h-4 mr-2" /> Send via WhatsApp
-                </Button>
-              )}
-              {canMarkSent && isProposalComplete && (
-                <Button
-                  variant="outline"
-                  className="w-full justify-start text-yellow-600 hover:text-yellow-700 hover:bg-yellow-50 dark:hover:bg-yellow-950/20"
-                  onClick={() => markSentMutation.mutate()}
-                  disabled={markSentMutation.isPending}
-                  data-testid="button-mark-sent"
-                >
-                  <CheckCircle className="w-4 h-4 mr-2" />
-                  {markSentMutation.isPending ? "Marking..." : "Mark as Sent"}
-                </Button>
-              )}
-              {!isFinished && data.status !== "won" && data.status !== "lost" && (
-                <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-1">
-                  <Info className="w-3.5 h-3.5" /> Finish the proposal to unlock all actions
-                </p>
+                  </button>
+                </div>
               )}
             </CardContent>
           </Card>
+          )}
 
           {data.distanceMiles != null && (
             <Card>
@@ -1367,50 +1460,6 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <Dialog open={showEmailDraft} onOpenChange={(open) => {
-        if (!open) setEmailEdited(false);
-        setShowEmailDraft(open);
-      }}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Email Draft</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div>
-              <Label className="text-xs text-muted-foreground">Subject</Label>
-              <Input
-                value={editedSubject}
-                onChange={(e) => { setEditedSubject(e.target.value); setEmailEdited(true); }}
-                className="mt-1"
-                data-testid="input-email-subject"
-              />
-            </div>
-            <div>
-              <Label className="text-xs text-muted-foreground">Body</Label>
-              <Textarea
-                value={editedBody}
-                onChange={(e) => { setEditedBody(e.target.value); setEmailEdited(true); }}
-                className="mt-1 min-h-[250px] text-sm font-mono"
-                data-testid="input-email-body"
-              />
-            </div>
-            <div className="flex flex-col sm:flex-row gap-2">
-              {emailEdited && (
-                <Button onClick={() => saveEmailMutation.mutate()} disabled={saveEmailMutation.isPending} className="flex-1" variant="outline" data-testid="button-save-email">
-                  <Pencil className="w-4 h-4 mr-2" /> {saveEmailMutation.isPending ? "Saving..." : "Save Changes"}
-                </Button>
-              )}
-              <Button onClick={copyEmail} className="flex-1" data-testid="button-copy-email">
-                <Copy className="w-4 h-4 mr-2" /> Copy to Clipboard
-              </Button>
-              <Button onClick={() => setShowWhatsAppDialog(true)} className="flex-1 bg-green-600 hover:bg-green-700 text-white" data-testid="button-whatsapp-dialog">
-                <SiWhatsapp className="w-4 h-4 mr-2" /> Send via WhatsApp
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       <Dialog open={showWhatsAppDialog} onOpenChange={setShowWhatsAppDialog}>
         <DialogContent className="max-w-sm">

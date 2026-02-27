@@ -8009,16 +8009,30 @@ ${signature}`;
       const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
       const totalPayments = payments.length;
 
-      const byRecipient: Record<string, { name: string; total: number; count: number; type: string }> = {};
+      const byRecipientKey: Record<string, { name: string; total: number; count: number; type: string }> = {};
       for (const p of payments) {
         const key = getRecipientKey(p);
         const name = getRecipientName(p);
-        if (!byRecipient[key]) byRecipient[key] = { name, total: 0, count: 0, type: p.recipientType };
-        byRecipient[key].total += p.amount;
-        byRecipient[key].count++;
+        if (!byRecipientKey[key]) byRecipientKey[key] = { name, total: 0, count: 0, type: p.recipientType };
+        byRecipientKey[key].total += p.amount;
+        byRecipientKey[key].count++;
       }
 
-      const recipientStats = Object.values(byRecipient).sort((a, b) => b.total - a.total);
+      const byName: Record<string, { name: string; total: number; count: number; type: string }> = {};
+      for (const entry of Object.values(byRecipientKey)) {
+        const normalizedName = entry.name.trim().toLowerCase();
+        if (!byName[normalizedName]) {
+          byName[normalizedName] = { ...entry };
+        } else {
+          byName[normalizedName].total += entry.total;
+          byName[normalizedName].count += entry.count;
+          if (byName[normalizedName].type !== entry.type) {
+            byName[normalizedName].type = "mixed";
+          }
+        }
+      }
+
+      const recipientStats = Object.values(byName).sort((a, b) => b.total - a.total);
       const mostPaid = recipientStats[0] || null;
       const leastPaid = recipientStats.length > 0 ? recipientStats[recipientStats.length - 1] : null;
 
