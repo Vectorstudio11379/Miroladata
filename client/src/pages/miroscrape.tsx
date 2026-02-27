@@ -554,6 +554,12 @@ export default function MiroscrapePage() {
           cleanupPolling();
           queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
         } else if (data.status === "stopped") {
+          if (data.result) {
+            setCurrentResults(data.result.leads);
+            setCurrentSession(data.result.session);
+            setMultiStats(data.result.stats);
+            setMultiSessionIds(data.result.sessionIds || null);
+          }
           setProgress(null);
           setIsSearching(false);
           setActiveJobId(null);
@@ -621,13 +627,28 @@ export default function MiroscrapePage() {
       await apiRequest("POST", `/api/miroscrape/jobs/${activeJobId}/stop`);
       cleanupPolling();
       abortRef.current?.abort();
+
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      try {
+        const res = await fetch(`/api/miroscrape/jobs/${activeJobId}/status`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.result) {
+            setCurrentResults(data.result.leads);
+            setCurrentSession(data.result.session);
+            setMultiStats(data.result.stats);
+            setMultiSessionIds(data.result.sessionIds || null);
+          }
+        }
+      } catch {}
+
       setIsSearching(false);
       setProgress(null);
       setActiveJobId(null);
       setEstimatedRemaining(null);
       scrapeStartRef.current = null;
       queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/sessions"] });
-      toast({ title: "Search stopped", description: "Auto-curation has been stopped. Leads found so far are saved." });
+      toast({ title: "Search stopped", description: "Auto-curation has been stopped. Leads found so far are shown below." });
     } catch {
       toast({ title: "Failed to stop", variant: "destructive" });
     }

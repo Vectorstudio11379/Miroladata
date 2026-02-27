@@ -219,7 +219,41 @@ export async function runJob(jobId: string): Promise<void> {
       zipsCompleted: 0,
     });
 
-    if (job.stopRequested) { finishJob(job, "stopped"); return; }
+    function buildPartialResult() {
+      const seen = new Set<string>();
+      const uniqueLeads: any[] = [];
+      let dupsRemoved = 0;
+      for (const lead of allLeads) {
+        const key = `${(lead.businessName || "").toLowerCase().trim()}|${(lead.phone || "").replace(/\D/g, "")}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          uniqueLeads.push(lead);
+        } else {
+          dupsRemoved++;
+        }
+      }
+      job.result = {
+        leads: uniqueLeads,
+        sessionIds: allSessionIds,
+        stats: {
+          totalZips: zipCodes.length,
+          totalFound: allLeads.length,
+          duplicatesRemoved: dupsRemoved,
+          uniqueResults: uniqueLeads.length,
+        },
+        session: {
+          id: allSessionIds[0] || 0,
+          state,
+          zipCode: zipCodes.slice(0, zipsCompleted).join(", "),
+          businessType,
+          totalResults: uniqueLeads.length,
+          status: "stopped",
+          createdAt: job.startedAt.toISOString(),
+        },
+      };
+    }
+
+    if (job.stopRequested) { buildPartialResult(); finishJob(job, "stopped"); return; }
 
     const feedback = await storage.getKeywordFeedback(businessType);
     const cachedKeywords = await expandKeywords(businessType, feedback);
@@ -305,7 +339,7 @@ export async function runJob(jobId: string): Promise<void> {
     }
 
     for (let i = 0; i < zipCodes.length; i += ZIP_CONCURRENCY) {
-      if (job.stopRequested) { finishJob(job, "stopped"); return; }
+      if (job.stopRequested) { buildPartialResult(); finishJob(job, "stopped"); return; }
 
       const batch = zipCodes.slice(i, i + ZIP_CONCURRENCY);
       await Promise.allSettled(
@@ -313,7 +347,7 @@ export async function runJob(jobId: string): Promise<void> {
       );
     }
 
-    if (job.stopRequested) { finishJob(job, "stopped"); return; }
+    if (job.stopRequested) { buildPartialResult(); finishJob(job, "stopped"); return; }
 
     emitProgress(jobId, {
       phase: "deduplicating",
