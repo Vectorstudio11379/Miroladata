@@ -204,7 +204,6 @@ export async function makeCall(
     from: { phoneNumber: fromNumber },
     to: { phoneNumber: toNumber },
     playPrompt: true,
-    record: true,
   });
 }
 
