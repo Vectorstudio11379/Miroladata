@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { LogOut, Building2, MapPin, Phone, Mail, Calendar, FileText, Clock, User2, Users, Video, Upload, Trash2, Play, Square, Loader2, MessageCircle, Send, Plus, ArrowLeft } from "lucide-react";
+import { LogOut, Building2, MapPin, Phone, Mail, Calendar, FileText, Clock, User2, Users, Video, Upload, Trash2, Play, Loader2, MessageCircle, Send, Plus, ArrowLeft } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { apiRequest } from "@/lib/queryClient";
 import { PartnerPackageGate } from "@/components/partner-package-gate";
@@ -182,21 +182,6 @@ export default function PartnerDashboard() {
     },
   });
 
-  const endCleanMutation = useMutation({
-    mutationFn: async (accountId: number) => {
-      const res = await fetch("/api/partner/end-clean", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accountId }),
-      });
-      if (!res.ok) throw new Error("Failed to end clean");
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/partner/active-cleans"] });
-      toast({ title: "Clean completed!" });
-    },
-  });
 
   const getActiveCleanForAccount = (accountId: number) => {
     return activeCleans?.find(c => c.accountId === accountId);
@@ -229,6 +214,8 @@ export default function PartnerDashboard() {
       const formData = new FormData();
       uploadFiles.forEach(f => formData.append("files", f));
       formData.append("accountId", uploadAccountId);
+      formData.append("latitude", String(location.latitude));
+      formData.append("longitude", String(location.longitude));
       if (uploadNotes) formData.append("notes", uploadNotes);
       const res = await fetch("/api/partner/final-walkthroughs", {
         method: "POST",
@@ -442,22 +429,14 @@ export default function PartnerDashboard() {
                         const isChecking = geoCheckingAccountId === account.id;
                         if (activeClean) {
                           return (
-                            <div className="flex items-center gap-3 pt-2 border-t border-zinc-800">
+                            <div className="space-y-2 pt-2 border-t border-zinc-800">
                               <div className="flex items-center gap-2 text-green-400 text-sm">
                                 <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
                                 Cleaning in progress — {getCleanDuration(activeClean.startedAt)}
                               </div>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="border-red-600 text-red-400 hover:bg-red-600/20 ml-auto"
-                                onClick={() => endCleanMutation.mutate(account.id)}
-                                disabled={endCleanMutation.isPending}
-                                data-testid={`button-end-clean-${account.id}`}
-                              >
-                                <Square className="h-3 w-3 mr-1" />
-                                {endCleanMutation.isPending ? "Ending..." : "End Clean"}
-                              </Button>
+                              <p className="text-xs text-zinc-500" data-testid={`text-end-clean-hint-${account.id}`}>
+                                Submit a Final Walkthrough to end this clean
+                              </p>
                             </div>
                           );
                         }

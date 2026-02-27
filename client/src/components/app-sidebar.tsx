@@ -19,6 +19,7 @@ import {
   SidebarMenuSubButton,
   SidebarHeader,
   SidebarFooter,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import {
   Collapsible,
@@ -50,6 +51,9 @@ export function AppSidebar() {
   const [location, setLocation] = useLocation();
   const { toast } = useToast();
   const { theme, toggleTheme } = useTheme();
+  const { setOpenMobile } = useSidebar();
+
+  const closeMobileSidebar = () => setOpenMobile(false);
 
   const [showNewSheet, setShowNewSheet] = useState(false);
   const [newSheetCategory, setNewSheetCategory] = useState<string>("STATE_SHEET");
@@ -154,7 +158,7 @@ export function AppSidebar() {
     <Sidebar>
       <SidebarHeader className="p-4 group-data-[collapsible=icon]:p-2">
         <div className="flex items-center justify-between">
-          <Link href="/">
+          <Link href="/" onClick={closeMobileSidebar}>
             <div className="flex items-center gap-2.5 cursor-pointer">
               <img src={logoImage} alt="Mirola Enterprises" className="w-8 h-8 rounded-md object-cover shrink-0" />
               <div className="group-data-[collapsible=icon]:hidden">
@@ -175,7 +179,7 @@ export function AppSidebar() {
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Dashboard" data-active={location === "/"}>
-                  <Link href="/">
+                  <Link href="/" onClick={closeMobileSidebar}>
                     <LayoutDashboard className="w-4 h-4" />
                     <span>Dashboard</span>
                   </Link>
@@ -196,7 +200,7 @@ export function AppSidebar() {
               {canSee("CLEANING_OPS", "accounts") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Accounts" data-active={location === "/accounts" || location.startsWith("/accounts")}>
-                  <Link href="/accounts" data-testid="link-accounts">
+                  <Link href="/accounts" data-testid="link-accounts" onClick={closeMobileSidebar}>
                     <Building2 className="w-4 h-4" />
                     <span>Accounts / Buildings</span>
                   </Link>
@@ -206,7 +210,7 @@ export function AppSidebar() {
               {canSee("CLEANING_OPS", "complaints") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Complaints" data-active={location === "/complaints" || location.startsWith("/complaints")}>
-                  <Link href="/complaints" data-testid="link-complaints">
+                  <Link href="/complaints" data-testid="link-complaints" onClick={closeMobileSidebar}>
                     <AlertTriangle className="w-4 h-4" />
                     <span>Complaints</span>
                   </Link>
@@ -216,7 +220,7 @@ export function AppSidebar() {
               {canSee("CLEANING_OPS", "partners") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Partners" data-active={location === "/partners" || location.startsWith("/partners")}>
-                  <Link href="/partners" data-testid="link-partners">
+                  <Link href="/partners" data-testid="link-partners" onClick={closeMobileSidebar}>
                     <Users className="w-4 h-4" />
                     <span>Partners</span>
                   </Link>
@@ -226,7 +230,7 @@ export function AppSidebar() {
               {canSee("CLEANING_OPS", "cleaning_calendar") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Cleaning Calendar" data-active={location === "/cleaning-calendar"}>
-                  <Link href="/cleaning-calendar" data-testid="link-cleaning-calendar">
+                  <Link href="/cleaning-calendar" data-testid="link-cleaning-calendar" onClick={closeMobileSidebar}>
                     <Calendar className="w-4 h-4" />
                     <span>Cleaning Calendar</span>
                   </Link>
@@ -236,7 +240,7 @@ export function AppSidebar() {
               {canSee("CLEANING_OPS", "ops_call_log") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Ops Call Log" data-active={location === "/ops/call-log"}>
-                  <Link href="/ops/call-log" data-testid="link-ops-call-log">
+                  <Link href="/ops/call-log" data-testid="link-ops-call-log" onClick={closeMobileSidebar}>
                     <PhoneForwarded className="w-4 h-4" />
                     <span>Ops Call Log</span>
                   </Link>
@@ -246,7 +250,7 @@ export function AppSidebar() {
               {canSee("CLEANING_OPS", "final_walkthroughs") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Final Walkthroughs" data-active={location === "/ops/final-walkthroughs"}>
-                  <Link href="/ops/final-walkthroughs" data-testid="link-final-walkthroughs">
+                  <Link href="/ops/final-walkthroughs" data-testid="link-final-walkthroughs" onClick={closeMobileSidebar}>
                     <Video className="w-4 h-4" />
                     <span>Final Walkthroughs</span>
                   </Link>
@@ -256,7 +260,7 @@ export function AppSidebar() {
               {canSee("CLEANING_OPS", "quality_checks") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Quality Checks" data-active={location === "/ops/quality-checks"}>
-                  <Link href="/ops/quality-checks" data-testid="link-quality-checks">
+                  <Link href="/ops/quality-checks" data-testid="link-quality-checks" onClick={closeMobileSidebar}>
                     <ClipboardCheck className="w-4 h-4" />
                     <span>Quality Checks</span>
                   </Link>
@@ -279,7 +283,7 @@ export function AppSidebar() {
               {canSee("SALES", "appointment_setting") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Appointment Setting" data-active={location === "/sales/appointments" || location.startsWith("/sales/appointments")}>
-                  <Link href="/sales/appointments" data-testid="link-appointment-setting">
+                  <Link href="/sales/appointments" data-testid="link-appointment-setting" onClick={closeMobileSidebar}>
                     <CalendarCheck className="w-4 h-4" />
                     <span>Appointment Setting</span>
                   </Link>
@@ -289,7 +293,7 @@ export function AppSidebar() {
               {canSee("SALES", "physical_sales") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Physical Sales" data-active={location === "/sales/physical" || location.startsWith("/sales/physical")}>
-                  <Link href="/sales/physical" data-testid="link-physical-sales">
+                  <Link href="/sales/physical" data-testid="link-physical-sales" onClick={closeMobileSidebar}>
                     <ShoppingBag className="w-4 h-4" />
                     <span>Physical Sales</span>
                   </Link>
@@ -299,7 +303,7 @@ export function AppSidebar() {
               {canSee("SALES", "sales_calendar") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Sales Calendar" data-active={location === "/sales/calendar"}>
-                  <Link href="/sales/calendar" data-testid="link-sales-calendar">
+                  <Link href="/sales/calendar" data-testid="link-sales-calendar" onClick={closeMobileSidebar}>
                     <Calendar className="w-4 h-4" />
                     <span>Sales Calendar</span>
                   </Link>
@@ -309,7 +313,7 @@ export function AppSidebar() {
               {canSee("SALES", "follow_up_log") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Follow-Up Log" data-active={location === "/sales/follow-ups" || location.startsWith("/sales/follow-ups")}>
-                  <Link href="/sales/follow-ups" data-testid="link-follow-up-log">
+                  <Link href="/sales/follow-ups" data-testid="link-follow-up-log" onClick={closeMobileSidebar}>
                     <PhoneCall className="w-4 h-4" />
                     <span>Follow-Up Log</span>
                   </Link>
@@ -319,7 +323,7 @@ export function AppSidebar() {
               {ngFollowUpAccess && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="NG Follow-Up Log" data-active={location === "/sales/ng-follow-ups"}>
-                  <Link href="/sales/ng-follow-ups" data-testid="link-ng-follow-up-log">
+                  <Link href="/sales/ng-follow-ups" data-testid="link-ng-follow-up-log" onClick={closeMobileSidebar}>
                     <PhoneOutgoing className="w-4 h-4" />
                     <span>NG Follow-Up Log</span>
                   </Link>
@@ -329,7 +333,7 @@ export function AppSidebar() {
               {canSee("SALES", "setter_command_center") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Command Center" data-active={location === "/sales/command-center"}>
-                  <Link href="/sales/command-center" data-testid="link-setter-command-center">
+                  <Link href="/sales/command-center" data-testid="link-setter-command-center" onClick={closeMobileSidebar}>
                     <BarChart3 className="w-4 h-4" />
                     <span>Command Center</span>
                   </Link>
@@ -339,7 +343,7 @@ export function AppSidebar() {
               {canSee("SALES", "sales_team") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Sales Team" data-active={location === "/sales/team"}>
-                  <Link href="/sales/team" data-testid="link-sales-team">
+                  <Link href="/sales/team" data-testid="link-sales-team" onClick={closeMobileSidebar}>
                     <Users className="w-4 h-4" />
                     <span>Sales Team</span>
                   </Link>
@@ -373,7 +377,7 @@ export function AppSidebar() {
                       {(stateSheets || []).map((sheet) => (
                         <SidebarMenuSubItem key={sheet.id}>
                           <SidebarMenuSubButton asChild data-active={location === `/sections/${sheet.sectionId}/tables/${sheet.id}`}>
-                            <Link href={`/sections/${sheet.sectionId}/tables/${sheet.id}`} data-testid={`link-sheet-${sheet.id}`}>
+                            <Link href={`/sections/${sheet.sectionId}/tables/${sheet.id}`} data-testid={`link-sheet-${sheet.id}`} onClick={closeMobileSidebar}>
                               <Table2 className="w-3.5 h-3.5" />
                               <span className="truncate">{sheet.name}</span>
                             </Link>
@@ -426,7 +430,7 @@ export function AppSidebar() {
                       {(businessSheets || []).map((sheet) => (
                         <SidebarMenuSubItem key={sheet.id}>
                           <SidebarMenuSubButton asChild data-active={location === `/sections/${sheet.sectionId}/tables/${sheet.id}`}>
-                            <Link href={`/sections/${sheet.sectionId}/tables/${sheet.id}`} data-testid={`link-sheet-${sheet.id}`}>
+                            <Link href={`/sections/${sheet.sectionId}/tables/${sheet.id}`} data-testid={`link-sheet-${sheet.id}`} onClick={closeMobileSidebar}>
                               <Table2 className="w-3.5 h-3.5" />
                               <span className="truncate">{sheet.name}</span>
                             </Link>
@@ -479,7 +483,7 @@ export function AppSidebar() {
               {canSee("TOOLS", "sheet_cleaner") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="MiroClean" data-active={location.startsWith("/cleaner")}>
-                  <Link href="/cleaner" data-testid="link-sheet-cleaner">
+                  <Link href="/cleaner" data-testid="link-sheet-cleaner" onClick={closeMobileSidebar}>
                     <Sparkles className="w-4 h-4" />
                     <span>MiroClean</span>
                   </Link>
@@ -489,7 +493,7 @@ export function AppSidebar() {
               {canSee("TOOLS", "miroscrape") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="MiroScrape" data-active={location.startsWith("/miroscrape")}>
-                  <Link href="/miroscrape" data-testid="link-miroscrape">
+                  <Link href="/miroscrape" data-testid="link-miroscrape" onClick={closeMobileSidebar}>
                     <Globe className="w-4 h-4" />
                     <span>MiroScrape</span>
                   </Link>
@@ -499,7 +503,7 @@ export function AppSidebar() {
               {canSee("TOOLS", "mirowatch") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="MiroWatch" data-active={location.startsWith("/mirowatch")}>
-                  <Link href="/mirowatch" data-testid="link-mirowatch">
+                  <Link href="/mirowatch" data-testid="link-mirowatch" onClick={closeMobileSidebar}>
                     <Eye className="w-4 h-4" />
                     <span>MiroWatch</span>
                   </Link>
@@ -509,7 +513,7 @@ export function AppSidebar() {
               {canSee("TOOLS", "mirobrain") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="MiroBrain" data-active={location.startsWith("/mirobrain")}>
-                  <Link href="/mirobrain" data-testid="link-mirobrain">
+                  <Link href="/mirobrain" data-testid="link-mirobrain" onClick={closeMobileSidebar}>
                     <Brain className="w-4 h-4" />
                     <span>MiroBrain</span>
                   </Link>
@@ -519,7 +523,7 @@ export function AppSidebar() {
               {canSee("TOOLS", "miromap") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="MiroMap" data-active={location === "/miro-map"}>
-                  <Link href="/miro-map" data-testid="link-miro-map">
+                  <Link href="/miro-map" data-testid="link-miro-map" onClick={closeMobileSidebar}>
                     <Map className="w-4 h-4" />
                     <span>MiroMap</span>
                   </Link>
@@ -529,7 +533,7 @@ export function AppSidebar() {
               {canSee("TOOLS", "mirochat") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="MiroChat" data-active={location === "/chat"}>
-                  <Link href="/chat" data-testid="link-mirochat">
+                  <Link href="/chat" data-testid="link-mirochat" onClick={closeMobileSidebar}>
                     <MessageCircle className="w-4 h-4" />
                     <span>MiroChat</span>
                     {chatUnread && chatUnread.total > 0 && (
@@ -551,7 +555,7 @@ export function AppSidebar() {
               {canSee("TOOLS", "tasks") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="Tasks" data-active={location === "/tasks"}>
-                  <Link href="/tasks" data-testid="link-tasks">
+                  <Link href="/tasks" data-testid="link-tasks" onClick={closeMobileSidebar}>
                     <ListTodo className="w-4 h-4" />
                     <span>Tasks</span>
                   </Link>
@@ -561,7 +565,7 @@ export function AppSidebar() {
               {canSee("TOOLS", "ringcentral") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="RingCentral" data-active={location.startsWith("/ringcentral")}>
-                  <Link href="/ringcentral" data-testid="link-ringcentral">
+                  <Link href="/ringcentral" data-testid="link-ringcentral" onClick={closeMobileSidebar}>
                     <Phone className="w-4 h-4" />
                     <span>RingCentral</span>
                   </Link>
@@ -580,7 +584,7 @@ export function AppSidebar() {
                 {(canSee("ADMIN", "manage_team") || canSee("ADMIN", "nigerian_team") || canSee("ADMIN", "fired_members")) && (
                 <SidebarMenuItem>
                   <SidebarMenuButton asChild tooltip="Manage Team" data-active={location === "/admin/users"}>
-                    <Link href="/admin/users">
+                    <Link href="/admin/users" onClick={closeMobileSidebar}>
                       <Settings className="w-4 h-4" />
                       <span>Manage Team</span>
                       {(stats?.pendingRequests ?? 0) > 0 && (
@@ -595,7 +599,7 @@ export function AppSidebar() {
                 {canSee("ADMIN", "misconduct") && (
                 <SidebarMenuItem>
                   <SidebarMenuButton asChild tooltip="Misconduct" data-active={location === "/admin/misconduct"}>
-                    <Link href="/admin/misconduct" data-testid="link-misconduct-tracker">
+                    <Link href="/admin/misconduct" data-testid="link-misconduct-tracker" onClick={closeMobileSidebar}>
                       <AlertTriangle className="w-4 h-4" />
                       <span>Misconduct Tracker</span>
                     </Link>
@@ -605,7 +609,7 @@ export function AppSidebar() {
                 {canSee("ADMIN", "nigerian_payments") && (
                 <SidebarMenuItem>
                   <SidebarMenuButton asChild tooltip="Payments" data-active={location === "/admin/payment-tracker"}>
-                    <Link href="/admin/payment-tracker" data-testid="link-payment-tracker">
+                    <Link href="/admin/payment-tracker" data-testid="link-payment-tracker" onClick={closeMobileSidebar}>
                       <Wallet className="w-4 h-4" />
                       <span>Payment Tracker</span>
                     </Link>
@@ -615,7 +619,7 @@ export function AppSidebar() {
                 {canSee("ADMIN", "daily_reports") && (
                 <SidebarMenuItem>
                   <SidebarMenuButton asChild tooltip="Daily Reports" data-active={location === "/admin/daily-reports"}>
-                    <Link href="/admin/daily-reports" data-testid="link-daily-reports">
+                    <Link href="/admin/daily-reports" data-testid="link-daily-reports" onClick={closeMobileSidebar}>
                       <FileText className="w-4 h-4" />
                       <span>Daily Reports</span>
                     </Link>

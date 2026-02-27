@@ -174,7 +174,7 @@ export default function FinalWalkthroughsPage() {
     }
   };
 
-  const chunkedUpload = async (file: File, metadata: { accountId: string; partnerId: string | null; assignedUserId: string | null; notes: string }) => {
+  const chunkedUpload = async (file: File, metadata: { accountId: string; partnerId: string | null; assignedUserId: string | null; notes: string; latitude?: number | null; longitude?: number | null }) => {
     const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
 
     const initRes = await fetch("/api/final-walkthroughs/init-upload", {
@@ -189,6 +189,8 @@ export default function FinalWalkthroughsPage() {
         fileName: file.name,
         fileSize: file.size,
         totalChunks,
+        latitude: metadata.latitude ?? null,
+        longitude: metadata.longitude ?? null,
       }),
     });
     if (!initRes.ok) {
@@ -226,20 +228,23 @@ export default function FinalWalkthroughsPage() {
       if (effectiveMode === "partner" && !uploadPartnerId) throw new Error("Select a partner");
       if (effectiveMode === "team" && !effectiveUserId) throw new Error("Select a team member");
 
-      if (!isAdmin && user?.role === "team_member") {
-        const coords = await getUserLocation();
-        const geoRes = await fetch("/api/team/check-geo", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ accountId: Number(uploadAccountId), latitude: coords.latitude, longitude: coords.longitude }),
-        });
-        const geoData = await geoRes.json();
-        if (!geoRes.ok) throw new Error(geoData.message || "Geo-check failed");
-        if (!geoData.allowed) {
-          setGeoDeniedDistance(geoData.distance);
-          setGeoDenied(true);
-          throw new Error("geo_denied");
+      let userCoords: { latitude: number; longitude: number } | null = null;
+      if (!isAdmin) {
+        userCoords = await getUserLocation();
+        if (user?.role === "team_member") {
+          const geoRes = await fetch("/api/team/check-geo", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ accountId: Number(uploadAccountId), latitude: userCoords.latitude, longitude: userCoords.longitude }),
+          });
+          const geoData = await geoRes.json();
+          if (!geoRes.ok) throw new Error(geoData.message || "Geo-check failed");
+          if (!geoData.allowed) {
+            setGeoDeniedDistance(geoData.distance);
+            setGeoDenied(true);
+            throw new Error("geo_denied");
+          }
         }
       }
 
@@ -249,6 +254,8 @@ export default function FinalWalkthroughsPage() {
         partnerId: effectiveMode === "partner" ? uploadPartnerId : null,
         assignedUserId: effectiveMode === "team" ? effectiveUserId : null,
         notes: uploadNotes,
+        latitude: userCoords?.latitude ?? null,
+        longitude: userCoords?.longitude ?? null,
       };
 
       if (uploadFiles.length === 1 && totalSize > 50 * 1024 * 1024) {
@@ -264,6 +271,10 @@ export default function FinalWalkthroughsPage() {
       }
       formData.append("accountId", uploadAccountId);
       if (uploadNotes) formData.append("notes", uploadNotes);
+      if (userCoords) {
+        formData.append("latitude", String(userCoords.latitude));
+        formData.append("longitude", String(userCoords.longitude));
+      }
 
       return new Promise<any>((resolve, reject) => {
         const xhr = new XMLHttpRequest();

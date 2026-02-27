@@ -4459,6 +4459,17 @@ ${signature}`;
         if (!isAssignedUser && !isAssignedPartner && !isSelfSubmitting) {
           return res.status(403).json({ message: "You can only upload walkthroughs for accounts assigned to you" });
         }
+        if (account.latitude && account.longitude) {
+          const userLat = Number(req.body.latitude);
+          const userLng = Number(req.body.longitude);
+          if (isNaN(userLat) || isNaN(userLng)) {
+            return res.status(400).json({ message: "Location is required for walkthrough uploads" });
+          }
+          const distance = getDistanceMeters(userLat, userLng, account.latitude, account.longitude);
+          if (distance > 150) {
+            return res.status(403).json({ message: "geo_denied", distance: Math.round(distance) });
+          }
+        }
       }
 
       const ts = Date.now();
@@ -4491,6 +4502,23 @@ ${signature}`;
         originalName = `combined_${files.length}_clips.mp4`;
       }
 
+      let cleaningDurationMinutes: number | null = null;
+      if (partnerId) {
+        const activeClean = await storage.getActiveClean(partnerId, accountId);
+        if (activeClean) {
+          const started = new Date(activeClean.startedAt).getTime();
+          cleaningDurationMinutes = Math.round((Date.now() - started) / 60000);
+          await storage.endActiveClean(activeClean.id);
+        }
+      } else if (assignedUserId) {
+        const activeClean = await storage.getActiveCleanByUser(assignedUserId, accountId);
+        if (activeClean) {
+          const started = new Date(activeClean.startedAt).getTime();
+          cleaningDurationMinutes = Math.round((Date.now() - started) / 60000);
+          await storage.endActiveClean(activeClean.id);
+        }
+      }
+
       const fw = await storage.createFinalWalkthrough({
         partnerId,
         assignedUserId,
@@ -4498,6 +4526,7 @@ ${signature}`;
         filename: finalFilename,
         originalName,
         notes: req.body.notes || null,
+        cleaningDurationMinutes,
       });
       const acctInfo = await storage.getCleaningAccount(accountId);
       const uploaderName = assignedUserId ? (await storage.getUser(assignedUserId))?.name : partnerId ? (await storage.getPartners()).find(p => p.id === partnerId)?.name : "Someone";
@@ -4533,6 +4562,17 @@ ${signature}`;
         const isSelfSubmitting = Number(assignedUserId) === req.session.userId;
         if (!isAssignedUser && !isAssignedPartner && !isSelfSubmitting) {
           return res.status(403).json({ message: "You can only upload walkthroughs for accounts assigned to you" });
+        }
+        if (account.latitude && account.longitude) {
+          const userLat = Number(req.body.latitude);
+          const userLng = Number(req.body.longitude);
+          if (isNaN(userLat) || isNaN(userLng)) {
+            return res.status(400).json({ message: "Location is required for walkthrough uploads" });
+          }
+          const distance = getDistanceMeters(userLat, userLng, account.latitude, account.longitude);
+          if (distance > 150) {
+            return res.status(403).json({ message: "geo_denied", distance: Math.round(distance) });
+          }
         }
       }
 
@@ -4641,6 +4681,23 @@ ${signature}`;
       chunkedUploads.delete(uploadId);
       completingUploads.delete(uploadId);
 
+      let cleaningDurationMinutes: number | null = null;
+      if (session.partnerId) {
+        const activeClean = await storage.getActiveClean(session.partnerId, session.accountId);
+        if (activeClean) {
+          const started = new Date(activeClean.startedAt).getTime();
+          cleaningDurationMinutes = Math.round((Date.now() - started) / 60000);
+          await storage.endActiveClean(activeClean.id);
+        }
+      } else if (session.assignedUserId) {
+        const activeClean = await storage.getActiveCleanByUser(session.assignedUserId, session.accountId);
+        if (activeClean) {
+          const started = new Date(activeClean.startedAt).getTime();
+          cleaningDurationMinutes = Math.round((Date.now() - started) / 60000);
+          await storage.endActiveClean(activeClean.id);
+        }
+      }
+
       const fw = await storage.createFinalWalkthrough({
         partnerId: session.partnerId,
         assignedUserId: session.assignedUserId,
@@ -4648,6 +4705,7 @@ ${signature}`;
         filename: finalFilename,
         originalName: session.fileName,
         notes: session.notes,
+        cleaningDurationMinutes,
       });
       res.status(201).json(fw);
     } catch (err: any) {
@@ -4811,6 +4869,18 @@ ${signature}`;
       const account = accounts.find(a => a.id === accountId && a.partnerId === partner.id);
       if (!account) return res.status(403).json({ message: "Account not assigned to you" });
 
+      const userLat = Number(req.body.latitude);
+      const userLng = Number(req.body.longitude);
+      if (account.latitude && account.longitude) {
+        if (isNaN(userLat) || isNaN(userLng)) {
+          return res.status(400).json({ message: "Location is required for walkthrough uploads" });
+        }
+        const distance = getDistanceMeters(userLat, userLng, account.latitude, account.longitude);
+        if (distance > 150) {
+          return res.status(403).json({ message: "geo_denied", distance: Math.round(distance) });
+        }
+      }
+
       const ts = Date.now();
       let finalFilename: string;
       let originalName: string;
@@ -4940,27 +5010,6 @@ ${signature}`;
     }
   });
 
-  app.post("/api/partner/end-clean", requireAuth, async (req: Request, res: Response) => {
-    try {
-      const allPartners = await storage.getPartners();
-      const partner = allPartners.find(p => p.userId === req.session.userId!);
-      if (!partner) return res.status(403).json({ message: "Not a partner" });
-
-      const accountId = Number(req.body.accountId);
-      if (!accountId) return res.status(400).json({ message: "Account required" });
-
-      const clean = await storage.getActiveClean(partner.id, accountId);
-      if (!clean) return res.status(404).json({ message: "No active clean found" });
-
-      const ended = await storage.endActiveClean(clean.id);
-      const accounts = await storage.getCleaningAccounts();
-      const acct = accounts.find(a => a.id === accountId);
-      notifyPartnerSubscribers("clean_ended", "Clean Ended", `${partner.name} finished cleaning at ${acct?.name || "an account"}`, "/cleaning/accounts");
-      res.json(ended);
-    } catch (err: any) {
-      res.status(500).json({ message: err.message });
-    }
-  });
 
   app.get("/api/partner/active-cleans", requireAuth, async (req: Request, res: Response) => {
     try {
@@ -5032,24 +5081,6 @@ ${signature}`;
     }
   });
 
-  app.post("/api/team/end-clean", requireAuth, async (req: Request, res: Response) => {
-    try {
-      const userId = req.session.userId!;
-      const user = await storage.getUser(userId);
-      if (!user || user.role !== "team_member") return res.status(403).json({ message: "Not a team member" });
-
-      const accountId = Number(req.body.accountId);
-      if (!accountId) return res.status(400).json({ message: "Account required" });
-
-      const clean = await storage.getActiveCleanByUser(userId, accountId);
-      if (!clean) return res.status(404).json({ message: "No active clean found" });
-
-      const ended = await storage.endActiveClean(clean.id);
-      res.json(ended);
-    } catch (err: any) {
-      res.status(500).json({ message: err.message });
-    }
-  });
 
   app.get("/api/team/active-cleans", requireAuth, async (req: Request, res: Response) => {
     try {

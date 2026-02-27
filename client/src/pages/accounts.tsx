@@ -936,19 +936,6 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
     },
   });
 
-  const endCleanMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/team/end-clean", { accountId: id });
-      return res.json();
-    },
-    onSuccess: () => {
-      refetchActiveCleans();
-      toast({ title: "Clean ended", description: "Session has been recorded." });
-    },
-    onError: (err: any) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
-    },
-  });
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
@@ -1182,14 +1169,9 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
                     </p>
                   </div>
                 </div>
-                <Button
-                  variant="destructive"
-                  onClick={() => endCleanMutation.mutate()}
-                  disabled={endCleanMutation.isPending}
-                  data-testid="button-end-clean"
-                >
-                  {endCleanMutation.isPending ? "Ending..." : "End Clean"}
-                </Button>
+                <p className="text-xs text-muted-foreground" data-testid="text-end-clean-hint">
+                  Submit a Final Walkthrough to end this clean
+                </p>
               </div>
             ) : (
               <div className="flex items-center justify-between flex-wrap gap-3">
