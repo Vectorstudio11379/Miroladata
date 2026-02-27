@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import {
   CalendarCheck, Upload, Trash2, ChevronLeft, ChevronRight,
-  BarChart3, Users, Phone, Mail, MessageSquare, Target
+  BarChart3, Users, Phone, Mail, MessageSquare, Target, Check
 } from "lucide-react";
 import type { SalesAppointmentMember, SalesAppointmentDailyStats, SetterFeedback } from "@shared/schema";
 
@@ -208,9 +208,23 @@ export default function AppointmentSettingPage() {
   const saveStat = useMutation({
     mutationFn: async (data: { memberId: number; date: string; field: string; value: number }) => {
       const res = await apiRequest("PATCH", "/api/sales/appointment/stats", data);
-      return res.json();
+      return { stat: await res.json(), memberId: data.memberId, field: data.field };
     },
-    onSuccess: (updatedStat: any) => {
+    onSuccess: ({ stat: updatedStat, memberId, field }: { stat: any; memberId: number; field: string }) => {
+      const cellKey = `${memberId}-${field}`;
+      if (savedTimersRef.current[cellKey]) {
+        clearTimeout(savedTimersRef.current[cellKey]);
+      }
+      setSavedCells(prev => ({ ...prev, [cellKey]: true }));
+      savedTimersRef.current[cellKey] = setTimeout(() => {
+        setSavedCells(prev => {
+          const next = { ...prev };
+          delete next[cellKey];
+          return next;
+        });
+        delete savedTimersRef.current[cellKey];
+      }, 2000);
+
       queryClient.setQueryData(
         ["/api/sales/appointment/stats", { from: selectedDate, to: selectedDate }],
         (old: any[] | undefined) => {
@@ -283,6 +297,8 @@ export default function AppointmentSettingPage() {
   const monthEnd = `${monthDate.year}-${String(monthDate.month).padStart(2, "0")}-${String(monthEndDate.getDate()).padStart(2, "0")}`;
   const monthlyMembers = getMembersForDateRange(monthStart, monthEnd);
   const activeMembers = members.filter(m => m.active);
+  const [savedCells, setSavedCells] = useState<Record<string, boolean>>({});
+  const savedTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const isAdmin = user?.role === "admin";
 
   const { data: userPerms = [] } = useQuery<{ sectionId: number | null; subsection: string | null; accessLevel: string }[]>({
@@ -350,6 +366,7 @@ export default function AppointmentSettingPage() {
             onCellChange={handleCellChange}
             isAdmin={canEdit}
             onDeleteMember={isAdmin ? (m) => setMemberToDelete(m) : undefined}
+            savedCells={savedCells}
           />
         </TabsContent>
 
@@ -452,7 +469,7 @@ export default function AppointmentSettingPage() {
   );
 }
 
-function DailyStatInput({ fieldKey, value, type, placeholder, onChange, disabled, testId }: {
+function DailyStatInput({ fieldKey, value, type, placeholder, onChange, disabled, testId, saved }: {
   fieldKey: string;
   value: string;
   type: "text" | "number";
@@ -460,6 +477,7 @@ function DailyStatInput({ fieldKey, value, type, placeholder, onChange, disabled
   onChange: (val: string) => void;
   disabled: boolean;
   testId: string;
+  saved?: boolean;
 }) {
   const [localValue, setLocalValue] = useState(value);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -521,18 +539,28 @@ function DailyStatInput({ fieldKey, value, type, placeholder, onChange, disabled
   };
 
   return (
-    <Input
-      type={type}
-      className="w-20 h-8 text-center text-xs mx-auto"
-      value={localValue}
-      onChange={handleChange}
-      onFocus={handleFocus}
-      onBlur={handleBlur}
-      min={type === "number" ? 0 : undefined}
-      placeholder={placeholder}
-      data-testid={testId}
-      disabled={disabled}
-    />
+    <div className="relative inline-block">
+      <Input
+        type={type}
+        className={`w-20 h-8 text-center text-xs mx-auto transition-colors ${saved ? "border-green-500/70" : ""}`}
+        value={localValue}
+        onChange={handleChange}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        min={type === "number" ? 0 : undefined}
+        placeholder={placeholder}
+        data-testid={testId}
+        disabled={disabled}
+      />
+      {saved && (
+        <span
+          className="absolute -top-1 -right-1 flex items-center justify-center w-4 h-4 rounded-full bg-green-500 text-white animate-in fade-in zoom-in duration-200"
+          data-testid={`saved-indicator-${testId}`}
+        >
+          <Check className="w-2.5 h-2.5" />
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -649,7 +677,7 @@ function DailyStatsFeedbackDialog({ open, onOpenChange, statId, memberName, toUs
   );
 }
 
-function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdmin, onDeleteMember }: {
+function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdmin, onDeleteMember, savedCells = {} }: {
   date: string;
   onDateChange: (d: string) => void;
   members: SalesAppointmentMember[];
@@ -657,6 +685,7 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
   onCellChange: (memberId: number, field: StatKey, value: string) => void;
   isAdmin: boolean;
   onDeleteMember?: (member: SalesAppointmentMember) => void;
+  savedCells?: Record<string, boolean>;
 }) {
   const { user } = useAuth();
   const dayOfWeek = parseDate(date).toLocaleDateString("en-US", { weekday: "long" });
@@ -736,6 +765,7 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
                             onChange={(val) => onCellChange(member.id, f.key, val)}
                             disabled={!isAdmin}
                             testId={`input-${member.id}-${f.key}`}
+                            saved={!!savedCells[`${member.id}-${f.key}`]}
                           />
                         </td>
                       ))}

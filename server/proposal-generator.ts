@@ -140,8 +140,8 @@ export async function generateProposalPdf(
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
 
-  const cleaningScheduleText = formatSchedule(walkthrough.cleaningSchedule as any);
-  const taskCadence = getTaskCadence(walkthrough.cleaningSchedule as any);
+  const cleaningScheduleText = walkthrough.customSchedule || formatSchedule(walkthrough.cleaningSchedule as any);
+  const taskCadence = walkthrough.customSchedule || getTaskCadence(walkthrough.cleaningSchedule as any);
 
   // ============ PAGE 1: COVER ============
   {
@@ -361,7 +361,29 @@ export async function generateProposalPdf(
     y = drawSectionTitle(page, "MONTHLY PRICING IS AS FOLLOWS", y, bold);
     y -= 30;
 
-    if (walkthrough.priceQuote !== null && walkthrough.priceQuote !== undefined) {
+    const quotes = (walkthrough.quotes as {label: string, amount: number}[] | null);
+    if (quotes && Array.isArray(quotes) && quotes.length > 0) {
+      for (const q of quotes) {
+        if (q.label) {
+          const labelText = sanitizeText(q.label);
+          const labelWidth = bold.widthOfTextAtSize(labelText, 14);
+          page.drawText(labelText, { x: (PAGE_WIDTH - labelWidth) / 2, y, size: 14, font: bold, color: DARK_GRAY });
+          y -= 25;
+        }
+        const priceText = formatCurrency(q.amount);
+        const priceWidth = bold.widthOfTextAtSize(priceText, 32);
+        page.drawText(priceText, {
+          x: (PAGE_WIDTH - priceWidth) / 2,
+          y,
+          size: 32,
+          font: bold,
+          color: RED,
+        });
+        y -= 50;
+      }
+      drawCenteredText(page, "Plus 6% Sales Tax", y, font, 14, GRAY);
+      y -= 30;
+    } else if (walkthrough.priceQuote !== null && walkthrough.priceQuote !== undefined) {
       const priceText = formatCurrency(walkthrough.priceQuote);
       const priceWidth = bold.widthOfTextAtSize(priceText, 32);
       page.drawText(priceText, {

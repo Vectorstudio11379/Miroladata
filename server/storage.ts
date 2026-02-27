@@ -89,6 +89,8 @@ import {
   type PartnerNotificationPreference, type InsertPartnerNotificationPreference,
   hrInterviews,
   type HrInterview, type InsertHrInterview,
+  userPreferences,
+  type UserPreference, type InsertUserPreference,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -455,6 +457,9 @@ export interface IStorage {
   getHrInterview(id: number): Promise<HrInterview | undefined>;
   updateHrInterview(id: number, data: Partial<HrInterview>): Promise<HrInterview | undefined>;
   deleteHrInterview(id: number): Promise<void>;
+
+  getUserPreferences(userId: number): Promise<UserPreference | undefined>;
+  upsertUserPreferences(userId: number, data: Partial<InsertUserPreference>): Promise<UserPreference>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2418,6 +2423,26 @@ export class DatabaseStorage implements IStorage {
 
   async deleteHrInterview(id: number): Promise<void> {
     await db.delete(hrInterviews).where(eq(hrInterviews.id, id));
+  }
+
+  async getUserPreferences(userId: number): Promise<UserPreference | undefined> {
+    const [pref] = await db.select().from(userPreferences).where(eq(userPreferences.userId, userId));
+    return pref;
+  }
+
+  async upsertUserPreferences(userId: number, data: Partial<InsertUserPreference>): Promise<UserPreference> {
+    const existing = await this.getUserPreferences(userId);
+    if (existing) {
+      const [updated] = await db.update(userPreferences)
+        .set({ ...data, updatedAt: new Date() })
+        .where(eq(userPreferences.userId, userId))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(userPreferences)
+      .values({ userId, ...data })
+      .returning();
+    return created;
   }
 }
 

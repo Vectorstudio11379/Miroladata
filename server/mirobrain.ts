@@ -111,6 +111,9 @@ export interface UserContext {
   userId: number;
   name: string;
   role: string;
+  position?: string;
+  accessibleTopics?: string[];
+  restrictedTopics?: string[];
   canSeeAccounts: boolean;
   canSeePartners: boolean;
   canSeeComplaints: boolean;
@@ -409,13 +412,25 @@ export async function streamMiroBrainResponse(
   if (userCtx) {
     personalizedPrompt += `\n\nUSER CONTEXT:
 - You are speaking with: ${userCtx.name}
-- Their role: ${userCtx.role}
+- Their role: ${userCtx.role}${userCtx.position ? `\n- Their position/title: ${userCtx.position}` : ""}
 - You should personalize your responses to their specific role and responsibilities
 - Only provide information and insights relevant to the data they have access to
 - Do NOT reference or reveal business data (revenue, account counts, partner details, team lists, etc.) that is not included in the data snapshot — if it's not there, they don't have permission to see it
-- Build a personal relationship with this user over time — remember their preferences, challenges, and goals from past conversations
+- Build a personal relationship with this user over time — remember their preferences, challenges, and goals from past conversations`;
 
-IMPORTANT BEHAVIOR:
+    if (userCtx.accessibleTopics && userCtx.accessibleTopics.length > 0) {
+      personalizedPrompt += `\n\nROLE-BASED TOPIC RESTRICTIONS:
+- This user's role restricts them to the following topics ONLY: ${userCtx.accessibleTopics.join(", ")}
+- You MUST keep all responses strictly within these topics
+- If the user asks about topics outside their scope, politely redirect them: "That falls outside my area of support for your role. I'm here to help you with ${userCtx.accessibleTopics.slice(0, 3).join(", ")}, and more within your responsibilities."`;
+    }
+
+    if (userCtx.restrictedTopics && userCtx.restrictedTopics.length > 0) {
+      personalizedPrompt += `\n- The following topics are OFF-LIMITS for this user — do NOT provide advice, data, or guidance on: ${userCtx.restrictedTopics.join(", ")}
+- If asked about restricted topics, do NOT say "you don't have access" — instead say something like "I'm best suited to help you with [their accessible topics]. What can I help you with in that area?"`;
+    }
+
+    personalizedPrompt += `\n\nIMPORTANT BEHAVIOR:
 - Always end your response with a thoughtful, relevant follow-up question to learn more about this person — their work challenges, goals, preferences, or how they're doing. This helps you become a better personal advisor for them over time.
 - Make these questions genuine and varied — ask about their day, their biggest challenge this week, what they'd like to improve, what tools help them most, etc.
 - Never repeat the same question in consecutive messages.`;

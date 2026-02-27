@@ -268,6 +268,8 @@ export default function Dashboard() {
         </div>
       ) : data ? (
         <>
+          <MyTasksPanel />
+
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
             {perms?.hasCleaningOps && (
               <Link href="/accounts">
@@ -317,8 +319,6 @@ export default function Dashboard() {
               </Card>
             </Link>
           )}
-
-          <MyTasksPanel />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {perms?.hasCleaningOps && data.operationsPanel && (
@@ -665,73 +665,140 @@ function MyTasksPanel() {
     low: "bg-green-500/10 text-green-500 border-green-500/20",
   };
 
+  const taskRowBorder: Record<string, string> = {
+    urgent: "border-l-red-500 shadow-[inset_0_0_12px_-4px_rgba(239,68,68,0.15)]",
+    high: "border-l-orange-500 shadow-[inset_0_0_12px_-4px_rgba(249,115,22,0.15)]",
+    medium: "",
+    low: "",
+  };
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const isOverdue = (dueDate: string | null | undefined) => {
+    if (!dueDate) return false;
+    const due = new Date(dueDate);
+    due.setHours(0, 0, 0, 0);
+    return due < today;
+  };
+
+  const overdueTasks = pendingTasks.filter(t => isOverdue(t.dueDate));
+  const urgentTasks = pendingTasks.filter(t => t.priority === "urgent");
+
+  const cardBorderClass = overdueTasks.length > 0
+    ? "border-red-500/40"
+    : urgentTasks.length > 0
+    ? "border-orange-500/30"
+    : "";
+
   return (
-    <Card data-testid="panel-my-tasks">
-      <CardHeader className="pb-3">
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-base flex items-center gap-2">
-            <ListTodo className="w-4 h-4 text-primary" />
-            My Tasks
-            <Badge variant="secondary" className="ml-1" data-testid="badge-task-count">{pendingTasks.length}</Badge>
-          </CardTitle>
-          <Link href="/tasks">
-            <Button variant="ghost" size="sm" className="text-xs" data-testid="link-view-all-tasks">
-              View All <ArrowRight className="w-3 h-3 ml-1" />
-            </Button>
-          </Link>
-        </div>
-      </CardHeader>
-      <CardContent className="pt-0">
-        <div className="space-y-2">
-          {pendingTasks.map((task) => (
-            <div
-              key={task.id}
-              className="flex items-center gap-3 p-2 rounded-md bg-muted/30"
-              data-testid={`task-item-${task.id}`}
-            >
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Link href="/tasks">
-                    <span className="text-sm font-medium hover:underline cursor-pointer truncate" data-testid={`link-task-${task.id}`}>
-                      {task.title}
-                    </span>
-                  </Link>
-                  <Badge
-                    variant="outline"
-                    className={`text-[10px] shrink-0 ${priorityColors[task.priority] || ""}`}
-                    data-testid={`badge-priority-${task.id}`}
-                  >
-                    {task.priority}
-                  </Badge>
-                  {task.status === "in_progress" && (
-                    <Badge variant="outline" className="text-[10px] shrink-0 bg-blue-500/10 text-blue-500 border-blue-500/20" data-testid={`badge-status-${task.id}`}>
-                      in progress
-                    </Badge>
-                  )}
-                </div>
-                {task.dueDate && (
-                  <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-                    <Clock className="w-3 h-3" />
-                    Due: {task.dueDate}
-                  </p>
-                )}
+    <div className="space-y-3">
+      {overdueTasks.length > 0 && (
+        <Card className="border-red-500/40 bg-gradient-to-r from-red-600/10 via-red-500/5 to-transparent" data-testid="card-overdue-tasks-banner">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-red-500/15 flex items-center justify-center shrink-0 animate-pulse">
+                <AlertCircle className="w-5 h-5 text-red-500" />
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                className="shrink-0"
-                disabled={completeMutation.isPending}
-                onClick={() => completeMutation.mutate(task.id)}
-                data-testid={`button-complete-task-${task.id}`}
-              >
-                <Check className="w-3 h-3 mr-1" />
-                Done
-              </Button>
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-red-500" data-testid="text-overdue-count">
+                  {overdueTasks.length} overdue task{overdueTasks.length > 1 ? "s" : ""} require{overdueTasks.length === 1 ? "s" : ""} immediate attention
+                </p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {overdueTasks.map(t => t.title).join(", ")}
+                </p>
+              </div>
+              <Link href="/tasks">
+                <Button size="sm" variant="destructive" data-testid="button-view-overdue-tasks">
+                  View Tasks
+                </Button>
+              </Link>
             </div>
-          ))}
-        </div>
-      </CardContent>
-    </Card>
+          </CardContent>
+        </Card>
+      )}
+
+      <Card className={cardBorderClass} data-testid="panel-my-tasks">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="text-base flex items-center gap-2">
+              <ListTodo className="w-4 h-4 text-primary" />
+              My Tasks
+              <Badge variant="destructive" className="ml-1" data-testid="badge-task-count">{pendingTasks.length}</Badge>
+              {urgentTasks.length > 0 && (
+                <span className="relative flex h-2.5 w-2.5" data-testid="indicator-urgent-pulse">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500" />
+                </span>
+              )}
+            </CardTitle>
+            <Link href="/tasks">
+              <Button variant="ghost" size="sm" className="text-xs" data-testid="link-view-all-tasks">
+                View All <ArrowRight className="w-3 h-3 ml-1" />
+              </Button>
+            </Link>
+          </div>
+        </CardHeader>
+        <CardContent className="pt-0">
+          <div className="space-y-2">
+            {pendingTasks.map((task) => {
+              const overdue = isOverdue(task.dueDate);
+              return (
+                <div
+                  key={task.id}
+                  className={`flex items-center gap-3 p-2 rounded-md bg-muted/30 border-l-[3px] ${taskRowBorder[task.priority] || "border-l-transparent"} ${overdue ? "border-l-red-500 bg-red-500/5" : ""}`}
+                  data-testid={`task-item-${task.id}`}
+                >
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Link href="/tasks">
+                        <span className="text-sm font-medium hover:underline cursor-pointer truncate" data-testid={`link-task-${task.id}`}>
+                          {task.title}
+                        </span>
+                      </Link>
+                      <Badge
+                        variant="outline"
+                        className={`text-[10px] shrink-0 ${priorityColors[task.priority] || ""}`}
+                        data-testid={`badge-priority-${task.id}`}
+                      >
+                        {task.priority}
+                      </Badge>
+                      {task.status === "in_progress" && (
+                        <Badge variant="outline" className="text-[10px] shrink-0 bg-blue-500/10 text-blue-500 border-blue-500/20" data-testid={`badge-status-${task.id}`}>
+                          in progress
+                        </Badge>
+                      )}
+                      {overdue && (
+                        <Badge variant="destructive" className="text-[10px] shrink-0" data-testid={`badge-overdue-${task.id}`}>
+                          OVERDUE
+                        </Badge>
+                      )}
+                    </div>
+                    {task.dueDate && (
+                      <p className={`text-xs flex items-center gap-1 mt-0.5 ${overdue ? "text-red-500 font-medium" : "text-muted-foreground"}`}>
+                        <Clock className="w-3 h-3" />
+                        Due: {task.dueDate}
+                      </p>
+                    )}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0"
+                    disabled={completeMutation.isPending}
+                    onClick={() => completeMutation.mutate(task.id)}
+                    data-testid={`button-complete-task-${task.id}`}
+                  >
+                    <Check className="w-3 h-3 mr-1" />
+                    Done
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 

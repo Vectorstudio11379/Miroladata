@@ -95,6 +95,12 @@ export function AppSidebar() {
     refetchInterval: 10000,
   });
 
+  const { data: pendingTasksData } = useQuery<{ length: number }[]>({
+    queryKey: ["/api/tasks/my-pending"],
+    refetchInterval: 60000,
+  });
+  const pendingTaskCount = Array.isArray(pendingTasksData) ? pendingTasksData.length : 0;
+
   const { data: ngFollowUpAccess } = useQuery<boolean>({
     queryKey: ["/api/nigerian-follow-ups/access"],
     queryFn: async () => {
@@ -706,6 +712,11 @@ export function AppSidebar() {
                   <Link href="/tasks" data-testid="link-tasks" onClick={closeMobileSidebar}>
                     <ListTodo className="w-4 h-4" />
                     <span>Tasks</span>
+                    {(pendingTaskCount ?? 0) > 0 && (
+                      <Badge variant="destructive" className="ml-auto h-5 min-w-5 p-0 flex items-center justify-center text-xs" data-testid="badge-sidebar-task-count">
+                        {pendingTaskCount}
+                      </Badge>
+                    )}
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -803,6 +814,17 @@ export function AppSidebar() {
               </Badge>
             </div>
           </div>
+          <Link href="/preferences" onClick={closeMobileSidebar}>
+            <Button
+              size="icon"
+              variant="ghost"
+              data-testid="button-preferences"
+              className="group-data-[collapsible=icon]:w-8 group-data-[collapsible=icon]:h-8"
+              title="Preferences"
+            >
+              <Settings className="w-4 h-4" />
+            </Button>
+          </Link>
           <Button
             size="icon"
             variant="ghost"

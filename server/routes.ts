@@ -7058,10 +7058,72 @@ ${signature}`;
           }
         }
 
+        let position: string | undefined;
+        let accessibleTopics: string[] | undefined;
+        let restrictedTopics: string[] | undefined;
+
+        const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
+        if (nigerianMember) {
+          position = nigerianMember.position || nigerianMember.hierarchyLevel || undefined;
+        }
+
+        if (!position) {
+          const [appointmentMemberRow] = (await db.execute(sql`SELECT name, position FROM sales_appointment_members WHERE user_id = ${userId} AND active = true LIMIT 1`)).rows as any[];
+          if (appointmentMemberRow) {
+            position = appointmentMemberRow.position || "Appointment Setter";
+          }
+        }
+
+        const isAppointmentSetter = position?.toLowerCase().includes("appointment setter") ||
+          position?.toLowerCase().includes("setter") ||
+          (nigerianMember && !isAdmin && !canSeeAccounts && !canSeePartners && !canSeeComplaints && canSeeSales);
+
+        if (isAppointmentSetter && !isAdmin) {
+          accessibleTopics = [
+            "appointment setting strategies",
+            "booking meetings and appointments",
+            "cold calling and DM outreach",
+            "callback management",
+            "call scripts and objection handling",
+            "personal performance metrics (bookings, dials, DMs, callbacks)",
+            "time management and productivity",
+            "professional development for setters",
+          ];
+          restrictedTopics = [
+            "revenue and financial data",
+            "cleaning account details and management",
+            "partner management and performance",
+            "complaints and complaint resolution",
+            "cleaning operations and schedules",
+            "team management and HR decisions",
+            "business strategy and growth planning",
+            "pricing and proposals",
+          ];
+        } else if (currentUser.role === "partner" && !isAdmin) {
+          position = position || "Partner";
+          accessibleTopics = [
+            "cleaning operations and best practices",
+            "account schedules and assignments",
+            "quality standards and expectations",
+            "complaint resolution for your accounts",
+            "communication with management",
+          ];
+          restrictedTopics = [
+            "revenue and financial details of the company",
+            "other partners' performance or details",
+            "sales pipeline and business development",
+            "team management and HR",
+            "internal business strategy",
+          ];
+        }
+
         userCtx = {
           userId,
           name: currentUser.name,
           role: currentUser.role,
+          position,
+          accessibleTopics,
+          restrictedTopics,
           canSeeAccounts,
           canSeePartners,
           canSeeComplaints,
@@ -10342,6 +10404,38 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
         }
       }
       res.status(500).json({ message: "Failed to complete upload" });
+    }
+  });
+
+  app.get("/api/user/preferences", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = (req as any).session?.userId;
+      if (!userId) return res.status(401).json({ message: "Not authenticated" });
+      const prefs = await storage.getUserPreferences(userId);
+      res.json(prefs || { notificationSoundEnabled: true, notificationSoundType: "bell" });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.patch("/api/user/preferences", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = (req as any).session?.userId;
+      if (!userId) return res.status(401).json({ message: "Not authenticated" });
+      const { notificationSoundEnabled, notificationSoundType } = req.body;
+      const validSoundTypes = ["bell", "chime", "ping"];
+      const data: any = {};
+      if (notificationSoundEnabled !== undefined) data.notificationSoundEnabled = !!notificationSoundEnabled;
+      if (notificationSoundType !== undefined) {
+        if (!validSoundTypes.includes(notificationSoundType)) {
+          return res.status(400).json({ message: `Invalid sound type. Must be one of: ${validSoundTypes.join(", ")}` });
+        }
+        data.notificationSoundType = notificationSoundType;
+      }
+      const prefs = await storage.upsertUserPreferences(userId, data);
+      res.json(prefs);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
     }
   });
 

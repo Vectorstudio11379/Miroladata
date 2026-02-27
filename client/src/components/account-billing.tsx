@@ -16,7 +16,7 @@ import {
   CheckCircle, XCircle, AlertCircle, Zap
 } from "lucide-react";
 import { loadStripe, type Stripe } from "@stripe/stripe-js";
-import { Elements, CardElement, useStripe, useElements } from "@stripe/react-stripe-js";
+import { Elements, CardNumberElement, CardExpiryElement, CardCvcElement, useStripe, useElements } from "@stripe/react-stripe-js";
 
 type PaymentMethod = {
   id: string;
@@ -86,11 +86,11 @@ function AddCardForm({ accountId, onSuccess }: { accountId: number; onSuccess: (
       const res = await fetch(`/api/cleaning-accounts/${accountId}/setup-intent`);
       const { clientSecret } = await res.json();
 
-      const cardElement = elements.getElement(CardElement);
-      if (!cardElement) throw new Error("Card element not found");
+      const cardNumberElement = elements.getElement(CardNumberElement);
+      if (!cardNumberElement) throw new Error("Card element not found");
 
       const result = await stripe.confirmCardSetup(clientSecret, {
-        payment_method: { card: cardElement },
+        payment_method: { card: cardNumberElement },
       });
 
       if (result.error) {
@@ -108,18 +108,57 @@ function AddCardForm({ accountId, onSuccess }: { accountId: number; onSuccess: (
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="p-3 rounded-md border border-zinc-700 bg-zinc-900">
-        <CardElement
-          options={{
-            style: {
-              base: {
-                fontSize: "14px",
-                color: "#e4e4e7",
-                "::placeholder": { color: "#71717a" },
-              },
-            },
-          }}
-        />
+      <div className="space-y-3">
+        <div className="space-y-1.5">
+          <Label className="text-sm">Card Number</Label>
+          <div className="p-3 rounded-md border border-zinc-700 bg-zinc-900" data-testid="input-card-number">
+            <CardNumberElement
+              options={{
+                style: {
+                  base: {
+                    fontSize: "14px",
+                    color: "#e4e4e7",
+                    "::placeholder": { color: "#71717a" },
+                  },
+                },
+              }}
+            />
+          </div>
+        </div>
+        <div className="flex gap-3">
+          <div className="flex-1 space-y-1.5">
+            <Label className="text-sm">Expiration</Label>
+            <div className="p-3 rounded-md border border-zinc-700 bg-zinc-900" data-testid="input-card-expiry">
+              <CardExpiryElement
+                options={{
+                  style: {
+                    base: {
+                      fontSize: "14px",
+                      color: "#e4e4e7",
+                      "::placeholder": { color: "#71717a" },
+                    },
+                  },
+                }}
+              />
+            </div>
+          </div>
+          <div className="flex-1 space-y-1.5">
+            <Label className="text-sm">CVV</Label>
+            <div className="p-3 rounded-md border border-zinc-700 bg-zinc-900" data-testid="input-card-cvc">
+              <CardCvcElement
+                options={{
+                  style: {
+                    base: {
+                      fontSize: "14px",
+                      color: "#e4e4e7",
+                      "::placeholder": { color: "#71717a" },
+                    },
+                  },
+                }}
+              />
+            </div>
+          </div>
+        </div>
       </div>
       <Button type="submit" disabled={!stripe || loading} className="w-full" data-testid="button-save-card">
         {loading ? "Processing..." : "Add Card"}

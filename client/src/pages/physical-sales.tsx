@@ -431,9 +431,12 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
     pocEmail: editData?.pocEmail || "",
     facilitySchedule: editData?.facilitySchedule || "",
     cleaningSchedule: (editData?.cleaningSchedule as CleaningScheduleEntry[] | null) || [] as CleaningScheduleEntry[],
+    customSchedule: editData?.customSchedule || "",
+    useCustomSchedule: !!(editData?.customSchedule),
     pcaSummary: editData?.pcaSummary || "",
     priceQuote: editData?.priceQuote?.toString() || "",
     quoteDetails: editData?.quoteDetails || "",
+    quotes: (editData?.quotes as {label: string, amount: number}[] | null) || [{label: "", amount: 0}],
     meetingDate: editData?.meetingDate || "",
     internalNotes: editData?.internalNotes || "",
     status: editData?.status || "draft",
@@ -463,10 +466,15 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
+      const validQuotes = form.quotes.filter((q: any) => q.label.trim() && q.amount > 0);
+      const { useCustomSchedule, ...formData } = form;
       const body = {
-        ...form,
-        priceQuote: form.priceQuote ? parseFloat(form.priceQuote) : null,
+        ...formData,
+        priceQuote: validQuotes.length > 0 ? validQuotes[0].amount : (form.priceQuote ? parseFloat(form.priceQuote) : null),
         quoteDetails: form.quoteDetails || null,
+        quotes: validQuotes.length > 0 ? validQuotes : null,
+        customSchedule: useCustomSchedule ? form.customSchedule : null,
+        cleaningSchedule: useCustomSchedule ? [] : form.cleaningSchedule,
         salespersonUserId: form.salespersonUserId ? Number(form.salespersonUserId) : userId,
         areas: areas
           .filter(a => a.areaName.trim())
@@ -600,23 +608,101 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
               </div>
             </div>
             <div className="space-y-2">
-              <Label>Cleaning Schedule</Label>
-              <p className="text-xs text-muted-foreground">Select the days and how often cleaning is requested</p>
-              <SchedulePicker
-                schedule={form.cleaningSchedule as CleaningScheduleEntry[]}
-                onChange={(s) => setForm(prev => ({ ...prev, cleaningSchedule: s }))}
-              />
+              <div className="flex items-center justify-between">
+                <Label>Cleaning Schedule</Label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="toggle-schedule-type"
+                    className={`px-3 py-1 rounded-md text-xs font-medium transition-colors border ${!form.useCustomSchedule ? "bg-primary text-primary-foreground border-primary" : "bg-muted/50 text-muted-foreground border-border hover:bg-muted"}`}
+                    onClick={() => setForm(prev => ({ ...prev, useCustomSchedule: false }))}
+                  >
+                    Standard
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="toggle-custom-schedule"
+                    className={`px-3 py-1 rounded-md text-xs font-medium transition-colors border ${form.useCustomSchedule ? "bg-primary text-primary-foreground border-primary" : "bg-muted/50 text-muted-foreground border-border hover:bg-muted"}`}
+                    onClick={() => setForm(prev => ({ ...prev, useCustomSchedule: true }))}
+                  >
+                    Custom
+                  </button>
+                </div>
+              </div>
+              {form.useCustomSchedule ? (
+                <div className="space-y-1">
+                  <p className="text-xs text-muted-foreground">Enter a custom cleaning schedule for unconventional arrangements</p>
+                  <Textarea
+                    value={form.customSchedule}
+                    onChange={e => setForm(prev => ({ ...prev, customSchedule: e.target.value }))}
+                    rows={3}
+                    placeholder="e.g., Mon/Wed/Fri mornings, every other Saturday afternoon, first Tuesday of each month..."
+                    data-testid="input-custom-schedule"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <p className="text-xs text-muted-foreground">Select the days and how often cleaning is requested</p>
+                  <SchedulePicker
+                    schedule={form.cleaningSchedule as CleaningScheduleEntry[]}
+                    onChange={(s) => setForm(prev => ({ ...prev, cleaningSchedule: s }))}
+                  />
+                </div>
+              )}
             </div>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader><CardTitle className="text-lg flex items-center gap-2"><DollarSign className="w-5 h-5" /> Quote</CardTitle></CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label>Price Quote ($)</Label>
-              <Input type="number" step="0.01" value={form.priceQuote} onChange={e => updateForm("priceQuote", e.target.value)} placeholder="e.g., 2500.00" data-testid="input-price-quote" />
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-lg flex items-center gap-2"><DollarSign className="w-5 h-5" /> Quotes</CardTitle>
+              <Button type="button" variant="outline" size="sm" onClick={() => setForm(prev => ({ ...prev, quotes: [...prev.quotes, {label: "", amount: 0}] }))} data-testid="button-add-quote">
+                <Plus className="w-4 h-4 mr-1" /> Add Quote
+              </Button>
             </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-xs text-muted-foreground">Add multiple pricing options (e.g., different day frequencies). The first quote is used as the primary price.</p>
+            {form.quotes.map((q: any, idx: number) => (
+              <div key={idx} className="flex items-start gap-2 p-3 rounded-md bg-muted/30 border" data-testid={`quote-entry-${idx}`}>
+                <div className="flex-1 space-y-2">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Description</Label>
+                    <Input
+                      value={q.label}
+                      onChange={e => {
+                        const updated = [...form.quotes];
+                        updated[idx] = { ...updated[idx], label: e.target.value };
+                        setForm(prev => ({ ...prev, quotes: updated }));
+                      }}
+                      placeholder="e.g., 3 days/week, 5 days/week, Full service..."
+                      data-testid={`input-quote-label-${idx}`}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Amount ($)</Label>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      value={q.amount || ""}
+                      onChange={e => {
+                        const updated = [...form.quotes];
+                        updated[idx] = { ...updated[idx], amount: parseFloat(e.target.value) || 0 };
+                        setForm(prev => ({ ...prev, quotes: updated }));
+                      }}
+                      placeholder="e.g., 2500.00"
+                      data-testid={`input-quote-amount-${idx}`}
+                    />
+                  </div>
+                </div>
+                {form.quotes.length > 1 && (
+                  <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0 mt-5" onClick={() => setForm(prev => ({ ...prev, quotes: prev.quotes.filter((_: any, i: number) => i !== idx) }))} data-testid={`button-remove-quote-${idx}`}>
+                    <X className="w-4 h-4" />
+                  </Button>
+                )}
+              </div>
+            ))}
             <div className="space-y-2">
               <Label>Quote Details / Breakdown</Label>
               <Textarea value={form.quoteDetails} onChange={e => updateForm("quoteDetails", e.target.value)} rows={4} placeholder="Itemized breakdown, payment terms, included services, exclusions..." data-testid="input-quote-details" />
@@ -941,14 +1027,25 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
                 <DetailRow label="Sales Representative" value={salespersonName} icon={<User className="w-3.5 h-3.5" />} />
                 {fullAddress && <DetailRow label="Address" value={fullAddress} icon={<MapPin className="w-3.5 h-3.5" />} />}
                 {data.facilitySchedule && <DetailRow label="Facility Schedule" value={data.facilitySchedule} icon={<Clock className="w-3.5 h-3.5" />} />}
-                {data.cleaningSchedule && Array.isArray(data.cleaningSchedule) && data.cleaningSchedule.length > 0 && (
+                {data.customSchedule && (
+                  <DetailRow label="Cleaning Schedule (Custom)" value={data.customSchedule} />
+                )}
+                {!data.customSchedule && data.cleaningSchedule && Array.isArray(data.cleaningSchedule) && data.cleaningSchedule.length > 0 && (
                   <DetailRow label="Cleaning Schedule" value={data.cleaningSchedule.map((s: CleaningScheduleEntry) => {
                     const cadenceLabel = CADENCE_OPTIONS.find(o => o.value === s.cadence)?.label || s.cadence;
                     return `${s.day} (${cadenceLabel})`;
                   }).join(", ")} />
                 )}
                 {data.meetingDate && <DetailRow label="Meeting Date" value={data.meetingDate} icon={<Calendar className="w-3.5 h-3.5" />} />}
-                {data.priceQuote != null && <DetailRow label="Price Quote" value={formatCurrency(data.priceQuote)} />}
+                {data.quotes && Array.isArray(data.quotes) && data.quotes.length > 0 ? (
+                  <>
+                    {data.quotes.map((q: any, idx: number) => (
+                      <DetailRow key={idx} label={q.label || `Quote ${idx + 1}`} value={formatCurrency(q.amount)} />
+                    ))}
+                  </>
+                ) : (
+                  data.priceQuote != null && <DetailRow label="Price Quote" value={formatCurrency(data.priceQuote)} />
+                )}
                 {data.quoteDetails && <DetailRow label="Quote Details" value={data.quoteDetails} />}
               </dl>
             </CardContent>

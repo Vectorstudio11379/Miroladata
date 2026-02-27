@@ -387,9 +387,11 @@ export const physicalSalesWalkthroughs = pgTable("physical_sales_walkthroughs", 
   pocEmail: text("poc_email"),
   facilitySchedule: text("facility_schedule"),
   cleaningSchedule: jsonb("cleaning_schedule").$type<CleaningScheduleEntry[]>(),
+  customSchedule: text("custom_schedule"),
   pcaSummary: text("pca_summary"),
   priceQuote: real("price_quote"),
   quoteDetails: text("quote_details"),
+  quotes: jsonb("quotes").$type<{label: string, amount: number}[]>(),
   status: walkthroughStatusEnum("status").notNull().default("draft"),
   meetingDate: text("meeting_date"),
   meetingTime: text("meeting_time"),
@@ -1401,3 +1403,16 @@ export const hrInterviews = pgTable("hr_interviews", {
 export const insertHrInterviewSchema = createInsertSchema(hrInterviews).omit({ id: true, createdAt: true, aiStatus: true });
 export type HrInterview = typeof hrInterviews.$inferSelect;
 export type InsertHrInterview = z.infer<typeof insertHrInterviewSchema>;
+
+export const userPreferences = pgTable("user_preferences", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull().unique(),
+  notificationSoundEnabled: boolean("notification_sound_enabled").notNull().default(true),
+  notificationSoundType: text("notification_sound_type").notNull().default("bell"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertUserPreferencesSchema = createInsertSchema(userPreferences).omit({ id: true, createdAt: true, updatedAt: true });
+export type UserPreference = typeof userPreferences.$inferSelect;
+export type InsertUserPreference = z.infer<typeof insertUserPreferencesSchema>;

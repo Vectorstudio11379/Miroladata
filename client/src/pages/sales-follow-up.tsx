@@ -100,6 +100,7 @@ const OUTCOME_COLORS: Record<string, string> = {
 
 const STATUS_MAP: Record<string, { label: string; color: string }> = {
   draft: { label: "Draft", color: "bg-gray-500" },
+  proposal_ready: { label: "Proposal Complete", color: "bg-red-600" },
   proposal_generated: { label: "Proposal Generated", color: "bg-blue-500" },
   sent: { label: "Sent", color: "bg-yellow-500" },
   won: { label: "Won", color: "bg-green-500" },
