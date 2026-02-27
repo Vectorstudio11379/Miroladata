@@ -193,7 +193,7 @@ export function subscribeToJob(
   };
 }
 
-const ZIP_CONCURRENCY = 3;
+const ZIP_CONCURRENCY = 10;
 
 export async function runJob(jobId: string): Promise<void> {
   const job = jobs.get(jobId);
