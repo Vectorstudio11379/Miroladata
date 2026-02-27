@@ -1389,6 +1389,7 @@ export const hrInterviews = pgTable("hr_interviews", {
   candidateName: text("candidate_name").notNull(),
   candidateAge: integer("candidate_age"),
   candidateGender: text("candidate_gender"),
+  candidateCountry: text("candidate_country"),
   candidateCity: text("candidate_city"),
   candidateState: text("candidate_state"),
   candidatePhone: text("candidate_phone"),

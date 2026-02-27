@@ -57,6 +57,7 @@ interface HrChunkedUploadSession {
   candidateName: string;
   candidateAge: string;
   candidateGender: string;
+  candidateCountry: string;
   candidateCity: string;
   candidateState: string;
   candidatePhone: string;
@@ -10040,7 +10041,7 @@ ${signature}`;
       const file = req.file;
       if (!file) return res.status(400).json({ message: "No video file uploaded" });
 
-      const { candidateName, candidateAge, candidateGender, candidateCity, candidateState, candidatePhone, candidateEmail, position, notes } = req.body;
+      const { candidateName, candidateAge, candidateGender, candidateCountry, candidateCity, candidateState, candidatePhone, candidateEmail, position, notes } = req.body;
       if (!candidateName) {
         try { fs.unlinkSync(file.path); } catch {}
         return res.status(400).json({ message: "Candidate name is required" });
@@ -10059,6 +10060,7 @@ ${signature}`;
         candidateName: String(candidateName),
         candidateAge: candidateAge ? parseInt(String(candidateAge)) : null,
         candidateGender: candidateGender ? String(candidateGender) : null,
+        candidateCountry: candidateCountry ? String(candidateCountry) : null,
         candidateCity: candidateCity ? String(candidateCity) : null,
         candidateState: candidateState ? String(candidateState) : null,
         candidatePhone: candidatePhone ? String(candidatePhone) : null,
@@ -10172,11 +10174,12 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
       const interview = await storage.getHrInterview(id);
       if (!interview) return res.status(404).json({ message: "Interview not found" });
 
-      const { candidateName, candidateAge, candidateGender, candidateCity, candidateState, candidatePhone, candidateEmail, position, notes } = req.body;
+      const { candidateName, candidateAge, candidateGender, candidateCountry, candidateCity, candidateState, candidatePhone, candidateEmail, position, notes } = req.body;
       const updates: any = {};
       if (candidateName !== undefined) updates.candidateName = candidateName;
       if (candidateAge !== undefined) updates.candidateAge = candidateAge ? parseInt(String(candidateAge)) : null;
       if (candidateGender !== undefined) updates.candidateGender = candidateGender || null;
+      if (candidateCountry !== undefined) updates.candidateCountry = candidateCountry || null;
       if (candidateCity !== undefined) updates.candidateCity = candidateCity || null;
       if (candidateState !== undefined) updates.candidateState = candidateState || null;
       if (candidatePhone !== undefined) updates.candidatePhone = candidatePhone || null;
@@ -10220,7 +10223,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
       if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
         return res.status(403).json({ message: "No access to HR Interviews" });
       }
-      const { fileName, fileSize, totalChunks, candidateName, candidateAge, candidateGender, candidateCity, candidateState, candidatePhone, candidateEmail, position, notes } = req.body;
+      const { fileName, fileSize, totalChunks, candidateName, candidateAge, candidateGender, candidateCountry, candidateCity, candidateState, candidatePhone, candidateEmail, position, notes } = req.body;
       if (!fileName || !fileSize || !totalChunks) return res.status(400).json({ message: "Missing required fields" });
       if (!candidateName) return res.status(400).json({ message: "Candidate name is required" });
 
@@ -10238,6 +10241,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
         candidateName: String(candidateName),
         candidateAge: candidateAge ? String(candidateAge) : "",
         candidateGender: candidateGender ? String(candidateGender) : "",
+        candidateCountry: candidateCountry ? String(candidateCountry) : "",
         candidateCity: candidateCity ? String(candidateCity) : "",
         candidateState: candidateState ? String(candidateState) : "",
         candidatePhone: candidatePhone ? String(candidatePhone) : "",
@@ -10354,6 +10358,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
         candidateName: session.candidateName,
         candidateAge: session.candidateAge ? parseInt(session.candidateAge) : null,
         candidateGender: session.candidateGender || null,
+        candidateCountry: session.candidateCountry || null,
         candidateCity: session.candidateCity || null,
         candidateState: session.candidateState || null,
         candidatePhone: session.candidatePhone || null,

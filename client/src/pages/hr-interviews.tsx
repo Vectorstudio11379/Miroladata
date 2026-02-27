@@ -27,6 +27,25 @@ const US_STATES = [
   "Virginia","Washington","West Virginia","Wisconsin","Wyoming"
 ];
 
+const NIGERIAN_STATES = [
+  "Abia","Adamawa","Akwa Ibom","Anambra","Bauchi","Bayelsa","Benue","Borno",
+  "Cross River","Delta","Ebonyi","Edo","Ekiti","Enugu","FCT","Gombe","Imo",
+  "Jigawa","Kaduna","Kano","Katsina","Kebbi","Kogi","Kwara","Lagos","Nasarawa",
+  "Niger","Ogun","Ondo","Osun","Oyo","Plateau","Rivers","Sokoto","Taraba",
+  "Yobe","Zamfara"
+];
+
+const COUNTRY_OPTIONS = [
+  { value: "USA", label: "United States" },
+  { value: "Nigeria", label: "Nigeria" },
+];
+
+function getStatesForCountry(country: string) {
+  if (country === "Nigeria") return NIGERIAN_STATES;
+  if (country === "USA") return US_STATES;
+  return [];
+}
+
 const GENDER_OPTIONS = ["Male", "Female", "Other", "Prefer not to say"];
 
 function AiStatusBadge({ status }: { status: string }) {
@@ -57,13 +76,13 @@ export default function HrInterviewsPage() {
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadForm, setUploadForm] = useState({
     candidateName: "", candidateAge: "", candidateGender: "",
-    candidateCity: "", candidateState: "", candidatePhone: "",
+    candidateCountry: "", candidateCity: "", candidateState: "", candidatePhone: "",
     candidateEmail: "", position: "", notes: "",
   });
 
   const [editForm, setEditForm] = useState({
     candidateName: "", candidateAge: "", candidateGender: "",
-    candidateCity: "", candidateState: "", candidatePhone: "",
+    candidateCountry: "", candidateCity: "", candidateState: "", candidatePhone: "",
     candidateEmail: "", position: "", notes: "",
   });
 
@@ -174,7 +193,7 @@ export default function HrInterviewsPage() {
       setShowUpload(false);
       setUploadFile(null);
       setUploadProgress(null);
-      setUploadForm({ candidateName: "", candidateAge: "", candidateGender: "", candidateCity: "", candidateState: "", candidatePhone: "", candidateEmail: "", position: "", notes: "" });
+      setUploadForm({ candidateName: "", candidateAge: "", candidateGender: "", candidateCountry: "", candidateCity: "", candidateState: "", candidatePhone: "", candidateEmail: "", position: "", notes: "" });
       toast({ title: "Interview uploaded", description: "AI transcription has started in the background." });
     },
     onError: (err: Error) => {
@@ -215,6 +234,7 @@ export default function HrInterviewsPage() {
       candidateName: interview.candidateName || "",
       candidateAge: interview.candidateAge?.toString() || "",
       candidateGender: interview.candidateGender || "",
+      candidateCountry: interview.candidateCountry || "",
       candidateCity: interview.candidateCity || "",
       candidateState: interview.candidateState || "",
       candidatePhone: interview.candidatePhone || "",
@@ -258,7 +278,10 @@ export default function HrInterviewsPage() {
           <SelectTrigger data-testid="select-filter-state"><SelectValue placeholder="Filter by state" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All States</SelectItem>
-            {US_STATES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+            <SelectItem value="__sep_us" disabled>— United States —</SelectItem>
+            {US_STATES.map(s => <SelectItem key={`us-${s}`} value={s}>{s}</SelectItem>)}
+            <SelectItem value="__sep_ng" disabled>— Nigeria —</SelectItem>
+            {NIGERIAN_STATES.map(s => <SelectItem key={`ng-${s}`} value={s}>{s}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={filterPosition} onValueChange={v => setFilterPosition(v === "all" ? "" : v)}>
@@ -311,10 +334,10 @@ export default function HrInterviewsPage() {
                       <div className="flex items-center gap-3 text-sm text-muted-foreground mt-1 flex-wrap">
                         {interview.candidateGender && <span>{interview.candidateGender}</span>}
                         {interview.candidateAge && <span>Age {interview.candidateAge}</span>}
-                        {(interview.candidateCity || interview.candidateState) && (
+                        {(interview.candidateCity || interview.candidateState || interview.candidateCountry) && (
                           <span className="flex items-center gap-1">
                             <MapPin className="w-3 h-3" />
-                            {[interview.candidateCity, interview.candidateState].filter(Boolean).join(", ")}
+                            {[interview.candidateCity, interview.candidateState, interview.candidateCountry].filter(Boolean).join(", ")}
                           </span>
                         )}
                         <span>{new Date(interview.createdAt).toLocaleDateString()}</span>
@@ -348,10 +371,10 @@ export default function HrInterviewsPage() {
                           {interview.candidateEmail && (
                             <div className="flex items-center gap-1"><Mail className="w-3 h-3 text-muted-foreground" /> {interview.candidateEmail}</div>
                           )}
-                          {(interview.candidateCity || interview.candidateState) && (
+                          {(interview.candidateCity || interview.candidateState || interview.candidateCountry) && (
                             <div className="flex items-center gap-1 col-span-2">
                               <MapPin className="w-3 h-3 text-muted-foreground" />
-                              {[interview.candidateCity, interview.candidateState].filter(Boolean).join(", ")}
+                              {[interview.candidateCity, interview.candidateState, interview.candidateCountry].filter(Boolean).join(", ")}
                             </div>
                           )}
                         </div>
@@ -454,6 +477,15 @@ export default function HrInterviewsPage() {
                 </Select>
               </div>
             </div>
+            <div>
+              <Label>Country</Label>
+              <Select value={uploadForm.candidateCountry} onValueChange={v => setUploadForm(f => ({ ...f, candidateCountry: v, candidateState: "" }))}>
+                <SelectTrigger data-testid="select-candidate-country" className="mt-1"><SelectValue placeholder="Select country" /></SelectTrigger>
+                <SelectContent>
+                  {COUNTRY_OPTIONS.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label>City</Label>
@@ -463,9 +495,9 @@ export default function HrInterviewsPage() {
               <div>
                 <Label>State</Label>
                 <Select value={uploadForm.candidateState} onValueChange={v => setUploadForm(f => ({ ...f, candidateState: v }))}>
-                  <SelectTrigger data-testid="select-candidate-state" className="mt-1"><SelectValue placeholder="Select" /></SelectTrigger>
+                  <SelectTrigger data-testid="select-candidate-state" className="mt-1"><SelectValue placeholder={uploadForm.candidateCountry ? "Select state" : "Select country first"} /></SelectTrigger>
                   <SelectContent>
-                    {US_STATES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                    {getStatesForCountry(uploadForm.candidateCountry).map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
@@ -541,6 +573,15 @@ export default function HrInterviewsPage() {
                 </Select>
               </div>
             </div>
+            <div>
+              <Label>Country</Label>
+              <Select value={editForm.candidateCountry} onValueChange={v => setEditForm(f => ({ ...f, candidateCountry: v, candidateState: "" }))}>
+                <SelectTrigger data-testid="select-edit-candidate-country" className="mt-1"><SelectValue placeholder="Select country" /></SelectTrigger>
+                <SelectContent>
+                  {COUNTRY_OPTIONS.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label>City</Label>
@@ -550,9 +591,9 @@ export default function HrInterviewsPage() {
               <div>
                 <Label>State</Label>
                 <Select value={editForm.candidateState} onValueChange={v => setEditForm(f => ({ ...f, candidateState: v }))}>
-                  <SelectTrigger data-testid="select-edit-candidate-state" className="mt-1"><SelectValue placeholder="Select" /></SelectTrigger>
+                  <SelectTrigger data-testid="select-edit-candidate-state" className="mt-1"><SelectValue placeholder={editForm.candidateCountry ? "Select state" : "Select country first"} /></SelectTrigger>
                   <SelectContent>
-                    {US_STATES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                    {getStatesForCountry(editForm.candidateCountry).map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
