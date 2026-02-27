@@ -107,8 +107,8 @@ function SchedulePicker({ schedule, onChange }: {
 
 const STATUS_MAP: Record<string, { label: string; color: string }> = {
   draft: { label: "Draft", color: "bg-gray-500" },
-  proposal_ready: { label: "Proposal Complete", color: "bg-green-600" },
-  proposal_generated: { label: "Proposal Complete", color: "bg-green-600" },
+  proposal_ready: { label: "Proposal Complete", color: "bg-red-600" },
+  proposal_generated: { label: "Proposal Complete", color: "bg-red-600" },
   sent: { label: "Sent", color: "bg-yellow-500" },
   won: { label: "Won", color: "bg-green-500" },
   lost: { label: "Lost", color: "bg-red-500" },
