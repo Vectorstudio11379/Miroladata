@@ -174,6 +174,8 @@ export interface IStorage {
   getAllCleaningJobRows(jobId: number): Promise<CleaningJobRow[]>;
   updateCleaningJobRow(id: number, data: Partial<CleaningJobRow>): Promise<CleaningJobRow | undefined>;
   deleteCleaningJobRows(jobId: number): Promise<void>;
+  deleteCleaningJobRow(jobId: number, rowId: number): Promise<void>;
+  deleteCleaningJobRowsByBucket(jobId: number, bucket: string): Promise<number>;
 
   getBusinessTypeKeywords(): Promise<BusinessTypeKeyword[]>;
   getBusinessTypeKeyword(businessType: string): Promise<BusinessTypeKeyword | undefined>;
@@ -951,6 +953,37 @@ export class DatabaseStorage implements IStorage {
 
   async deleteCleaningJobRows(jobId: number): Promise<void> {
     await db.delete(cleaningJobRows).where(eq(cleaningJobRows.jobId, jobId));
+  }
+
+  async deleteCleaningJobRow(jobId: number, rowId: number): Promise<void> {
+    await db.delete(cleaningJobRows).where(and(eq(cleaningJobRows.id, rowId), eq(cleaningJobRows.jobId, jobId)));
+  }
+
+  async deleteCleaningJobRowsByBucket(jobId: number, bucket: string): Promise<number> {
+    const baseCondition = eq(cleaningJobRows.jobId, jobId);
+
+    if (bucket === "flagged") {
+      const result = await db.delete(cleaningJobRows)
+        .where(and(baseCondition, eq(cleaningJobRows.resultStatus, "flagged")))
+        .returning({ id: cleaningJobRows.id });
+      return result.length;
+    }
+
+    let bucketFilter;
+    if (bucket === "wrong_business_type") {
+      bucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' IN ('wrong_business_type', 'needs_review_business_type'))`;
+    } else if (bucket === "wrong_state") {
+      bucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE 'wrong_state%')`;
+    } else if (bucket === "duplicate") {
+      bucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE '%duplicate%')`;
+    } else {
+      return 0;
+    }
+
+    const result = await db.delete(cleaningJobRows)
+      .where(and(baseCondition, eq(cleaningJobRows.resultStatus, "flagged"), bucketFilter))
+      .returning({ id: cleaningJobRows.id });
+    return result.length;
   }
 
   async getBusinessTypeKeywords(): Promise<BusinessTypeKeyword[]> {

@@ -2387,6 +2387,67 @@ export async function registerRoutes(
     res.json({ ok: true });
   });
 
+  app.delete("/api/cleaner/jobs/:id/rows/bulk/:bucket", requireVirtualAccess("TOOLS", "sheet_cleaner", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const job = await storage.getCleaningJob(Number(req.params.id));
+      if (!job) return res.status(404).json({ message: "Job not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && job.createdById !== req.session.userId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      const { bucket } = req.params;
+      if (!["flagged", "wrong_state", "duplicate", "wrong_business_type"].includes(bucket)) {
+        return res.status(400).json({ message: "Invalid bucket type" });
+      }
+
+      const deleted = await storage.deleteCleaningJobRowsByBucket(job.id, bucket);
+      const counts = await storage.getCleaningJobBucketCounts(job.id);
+      const totalRows = counts.clean + counts.flagged;
+
+      await storage.updateCleaningJob(job.id, {
+        totalRows,
+        cleanRows: counts.clean,
+        flaggedRows: counts.flagged,
+        duplicatesCount: counts.duplicates,
+        wrongStateCount: counts.wrongState,
+        wrongBusinessCount: counts.wrongBusiness,
+      } as any);
+
+      res.json({ deleted, counts, totalRows });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/cleaner/jobs/:id/rows/:rowId", requireVirtualAccess("TOOLS", "sheet_cleaner", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const job = await storage.getCleaningJob(Number(req.params.id));
+      if (!job) return res.status(404).json({ message: "Job not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && job.createdById !== req.session.userId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      await storage.deleteCleaningJobRow(job.id, Number(req.params.rowId));
+      const counts = await storage.getCleaningJobBucketCounts(job.id);
+      const totalRows = counts.clean + counts.flagged;
+
+      await storage.updateCleaningJob(job.id, {
+        totalRows,
+        cleanRows: counts.clean,
+        flaggedRows: counts.flagged,
+        duplicatesCount: counts.duplicates,
+        wrongStateCount: counts.wrongState,
+        wrongBusinessCount: counts.wrongBusiness,
+      } as any);
+
+      res.json({ counts, totalRows });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.post("/api/cleaner/jobs/:id/save", requireVirtualAccess("TOOLS", "sheet_cleaner", "EDIT"), async (req: Request, res: Response) => {
     try {
       const job = await storage.getCleaningJob(Number(req.params.id));

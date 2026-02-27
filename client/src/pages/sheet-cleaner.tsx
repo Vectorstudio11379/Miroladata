@@ -11,10 +11,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import {
   Sparkles, Upload, Settings2, Play, Eye, Save,
   FileSpreadsheet, AlertTriangle, CheckCircle2, Copy,
-  MapPin, Building2, Trash2, ArrowLeft, Loader2, ChevronLeft, ChevronRight
+  MapPin, Building2, Trash2, ArrowLeft, Loader2, ChevronLeft, ChevronRight, X
 } from "lucide-react";
 import type { CleaningJob, CleaningJobRow, Table as TableType } from "@shared/schema";
 
@@ -504,15 +505,15 @@ function RunningStep({ jobId, onComplete }: { jobId: number; onComplete: () => v
     },
     onSuccess: () => {
       queryClient.removeQueries({ queryKey: ["/api/cleaner/jobs", jobId, "rows"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/cleaner/jobs", jobId] });
+      queryClient.removeQueries({ queryKey: ["/api/cleaner/jobs", jobId] });
+      queryClient.removeQueries({ queryKey: [`/api/cleaner/jobs/${jobId}/counts`] });
       queryClient.invalidateQueries({ queryKey: ["/api/cleaner/jobs"] });
-      queryClient.invalidateQueries({ queryKey: [`/api/cleaner/jobs/${jobId}/counts`] });
       onComplete();
     },
     onError: (err: any) => {
       queryClient.removeQueries({ queryKey: ["/api/cleaner/jobs", jobId, "rows"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/cleaner/jobs", jobId] });
-      queryClient.invalidateQueries({ queryKey: [`/api/cleaner/jobs/${jobId}/counts`] });
+      queryClient.removeQueries({ queryKey: ["/api/cleaner/jobs", jobId] });
+      queryClient.removeQueries({ queryKey: [`/api/cleaner/jobs/${jobId}/counts`] });
       onComplete();
     },
   });
@@ -538,15 +539,22 @@ function RunningStep({ jobId, onComplete }: { jobId: number; onComplete: () => v
 function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => void; onRerun: () => void }) {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
-  const { data: job, isLoading: jobLoading } = useQuery<CleaningJob>({ queryKey: ["/api/cleaner/jobs", jobId] });
+  const { data: job, isLoading: jobLoading } = useQuery<CleaningJob>({
+    queryKey: ["/api/cleaner/jobs", jobId],
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
   const { data: liveCounts } = useQuery<{ clean: number; flagged: number; wrongState: number; duplicates: number; wrongBusiness: number }>({
     queryKey: [`/api/cleaner/jobs/${jobId}/counts`],
     enabled: !!job && job.status === "completed",
+    staleTime: 0,
+    refetchOnMount: "always",
   });
   const [viewFilter, setViewFilter] = useState<string>("all");
   const [bucketFilter, setBucketFilter] = useState<string>("");
   const [page, setPage] = useState(1);
-  const pageSize = 50;
+  const pageSize = 1000;
+  const [bulkDeleteTarget, setBulkDeleteTarget] = useState<string | null>(null);
 
   const rowsQueryKey = ["/api/cleaner/jobs", jobId, "rows", viewFilter, bucketFilter, page];
   const { data: rowsData, isLoading: rowsLoading } = useQuery<{
@@ -605,6 +613,49 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
     },
   });
 
+  const invalidateAll = () => {
+    queryClient.invalidateQueries({ queryKey: ["/api/cleaner/jobs", jobId, "rows"] });
+    queryClient.invalidateQueries({ queryKey: [`/api/cleaner/jobs/${jobId}/counts`] });
+    queryClient.invalidateQueries({ queryKey: ["/api/cleaner/jobs", jobId] });
+  };
+
+  const removeRowMutation = useMutation({
+    mutationFn: async (rowId: number) => {
+      const res = await apiRequest("DELETE", `/api/cleaner/jobs/${jobId}/rows/${rowId}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      invalidateAll();
+      toast({ title: "Row removed" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Failed to remove row", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const bulkRemoveMutation = useMutation({
+    mutationFn: async (bucket: string) => {
+      const res = await apiRequest("DELETE", `/api/cleaner/jobs/${jobId}/rows/bulk/${bucket}`);
+      return res.json();
+    },
+    onSuccess: (data: any) => {
+      invalidateAll();
+      setBulkDeleteTarget(null);
+      toast({ title: "Rows removed", description: `${data.deleted} rows removed` });
+    },
+    onError: (err: any) => {
+      toast({ title: "Failed to remove rows", description: err.message, variant: "destructive" });
+      setBulkDeleteTarget(null);
+    },
+  });
+
+  const bulkDeleteLabels: Record<string, string> = {
+    flagged: "All Flagged Rows",
+    wrong_state: "All Wrong State Rows",
+    duplicate: "All Duplicate Rows",
+    wrong_business_type: "All Wrong Business Type Rows",
+  };
+
   if (jobLoading) {
     return <div className="p-3 sm:p-4 md:p-6 max-w-5xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
   }
@@ -641,7 +692,7 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <StatCard label="Total Rows" value={job.totalRows ?? 0} icon={<FileSpreadsheet className="w-4 h-4" />} />
+        <StatCard label="Total Rows" value={liveCounts ? (liveCounts.clean + liveCounts.flagged) : (job.totalRows ?? 0)} icon={<FileSpreadsheet className="w-4 h-4" />} />
         <StatCard label="Clean" value={liveCounts?.clean ?? job.cleanRows ?? 0} icon={<CheckCircle2 className="w-4 h-4 text-green-500" />} color="text-green-500" />
         <StatCard label="Flagged" value={liveCounts?.flagged ?? job.flaggedRows ?? 0} icon={<AlertTriangle className="w-4 h-4 text-red-500" />} color="text-red-500" />
       </div>
@@ -653,7 +704,7 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
           onClick={() => { setViewFilter("all"); setBucketFilter(""); setPage(1); }}
           data-testid="filter-all"
         >
-          All ({job.totalRows ?? 0})
+          All ({liveCounts ? (liveCounts.clean + liveCounts.flagged) : (job.totalRows ?? 0)})
         </Button>
         <Button
           size="sm"
@@ -705,6 +756,34 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
         </Button>
       </div>
 
+      {liveCounts && liveCounts.flagged > 0 && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-sm text-muted-foreground font-medium mr-1">Remove:</span>
+          {liveCounts.duplicates > 0 && (
+            <Button size="sm" variant="outline" className="text-blue-500 border-blue-500/30 hover:bg-blue-500/10"
+              onClick={() => setBulkDeleteTarget("duplicate")} data-testid="button-remove-duplicates">
+              <Trash2 className="w-3 h-3 mr-1" />All Duplicates ({liveCounts.duplicates})
+            </Button>
+          )}
+          {liveCounts.wrongState > 0 && (
+            <Button size="sm" variant="outline" className="text-orange-500 border-orange-500/30 hover:bg-orange-500/10"
+              onClick={() => setBulkDeleteTarget("wrong_state")} data-testid="button-remove-wrong-state">
+              <Trash2 className="w-3 h-3 mr-1" />All Wrong State ({liveCounts.wrongState})
+            </Button>
+          )}
+          {liveCounts.wrongBusiness > 0 && (
+            <Button size="sm" variant="outline" className="text-purple-500 border-purple-500/30 hover:bg-purple-500/10"
+              onClick={() => setBulkDeleteTarget("wrong_business_type")} data-testid="button-remove-wrong-business">
+              <Trash2 className="w-3 h-3 mr-1" />All Wrong Business ({liveCounts.wrongBusiness})
+            </Button>
+          )}
+          <Button size="sm" variant="outline" className="text-red-500 border-red-500/30 hover:bg-red-500/10"
+            onClick={() => setBulkDeleteTarget("flagged")} data-testid="button-remove-all-flagged">
+            <Trash2 className="w-3 h-3 mr-1" />All Flagged ({liveCounts.flagged})
+          </Button>
+        </div>
+      )}
+
       <Card className="overflow-hidden">
         <div
           className="overflow-x-auto border-b border-border"
@@ -716,7 +795,7 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
           }}
           data-testid="top-scrollbar"
         >
-          <div style={{ height: "12px", minWidth: `${columns.length * 200 + 300}px` }} />
+          <div style={{ height: "12px", minWidth: `${columns.length * 200 + 350}px` }} />
         </div>
         <div
           className="overflow-x-auto"
@@ -727,9 +806,10 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
             if (sibling) sibling.scrollLeft = target.scrollLeft;
           }}
         >
-          <table className="text-sm" style={{ minWidth: `${columns.length * 200 + 300}px` }} data-testid="table-cleaner-results">
+          <table className="text-sm" style={{ minWidth: `${columns.length * 200 + 350}px` }} data-testid="table-cleaner-results">
             <thead>
               <tr className="border-b bg-muted/50">
+                <th className="text-left p-3 font-medium" style={{ minWidth: "40px", width: "40px" }}></th>
                 <th className="text-left p-3 font-medium" style={{ minWidth: "50px", width: "50px" }}>#</th>
                 <th className="text-left p-3 font-medium" style={{ minWidth: "90px", width: "90px" }}>Status</th>
                 <th className="text-left p-3 font-medium" style={{ minWidth: "130px", width: "130px" }}>Issues</th>
@@ -742,18 +822,26 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
               {rowsLoading ? (
                 Array.from({ length: 10 }).map((_, i) => (
                   <tr key={i} className="border-b">
-                    <td colSpan={columns.length + 3} className="p-3"><Skeleton className="h-5 w-full" /></td>
+                    <td colSpan={columns.length + 4} className="p-3"><Skeleton className="h-5 w-full" /></td>
                   </tr>
                 ))
               ) : !rowsData?.rows?.length ? (
                 <tr>
-                  <td colSpan={columns.length + 3} className="p-8 text-center text-muted-foreground">
+                  <td colSpan={columns.length + 4} className="p-8 text-center text-muted-foreground">
                     No rows match the current filter
                   </td>
                 </tr>
               ) : (
                 rowsData.rows.map((row, idx) => (
                   <tr key={row.id} className="border-b hover:bg-muted/30" data-testid={`row-cleaner-${row.id}`}>
+                    <td className="p-2" style={{ minWidth: "40px" }}>
+                      <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-red-500"
+                        onClick={() => removeRowMutation.mutate(row.id)}
+                        disabled={removeRowMutation.isPending}
+                        data-testid={`button-remove-row-${row.id}`}>
+                        <X className="w-3.5 h-3.5" />
+                      </Button>
+                    </td>
                     <td className="p-3 text-muted-foreground" style={{ minWidth: "50px" }}>{(page - 1) * pageSize + idx + 1}</td>
                     <td className="p-3" style={{ minWidth: "90px" }}>
                       {row.resultStatus === "clean" ? (
@@ -890,6 +978,33 @@ function ResultsStep({ jobId, onBack, onRerun }: { jobId: number; onBack: () => 
           </Card>
         </div>
       )}
+
+      <Dialog open={bulkDeleteTarget !== null} onOpenChange={() => setBulkDeleteTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Remove {bulkDeleteLabels[bulkDeleteTarget || ""] || "Rows"}?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            This will permanently remove {bulkDeleteTarget === "flagged"
+              ? `all ${liveCounts?.flagged ?? 0} flagged rows`
+              : bulkDeleteTarget === "wrong_state"
+              ? `all ${liveCounts?.wrongState ?? 0} wrong state rows`
+              : bulkDeleteTarget === "duplicate"
+              ? `all ${liveCounts?.duplicates ?? 0} duplicate rows`
+              : `all ${liveCounts?.wrongBusiness ?? 0} wrong business type rows`
+            } from this cleaning job. This cannot be undone.
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBulkDeleteTarget(null)} data-testid="button-cancel-bulk-delete">Cancel</Button>
+            <Button variant="destructive"
+              onClick={() => bulkDeleteTarget && bulkRemoveMutation.mutate(bulkDeleteTarget)}
+              disabled={bulkRemoveMutation.isPending}
+              data-testid="button-confirm-bulk-delete">
+              {bulkRemoveMutation.isPending ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Removing...</> : <><Trash2 className="w-4 h-4 mr-2" />Remove</>}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
