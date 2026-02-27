@@ -36,6 +36,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **User Preferences:** A per-user preference system for notification sounds, accessible via a dedicated preferences page.
 -   **Daily Reports:** A Nigerian team daily report submission system with admin oversight and statistics.
 -   **HR Interviews Module:** Allows uploading interview recordings with candidate metadata, featuring AI transcription/summarization, and chunked uploads for large files to Object Storage.
+-   **HR Application Screener:** Multi-job applicant screening module supporting manual Google Sheets TSV paste import, repeatable batch imports, per-job question schema mapping, AI-powered 1-10 scoring with customizable rubrics, duplicate detection (email/phone), single-job and cross-job screening views, and comprehensive filtering (status, rating, location, gender, batch). Tables: `screener_jobs`, `screener_rubrics`, `screener_batches`, `screener_applicants`. Route: `/admin/application-screener`.
 -   **Alert Systems:** Zero-Booking Alert System and Setter Idle Alert System to notify about team performance.
 -   **Account Assignment:** Cleaning accounts can be assigned to either a Partner or a US Team Member.
 -   **Geo-Tagging for US Team Members:** US team members have geo-fenced Start/End Clean controls on assigned accounts.

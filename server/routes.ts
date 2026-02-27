@@ -10596,7 +10596,396 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
     }
   });
 
+  // ========================
+  // APPLICATION SCREENER
+  // ========================
+
+  app.get("/api/screener/jobs", requireAuth, async (req, res) => {
+    try {
+      const jobs = await storage.getScreenerJobs();
+      const jobsWithCounts = await Promise.all(jobs.map(async (job) => {
+        const applicantCount = await storage.getScreenerJobApplicantCount(job.id);
+        const batches = await storage.getScreenerBatches(job.id);
+        return { ...job, applicantCount, lastBatch: batches[0] || null };
+      }));
+      res.json(jobsWithCounts);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.post("/api/screener/jobs", requireAuth, async (req, res) => {
+    try {
+      const { jobTitle, jobStatus } = req.body;
+      if (!jobTitle) return res.status(400).json({ message: "Job title is required" });
+      const job = await storage.createScreenerJob({
+        jobTitle,
+        jobStatus: jobStatus || "Active",
+        createdById: req.session.userId!,
+      });
+      res.json(job);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.patch("/api/screener/jobs/:id", requireAuth, async (req, res) => {
+    try {
+      const job = await storage.updateScreenerJob(Number(req.params.id), req.body);
+      if (!job) return res.status(404).json({ message: "Job not found" });
+      res.json(job);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.get("/api/screener/jobs/:id", requireAuth, async (req, res) => {
+    try {
+      const job = await storage.getScreenerJob(Number(req.params.id));
+      if (!job) return res.status(404).json({ message: "Job not found" });
+      const applicantCount = await storage.getScreenerJobApplicantCount(job.id);
+      res.json({ ...job, applicantCount });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.get("/api/screener/jobs/:id/rubrics", requireAuth, async (req, res) => {
+    try {
+      const rubrics = await storage.getScreenerRubrics(Number(req.params.id));
+      res.json(rubrics);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.post("/api/screener/jobs/:id/rubrics", requireAuth, async (req, res) => {
+    try {
+      const jobId = Number(req.params.id);
+      const { rubricText } = req.body;
+      if (!rubricText) return res.status(400).json({ message: "Rubric text is required" });
+      const existing = await storage.getLatestRubric(jobId);
+      const rubricVersion = existing ? existing.rubricVersion + 1 : 1;
+      const rubric = await storage.createScreenerRubric({ jobId, rubricText, rubricVersion });
+      res.json(rubric);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.get("/api/screener/jobs/:id/batches", requireAuth, async (req, res) => {
+    try {
+      const batches = await storage.getScreenerBatches(Number(req.params.id));
+      res.json(batches);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.post("/api/screener/jobs/:id/import", requireAuth, async (req, res) => {
+    try {
+      const jobId = Number(req.params.id);
+      const { rows: tsvText, hasHeader, skipDuplicateIds } = req.body;
+      if (!tsvText) return res.status(400).json({ message: "No data provided" });
+
+      const job = await storage.getScreenerJob(jobId);
+      if (!job) return res.status(404).json({ message: "Job not found" });
+      if (!job.questionsSchema || !job.questionsSchema.length) {
+        return res.status(400).json({ message: "Job has no questions schema. Set up the form first." });
+      }
+
+      const lines = tsvText.split("\n").filter((l: string) => l.trim());
+      if (!lines.length) return res.status(400).json({ message: "No rows found" });
+
+      let dataLines = lines;
+      if (hasHeader) {
+        dataLines = lines.slice(1);
+      }
+
+      if (!dataLines.length) return res.status(400).json({ message: "No data rows found (only header)" });
+
+      const schema = job.questionsSchema;
+      const normalFieldKeys = ["name", "email", "phone", "location", "gender", "age", "city", "state"];
+
+      const applicants: any[] = [];
+      const duplicates: any[] = [];
+      const skippedIds = new Set(skipDuplicateIds || []);
+
+      for (let i = 0; i < dataLines.length; i++) {
+        const line = dataLines[i];
+        const cols = line.split("\t");
+        const answersJson: Record<string, string> = {};
+        const normalizedFields: Record<string, string> = {};
+
+        for (const q of schema) {
+          const val = (cols[q.index] || "").trim();
+          answersJson[q.question] = val;
+          const qLower = q.question.toLowerCase();
+          for (const key of normalFieldKeys) {
+            if (qLower.includes(key) || (q.fieldType && q.fieldType.toLowerCase() === key)) {
+              normalizedFields[key] = val;
+            }
+          }
+        }
+
+        const email = normalizedFields.email || undefined;
+        const phone = normalizedFields.phone || undefined;
+        const dupes = await storage.findDuplicateApplicants(jobId, email, phone);
+
+        if (dupes.length > 0) {
+          if (skipDuplicateIds && skippedIds.has(`row-${i}`)) {
+            continue;
+          }
+          if (!skipDuplicateIds) {
+            duplicates.push({
+              rowIndex: i,
+              rowId: `row-${i}`,
+              rawRow: line,
+              answersJson,
+              normalizedFields,
+              existingMatches: dupes.map(d => ({
+                id: d.id,
+                name: d.normalizedFields?.name,
+                email: d.normalizedFields?.email,
+                phone: d.normalizedFields?.phone,
+              })),
+            });
+            continue;
+          }
+        }
+
+        applicants.push({
+          rawRowText: line,
+          answersJson,
+          normalizedFields,
+        });
+      }
+
+      if (duplicates.length > 0 && !skipDuplicateIds) {
+        return res.json({
+          status: "duplicates_found",
+          duplicates,
+          totalRows: dataLines.length,
+          cleanRows: applicants.length,
+          duplicateCount: duplicates.length,
+        });
+      }
+
+      const batch = await storage.createScreenerBatch({
+        jobId,
+        importedById: req.session.userId!,
+        rowCount: applicants.length,
+        notes: req.body.notes || null,
+      });
+
+      const created: any[] = [];
+      for (const app of applicants) {
+        const applicant = await storage.createScreenerApplicant({
+          jobId,
+          batchId: batch.id,
+          rawRowText: app.rawRowText,
+          answersJson: app.answersJson,
+          normalizedFields: app.normalizedFields,
+          status: "New",
+        });
+        created.push(applicant);
+      }
+
+      scoreApplicantsInBackground(jobId, created.map(c => c.id));
+
+      res.json({
+        status: "imported",
+        batchId: batch.id,
+        importedCount: created.length,
+        skippedDuplicates: duplicates.length,
+      });
+    } catch (error: any) {
+      console.error("[Screener Import Error]", error);
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.get("/api/screener/jobs/:id/applicants", requireAuth, async (req, res) => {
+    try {
+      const jobId = Number(req.params.id);
+      const filters: Record<string, any> = {};
+      if (req.query.status) filters.status = req.query.status;
+      if (req.query.batchId) filters.batchId = Number(req.query.batchId);
+      if (req.query.minRating) filters.minRating = Number(req.query.minRating);
+      if (req.query.maxRating) filters.maxRating = Number(req.query.maxRating);
+      if (req.query.location) filters.location = req.query.location;
+      if (req.query.gender) filters.gender = req.query.gender;
+      if (req.query.search) filters.search = req.query.search;
+      const applicants = await storage.getScreenerApplicants(jobId, filters);
+      res.json(applicants);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.get("/api/screener/applicants/all", requireAuth, async (req, res) => {
+    try {
+      const filters: Record<string, any> = {};
+      if (req.query.jobId) filters.jobId = Number(req.query.jobId);
+      if (req.query.status) filters.status = req.query.status;
+      if (req.query.minRating) filters.minRating = Number(req.query.minRating);
+      if (req.query.maxRating) filters.maxRating = Number(req.query.maxRating);
+      if (req.query.location) filters.location = req.query.location;
+      if (req.query.gender) filters.gender = req.query.gender;
+      if (req.query.search) filters.search = req.query.search;
+      const applicants = await storage.getAllScreenerApplicants(filters);
+      res.json(applicants);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.patch("/api/screener/applicants/:id", requireAuth, async (req, res) => {
+    try {
+      const { status, notes } = req.body;
+      const data: any = {};
+      if (status !== undefined) data.status = status;
+      if (notes !== undefined) data.notes = notes;
+      const applicant = await storage.updateScreenerApplicant(Number(req.params.id), data);
+      if (!applicant) return res.status(404).json({ message: "Applicant not found" });
+      res.json(applicant);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.post("/api/screener/applicants/:id/rescore", requireAuth, async (req, res) => {
+    try {
+      const applicant = await storage.getScreenerApplicant(Number(req.params.id));
+      if (!applicant) return res.status(404).json({ message: "Applicant not found" });
+      await scoreApplicantsInBackground(applicant.jobId, [applicant.id]);
+      res.json({ message: "Re-scoring started" });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.post("/api/screener/jobs/:id/rescore-batch", requireAuth, async (req, res) => {
+    try {
+      const jobId = Number(req.params.id);
+      const { batchId } = req.body;
+      if (!batchId) return res.status(400).json({ message: "batchId is required" });
+      const applicants = await storage.getScreenerApplicants(jobId, { batchId });
+      await scoreApplicantsInBackground(jobId, applicants.map(a => a.id));
+      res.json({ message: `Re-scoring ${applicants.length} applicants from batch ${batchId}` });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.post("/api/screener/jobs/:id/rescore-all", requireAuth, async (req, res) => {
+    try {
+      const jobId = Number(req.params.id);
+      const applicants = await storage.getScreenerApplicants(jobId);
+      await scoreApplicantsInBackground(jobId, applicants.map(a => a.id));
+      res.json({ message: `Re-scoring ${applicants.length} applicants for job ${jobId}` });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.post("/api/screener/rescore-all-jobs", requireAuth, async (req, res) => {
+    try {
+      const jobs = await storage.getScreenerJobs();
+      let totalCount = 0;
+      for (const job of jobs) {
+        const applicants = await storage.getScreenerApplicants(job.id);
+        if (applicants.length) {
+          scoreApplicantsInBackground(job.id, applicants.map(a => a.id));
+          totalCount += applicants.length;
+        }
+      }
+      res.json({ message: `Re-scoring ${totalCount} applicants across ${jobs.length} jobs` });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
   return httpServer;
+}
+
+async function scoreApplicantsInBackground(jobId: number, applicantIds: number[]) {
+  try {
+    const { queryAIML, AIML_MODELS, isAIMLConfigured } = await import("./aiml-client");
+    const rubric = await storage.getLatestRubric(jobId);
+    if (!rubric) {
+      console.log(`[Screener] No rubric for job ${jobId}, skipping scoring`);
+      return;
+    }
+
+    for (const id of applicantIds) {
+      try {
+        const applicant = await storage.getScreenerApplicant(id);
+        if (!applicant) continue;
+
+        const answersText = Object.entries(applicant.answersJson || {})
+          .map(([q, a]) => `Q: ${q}\nA: ${a}`)
+          .join("\n\n");
+
+        const systemPrompt = `You are an HR application screener. Score this applicant 1-10 based on the following rubric.
+Return ONLY valid JSON: { "rating": <integer 1-10>, "reasoning": "<brief explanation>" }
+
+RUBRIC:
+${rubric.rubricText}`;
+
+        const userPrompt = `Applicant answers:\n\n${answersText}`;
+
+        let rating = null;
+        let reasoning = "Scoring unavailable";
+
+        if (isAIMLConfigured()) {
+          const response = await queryAIML(AIML_MODELS.GPT4O, [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt },
+          ], { responseFormat: { type: "json_object" }, temperature: 0.3, timeout: 30000 });
+
+          try {
+            const parsed = JSON.parse(response);
+            rating = Math.max(1, Math.min(10, Math.round(parsed.rating)));
+            reasoning = parsed.reasoning || "No reasoning provided";
+          } catch {
+            const ratingMatch = response.match(/"rating"\s*:\s*(\d+)/);
+            if (ratingMatch) rating = Math.max(1, Math.min(10, parseInt(ratingMatch[1])));
+            reasoning = response.slice(0, 500);
+          }
+        } else {
+          try {
+            const aiResponse = await openai.chat.completions.create({
+              model: "gpt-4o-mini",
+              messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: userPrompt },
+              ],
+              response_format: { type: "json_object" },
+              temperature: 0.3,
+            });
+            const content = aiResponse.choices[0]?.message?.content || "";
+            const parsed = JSON.parse(content);
+            rating = Math.max(1, Math.min(10, Math.round(parsed.rating)));
+            reasoning = parsed.reasoning || "No reasoning provided";
+          } catch (e: any) {
+            console.error(`[Screener] OpenAI fallback failed for applicant ${id}:`, e.message);
+          }
+        }
+
+        await storage.updateScreenerApplicant(id, {
+          ratingOverall: rating,
+          ratingReasoning: reasoning,
+          rubricVersionUsed: rubric.rubricVersion,
+        });
+        console.log(`[Screener] Scored applicant ${id}: ${rating}/10`);
+      } catch (err: any) {
+        console.error(`[Screener] Error scoring applicant ${id}:`, err.message);
+      }
+    }
+  } catch (err: any) {
+    console.error("[Screener] Background scoring error:", err.message);
+  }
 }
 
 import { db, pool } from "./db";

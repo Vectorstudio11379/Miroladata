@@ -91,6 +91,11 @@ import {
   type HrInterview, type InsertHrInterview,
   userPreferences,
   type UserPreference, type InsertUserPreference,
+  screenerJobs, screenerRubrics, screenerBatches, screenerApplicants,
+  type ScreenerJob, type InsertScreenerJob,
+  type ScreenerRubric, type InsertScreenerRubric,
+  type ScreenerBatch, type InsertScreenerBatch,
+  type ScreenerApplicant, type InsertScreenerApplicant,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -461,6 +466,23 @@ export interface IStorage {
 
   getUserPreferences(userId: number): Promise<UserPreference | undefined>;
   upsertUserPreferences(userId: number, data: Partial<InsertUserPreference>): Promise<UserPreference>;
+
+  getScreenerJobs(): Promise<ScreenerJob[]>;
+  getScreenerJob(id: number): Promise<ScreenerJob | undefined>;
+  createScreenerJob(data: InsertScreenerJob): Promise<ScreenerJob>;
+  updateScreenerJob(id: number, data: Partial<ScreenerJob>): Promise<ScreenerJob | undefined>;
+  getScreenerRubrics(jobId: number): Promise<ScreenerRubric[]>;
+  getLatestRubric(jobId: number): Promise<ScreenerRubric | undefined>;
+  createScreenerRubric(data: InsertScreenerRubric): Promise<ScreenerRubric>;
+  getScreenerBatches(jobId: number): Promise<ScreenerBatch[]>;
+  createScreenerBatch(data: InsertScreenerBatch): Promise<ScreenerBatch>;
+  getScreenerApplicants(jobId: number, filters?: Record<string, any>): Promise<ScreenerApplicant[]>;
+  getScreenerApplicant(id: number): Promise<ScreenerApplicant | undefined>;
+  createScreenerApplicant(data: InsertScreenerApplicant): Promise<ScreenerApplicant>;
+  updateScreenerApplicant(id: number, data: Partial<ScreenerApplicant>): Promise<ScreenerApplicant | undefined>;
+  getAllScreenerApplicants(filters?: Record<string, any>): Promise<(ScreenerApplicant & { jobTitle?: string })[]>;
+  findDuplicateApplicants(jobId: number, email?: string, phone?: string): Promise<ScreenerApplicant[]>;
+  getScreenerJobApplicantCount(jobId: number): Promise<number>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2446,6 +2468,132 @@ export class DatabaseStorage implements IStorage {
       .values({ userId, ...data })
       .returning();
     return created;
+  }
+
+  async getScreenerJobs(): Promise<ScreenerJob[]> {
+    return db.select().from(screenerJobs).orderBy(desc(screenerJobs.createdAt));
+  }
+
+  async getScreenerJob(id: number): Promise<ScreenerJob | undefined> {
+    const [job] = await db.select().from(screenerJobs).where(eq(screenerJobs.id, id));
+    return job;
+  }
+
+  async createScreenerJob(data: InsertScreenerJob): Promise<ScreenerJob> {
+    const [job] = await db.insert(screenerJobs).values(data).returning();
+    return job;
+  }
+
+  async updateScreenerJob(id: number, data: Partial<ScreenerJob>): Promise<ScreenerJob | undefined> {
+    const [job] = await db.update(screenerJobs).set(data).where(eq(screenerJobs.id, id)).returning();
+    return job;
+  }
+
+  async getScreenerRubrics(jobId: number): Promise<ScreenerRubric[]> {
+    return db.select().from(screenerRubrics).where(eq(screenerRubrics.jobId, jobId)).orderBy(desc(screenerRubrics.rubricVersion));
+  }
+
+  async getLatestRubric(jobId: number): Promise<ScreenerRubric | undefined> {
+    const [rubric] = await db.select().from(screenerRubrics).where(eq(screenerRubrics.jobId, jobId)).orderBy(desc(screenerRubrics.rubricVersion)).limit(1);
+    return rubric;
+  }
+
+  async createScreenerRubric(data: InsertScreenerRubric): Promise<ScreenerRubric> {
+    const [rubric] = await db.insert(screenerRubrics).values(data).returning();
+    return rubric;
+  }
+
+  async getScreenerBatches(jobId: number): Promise<ScreenerBatch[]> {
+    return db.select().from(screenerBatches).where(eq(screenerBatches.jobId, jobId)).orderBy(desc(screenerBatches.importedAt));
+  }
+
+  async createScreenerBatch(data: InsertScreenerBatch): Promise<ScreenerBatch> {
+    const [batch] = await db.insert(screenerBatches).values(data).returning();
+    return batch;
+  }
+
+  async getScreenerApplicants(jobId: number, filters?: Record<string, any>): Promise<ScreenerApplicant[]> {
+    const conditions = [eq(screenerApplicants.jobId, jobId)];
+    if (filters?.status) conditions.push(eq(screenerApplicants.status, filters.status));
+    if (filters?.batchId) conditions.push(eq(screenerApplicants.batchId, filters.batchId));
+    if (filters?.minRating) conditions.push(sql`${screenerApplicants.ratingOverall} >= ${filters.minRating}`);
+    if (filters?.maxRating) conditions.push(sql`${screenerApplicants.ratingOverall} <= ${filters.maxRating}`);
+    if (filters?.location) conditions.push(sql`${screenerApplicants.normalizedFields}->>'location' ILIKE ${'%' + filters.location + '%'}`);
+    if (filters?.gender) conditions.push(sql`${screenerApplicants.normalizedFields}->>'gender' ILIKE ${filters.gender}`);
+    if (filters?.search) {
+      conditions.push(sql`(
+        ${screenerApplicants.normalizedFields}->>'name' ILIKE ${'%' + filters.search + '%'}
+        OR ${screenerApplicants.normalizedFields}->>'email' ILIKE ${'%' + filters.search + '%'}
+        OR CAST(${screenerApplicants.answersJson} AS TEXT) ILIKE ${'%' + filters.search + '%'}
+      )`);
+    }
+    return db.select().from(screenerApplicants).where(and(...conditions)).orderBy(desc(screenerApplicants.createdAt));
+  }
+
+  async getScreenerApplicant(id: number): Promise<ScreenerApplicant | undefined> {
+    const [applicant] = await db.select().from(screenerApplicants).where(eq(screenerApplicants.id, id));
+    return applicant;
+  }
+
+  async createScreenerApplicant(data: InsertScreenerApplicant): Promise<ScreenerApplicant> {
+    const [applicant] = await db.insert(screenerApplicants).values(data).returning();
+    return applicant;
+  }
+
+  async updateScreenerApplicant(id: number, data: Partial<ScreenerApplicant>): Promise<ScreenerApplicant | undefined> {
+    const [applicant] = await db.update(screenerApplicants).set(data).where(eq(screenerApplicants.id, id)).returning();
+    return applicant;
+  }
+
+  async getAllScreenerApplicants(filters?: Record<string, any>): Promise<(ScreenerApplicant & { jobTitle?: string })[]> {
+    const conditions: any[] = [];
+    if (filters?.jobId) conditions.push(eq(screenerApplicants.jobId, filters.jobId));
+    if (filters?.status) conditions.push(eq(screenerApplicants.status, filters.status));
+    if (filters?.minRating) conditions.push(sql`${screenerApplicants.ratingOverall} >= ${filters.minRating}`);
+    if (filters?.maxRating) conditions.push(sql`${screenerApplicants.ratingOverall} <= ${filters.maxRating}`);
+    if (filters?.location) conditions.push(sql`${screenerApplicants.normalizedFields}->>'location' ILIKE ${'%' + filters.location + '%'}`);
+    if (filters?.gender) conditions.push(sql`${screenerApplicants.normalizedFields}->>'gender' ILIKE ${filters.gender}`);
+    if (filters?.search) {
+      conditions.push(sql`(
+        ${screenerApplicants.normalizedFields}->>'name' ILIKE ${'%' + filters.search + '%'}
+        OR ${screenerApplicants.normalizedFields}->>'email' ILIKE ${'%' + filters.search + '%'}
+        OR CAST(${screenerApplicants.answersJson} AS TEXT) ILIKE ${'%' + filters.search + '%'}
+      )`);
+    }
+    const rows = await db.select({
+      id: screenerApplicants.id,
+      jobId: screenerApplicants.jobId,
+      batchId: screenerApplicants.batchId,
+      rawRowText: screenerApplicants.rawRowText,
+      answersJson: screenerApplicants.answersJson,
+      normalizedFields: screenerApplicants.normalizedFields,
+      ratingOverall: screenerApplicants.ratingOverall,
+      ratingReasoning: screenerApplicants.ratingReasoning,
+      rubricVersionUsed: screenerApplicants.rubricVersionUsed,
+      status: screenerApplicants.status,
+      notes: screenerApplicants.notes,
+      createdAt: screenerApplicants.createdAt,
+      jobTitle: screenerJobs.jobTitle,
+    }).from(screenerApplicants)
+      .leftJoin(screenerJobs, eq(screenerApplicants.jobId, screenerJobs.id))
+      .where(conditions.length ? and(...conditions) : undefined)
+      .orderBy(desc(screenerApplicants.createdAt));
+    return rows;
+  }
+
+  async findDuplicateApplicants(jobId: number, email?: string, phone?: string): Promise<ScreenerApplicant[]> {
+    if (!email && !phone) return [];
+    const conditions = [eq(screenerApplicants.jobId, jobId)];
+    const orConds: any[] = [];
+    if (email) orConds.push(sql`${screenerApplicants.normalizedFields}->>'email' ILIKE ${email}`);
+    if (phone) orConds.push(sql`${screenerApplicants.normalizedFields}->>'phone' = ${phone}`);
+    if (orConds.length) conditions.push(or(...orConds)!);
+    return db.select().from(screenerApplicants).where(and(...conditions));
+  }
+
+  async getScreenerJobApplicantCount(jobId: number): Promise<number> {
+    const [result] = await db.select({ count: count() }).from(screenerApplicants).where(eq(screenerApplicants.jobId, jobId));
+    return result?.count || 0;
   }
 }
 

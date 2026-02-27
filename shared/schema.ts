@@ -164,6 +164,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "nigerian_payments", label: "Payment Tracker" },
     { key: "daily_reports", label: "Daily Reports" },
     { key: "hr_interviews", label: "HR Interviews" },
+    { key: "application_screener", label: "Application Screener" },
   ],
 };
 
@@ -1421,3 +1422,60 @@ export const userPreferences = pgTable("user_preferences", {
 export const insertUserPreferencesSchema = createInsertSchema(userPreferences).omit({ id: true, createdAt: true, updatedAt: true });
 export type UserPreference = typeof userPreferences.$inferSelect;
 export type InsertUserPreference = z.infer<typeof insertUserPreferencesSchema>;
+
+export const screenerJobs = pgTable("screener_jobs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  jobTitle: text("job_title").notNull(),
+  jobStatus: text("job_status").notNull().default("Active"),
+  questionsSchema: jsonb("questions_schema").$type<{ index: number; question: string; fieldType?: string }[]>(),
+  createdById: integer("created_by_id").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertScreenerJobSchema = createInsertSchema(screenerJobs).omit({ id: true, createdAt: true });
+export type ScreenerJob = typeof screenerJobs.$inferSelect;
+export type InsertScreenerJob = z.infer<typeof insertScreenerJobSchema>;
+
+export const screenerRubrics = pgTable("screener_rubrics", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  jobId: integer("job_id").references(() => screenerJobs.id, { onDelete: "cascade" }).notNull(),
+  rubricText: text("rubric_text").notNull(),
+  rubricVersion: integer("rubric_version").notNull().default(1),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertScreenerRubricSchema = createInsertSchema(screenerRubrics).omit({ id: true, createdAt: true });
+export type ScreenerRubric = typeof screenerRubrics.$inferSelect;
+export type InsertScreenerRubric = z.infer<typeof insertScreenerRubricSchema>;
+
+export const screenerBatches = pgTable("screener_batches", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  jobId: integer("job_id").references(() => screenerJobs.id, { onDelete: "cascade" }).notNull(),
+  importedById: integer("imported_by_id").references(() => users.id),
+  importedAt: timestamp("imported_at").defaultNow().notNull(),
+  rowCount: integer("row_count").notNull().default(0),
+  notes: text("notes"),
+});
+
+export const insertScreenerBatchSchema = createInsertSchema(screenerBatches).omit({ id: true, importedAt: true });
+export type ScreenerBatch = typeof screenerBatches.$inferSelect;
+export type InsertScreenerBatch = z.infer<typeof insertScreenerBatchSchema>;
+
+export const screenerApplicants = pgTable("screener_applicants", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  jobId: integer("job_id").references(() => screenerJobs.id, { onDelete: "cascade" }).notNull(),
+  batchId: integer("batch_id").references(() => screenerBatches.id, { onDelete: "cascade" }).notNull(),
+  rawRowText: text("raw_row_text"),
+  answersJson: jsonb("answers_json").$type<Record<string, string>>(),
+  normalizedFields: jsonb("normalized_fields").$type<{ name?: string; email?: string; phone?: string; location?: string; gender?: string; age?: string; city?: string; state?: string }>(),
+  ratingOverall: integer("rating_overall"),
+  ratingReasoning: text("rating_reasoning"),
+  rubricVersionUsed: integer("rubric_version_used"),
+  status: text("status").notNull().default("New"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertScreenerApplicantSchema = createInsertSchema(screenerApplicants).omit({ id: true, createdAt: true });
+export type ScreenerApplicant = typeof screenerApplicants.$inferSelect;
+export type InsertScreenerApplicant = z.infer<typeof insertScreenerApplicantSchema>;

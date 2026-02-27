@@ -795,6 +795,16 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 )}
+                {canSee("ADMIN", "application_screener") && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild tooltip="Application Screener" data-active={location === "/admin/application-screener"}>
+                    <Link href="/admin/application-screener" data-testid="link-application-screener" onClick={closeMobileSidebar}>
+                      <FileText className="w-4 h-4" />
+                      <span>Application Screener</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                )}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
