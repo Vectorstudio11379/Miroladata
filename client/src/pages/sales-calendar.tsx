@@ -34,14 +34,39 @@ const TIMEZONE_OPTIONS = [
   { value: "UTC", label: "UTC" },
 ];
 
-function formatTime12h(time24: string, timezone?: string): string {
+function getUtcOffsetMinutes(tz: string, refDate: Date): number {
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+    hour12: false,
+  });
+  const parts = fmt.formatToParts(refDate);
+  const g = (t: string) => Number(parts.find(p => p.type === t)?.value || "0");
+  let hour = g("hour");
+  if (hour === 24) hour = 0;
+  const wallUtc = Date.UTC(g("year"), g("month") - 1, g("day"), hour, g("minute"), g("second"));
+  return (wallUtc - refDate.getTime()) / 60000;
+}
+
+function formatTimeLocal(time24: string, sourceTimezone?: string | null, date?: string): string {
   if (!time24) return "";
   const [hours, minutes] = time24.split(":").map(Number);
   if (isNaN(hours) || isNaN(minutes)) return time24;
-  const period = hours >= 12 ? "PM" : "AM";
-  const h12 = hours === 0 ? 12 : hours > 12 ? hours - 12 : hours;
-  const tzLabel = timezone ? ` ${new Date().toLocaleString("en-US", { timeZone: timezone, timeZoneName: "short" }).split(" ").pop()}` : "";
-  return `${h12}:${String(minutes).padStart(2, "0")} ${period}${tzLabel}`;
+  const srcTz = sourceTimezone || "America/New_York";
+  const dateStr = date || new Date().toISOString().slice(0, 10);
+  const approxUtc = new Date(`${dateStr}T${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:00Z`);
+  const srcOffset = getUtcOffsetMinutes(srcTz, approxUtc);
+  const utcMs = approxUtc.getTime() - srcOffset * 60000;
+  const utcTime = new Date(utcMs);
+  const viewerTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: viewerTz,
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZoneName: "short",
+  }).format(utcTime);
 }
 
 export default function SalesCalendarPage() {
@@ -58,7 +83,6 @@ export default function SalesCalendarPage() {
   const [editTarget, setEditTarget] = useState<SalesBooking | null>(null);
   const [detailBooking, setDetailBooking] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SalesBooking | null>(null);
-  const [timezone, setTimezone] = useState(() => localStorage.getItem("mirodata-timezone") || "America/New_York");
 
   const { data: bookings, isLoading } = useQuery<SalesBooking[]>({ queryKey: ["/api/sales/bookings"] });
 
@@ -136,23 +160,10 @@ export default function SalesCalendarPage() {
           </h1>
           <p className="text-muted-foreground text-sm mt-1">Booked meetings and walkthroughs</p>
         </div>
-        <div className="flex items-center gap-3">
-          <Select value={timezone} onValueChange={(v) => { setTimezone(v); localStorage.setItem("mirodata-timezone", v); }}>
-            <SelectTrigger className="w-44" data-testid="select-timezone">
-              <Clock className="w-3 h-3 mr-1 text-muted-foreground" />
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {TIMEZONE_OPTIONS.map(tz => (
-                <SelectItem key={tz.value} value={tz.value}>{tz.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button onClick={() => openAdd()} data-testid="button-add-booking">
-            <Plus className="w-4 h-4 mr-2" />
-            Book Meeting
-          </Button>
-        </div>
+        <Button onClick={() => openAdd()} data-testid="button-add-booking">
+          <Plus className="w-4 h-4 mr-2" />
+          Book Meeting
+        </Button>
       </div>
 
       <Card data-testid="card-calendar">
@@ -195,7 +206,7 @@ export default function SalesCalendarPage() {
                         onClick={e => { e.stopPropagation(); setDetailBooking(b.id); }}
                         data-testid={`booking-chip-${b.id}`}
                       >
-                        {b.walkthroughTime && <span className="font-medium">{formatTime12h(b.walkthroughTime)} </span>}
+                        {b.walkthroughTime && <span className="font-medium">{formatTimeLocal(b.walkthroughTime, (b as any).walkthroughTimezone, b.walkthroughDate)} </span>}
                         {b.facilityName}
                       </div>
                     ))}
@@ -223,7 +234,6 @@ export default function SalesCalendarPage() {
         <BookingDetailDialog
           bookingId={detailBooking}
           isAdmin={!!isAdmin}
-          timezone={timezone}
           onClose={() => setDetailBooking(null)}
           onEdit={b => { setDetailBooking(null); openEdit(b); }}
           onDelete={b => { setDetailBooking(null); setDeleteTarget(b); }}
@@ -270,6 +280,10 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
     facilityEmail: booking?.facilityEmail || "",
     walkthroughDate: booking?.walkthroughDate || defaultDate || "",
     walkthroughTime: booking?.walkthroughTime || "",
+    walkthroughTimezone: (booking as any)?.walkthroughTimezone || (() => {
+      const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      return TIMEZONE_OPTIONS.some(o => o.value === detected) ? detected : "America/New_York";
+    })(),
     pocName: booking?.pocName || "",
     pocPosition: booking?.pocPosition || "",
     reasonForBooking: booking?.reasonForBooking || "",
@@ -432,7 +446,7 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <Label>Date of Walkthrough *</Label>
               <Input type="date" value={form.walkthroughDate} onChange={e => update("walkthroughDate", e.target.value)} required data-testid="input-booking-date" />
@@ -440,6 +454,19 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
             <div>
               <Label>Time of Walkthrough</Label>
               <Input type="time" value={form.walkthroughTime} onChange={e => update("walkthroughTime", e.target.value)} data-testid="input-booking-time" />
+            </div>
+            <div>
+              <Label>Timezone</Label>
+              <Select value={form.walkthroughTimezone} onValueChange={v => update("walkthroughTimezone", v)}>
+                <SelectTrigger data-testid="select-booking-timezone">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TIMEZONE_OPTIONS.map(tz => (
+                    <SelectItem key={tz.value} value={tz.value}>{tz.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
 
@@ -531,10 +558,9 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
 
 type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
 
-function BookingDetailDialog({ bookingId, isAdmin, timezone, onClose, onEdit, onDelete }: {
+function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: {
   bookingId: number;
   isAdmin: boolean;
-  timezone: string;
   onClose: () => void;
   onEdit: (b: SalesBooking) => void;
   onDelete: (b: SalesBooking) => void;
@@ -665,7 +691,7 @@ function BookingDetailDialog({ bookingId, isAdmin, timezone, onClose, onEdit, on
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <InfoRow icon={User} label="App Setter" value={booking.appSetterName} testId="text-detail-setter" />
                 <InfoRow icon={Calendar} label="Walkthrough Date" value={booking.walkthroughDate} testId="text-detail-date" />
-                {booking.walkthroughTime && <InfoRow icon={Clock} label="Time" value={formatTime12h(booking.walkthroughTime, timezone)} testId="text-detail-time" />}
+                {booking.walkthroughTime && <InfoRow icon={Clock} label="Time" value={formatTimeLocal(booking.walkthroughTime, (booking as any).walkthroughTimezone, booking.walkthroughDate)} testId="text-detail-time" />}
                 {booking.facilityType && <InfoRow icon={Building2} label="Facility Type" value={booking.facilityType} testId="text-detail-type" />}
                 {booking.facilityPhone && <InfoRow icon={Phone} label="Phone" value={booking.facilityPhone} testId="text-detail-phone" />}
                 {booking.facilityEmail && <InfoRow icon={Mail} label="Email" value={booking.facilityEmail} testId="text-detail-email" />}

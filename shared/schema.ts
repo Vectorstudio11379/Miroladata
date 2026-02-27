@@ -543,6 +543,7 @@ export const salesBookings = pgTable("sales_bookings", {
   facilityEmail: text("facility_email"),
   walkthroughDate: text("walkthrough_date").notNull(),
   walkthroughTime: text("walkthrough_time"),
+  walkthroughTimezone: text("walkthrough_timezone").default("America/New_York"),
   pocName: text("poc_name"),
   pocPosition: text("poc_position"),
   reasonForBooking: text("reason_for_booking"),

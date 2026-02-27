@@ -30,7 +30,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Collections System:** Categorizes data sheets using many-to-many relationships.
 -   **Hierarchical Data Sheet Navigation:** Sidebar organizes sheets in two views — **STATES** (grouped by state abbreviation, e.g., NJ → all sheets for NJ) and **BUSINESSES** (grouped by business type, e.g., Daycare → all daycare sheets across states). Same sheets appear in both views. State normalization via `GET /api/state-abbreviations` endpoint. Context-aware sheet creation pre-fills state/businessType from the sub-group.
 -   **Multi-Step Data Cleaning:** A Sheet Cleaner module for CSV data cleaning with anomaly checks.
--   **Operational Modules:** Dedicated modules for Accounts, Partners, Complaints, Sales, and Sales Calendar.
+-   **Operational Modules:** Dedicated modules for Accounts, Partners, Complaints, Sales, and Sales Calendar. Sales Calendar bookings store a source timezone with the walkthrough time; displayed times auto-convert to the viewer's local browser timezone.
 -   **Team Management:** Manages Nigerian Team hierarchy (Executive, Commander, Agent) with differentiated access, Misconduct Tracker, and Fired Members management.
 -   **Activity Monitoring:** Mirowatch provides comprehensive logging and a real-time feed of user actions.
 -   **Partner Onboarding:** Features a questionnaire system with document uploads for US team partners and a Partner Package System with e-signature for account-specific onboarding. Admins can reverse a declined questionnaire to approve it after the fact.
