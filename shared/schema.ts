@@ -163,6 +163,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "fired_members", label: "Fired Members" },
     { key: "nigerian_payments", label: "Payment Tracker" },
     { key: "daily_reports", label: "Daily Reports" },
+    { key: "hr_interviews", label: "HR Interviews" },
   ],
 };
 
@@ -1362,3 +1363,27 @@ export const ringcentralFaxLogs = pgTable("ringcentral_fax_logs", {
 export const insertRingcentralFaxLogSchema = createInsertSchema(ringcentralFaxLogs).omit({ id: true, createdAt: true });
 export type RingcentralFaxLog = typeof ringcentralFaxLogs.$inferSelect;
 export type InsertRingcentralFaxLog = z.infer<typeof insertRingcentralFaxLogSchema>;
+
+export const hrInterviews = pgTable("hr_interviews", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  candidateName: text("candidate_name").notNull(),
+  candidateAge: integer("candidate_age"),
+  candidateGender: text("candidate_gender"),
+  candidateCity: text("candidate_city"),
+  candidateState: text("candidate_state"),
+  candidatePhone: text("candidate_phone"),
+  candidateEmail: text("candidate_email"),
+  position: text("position"),
+  filename: text("filename").notNull(),
+  originalName: text("original_name").notNull(),
+  notes: text("notes"),
+  transcript: text("transcript"),
+  aiSummary: text("ai_summary"),
+  aiStatus: text("ai_status").default("pending").notNull(),
+  uploadedById: integer("uploaded_by_id").references(() => users.id).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertHrInterviewSchema = createInsertSchema(hrInterviews).omit({ id: true, createdAt: true, aiStatus: true });
+export type HrInterview = typeof hrInterviews.$inferSelect;
+export type InsertHrInterview = z.infer<typeof insertHrInterviewSchema>;

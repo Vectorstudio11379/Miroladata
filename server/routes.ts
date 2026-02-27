@@ -14,6 +14,7 @@ import fs from "fs";
 import path from "path";
 import { activityLoggerMiddleware, logLogout } from "./activity-logger";
 import { transcribeAudioFile, summarizeTranscription } from "./transcribe";
+import { openai } from "./replit_integrations/audio/client";
 import { body, validationResult } from "express-validator";
 import { createStripeCustomer, attachPaymentMethod, getPaymentMethods, removePaymentMethod, chargeAccount, getNextBillingDate, createSetupIntent } from "./billing";
 import { billingSchedules, billingHistory } from "@shared/schema";
@@ -72,6 +73,21 @@ const largeVideoUpload = multer({
     filename: (req, file, cb) => {
       const safe = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
       cb(null, `temp_upload_${Date.now()}_${safe}`);
+    },
+  }),
+  limits: { fileSize: 1024 * 1024 * 1024 },
+});
+
+const hrVideoUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => {
+      const dir = path.join(process.cwd(), "uploads", "hr-interviews");
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      cb(null, dir);
+    },
+    filename: (req, file, cb) => {
+      const safe = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
+      cb(null, `hr_${Date.now()}_${safe}`);
     },
   }),
   limits: { fileSize: 1024 * 1024 * 1024 },
@@ -9590,6 +9606,273 @@ ${signature}`;
   }, RC_SYNC_INTERVAL_MS);
 
   console.log("[RC SYNC] Auto-sync started (5-min interval)");
+
+  // ==================== HR INTERVIEWS ====================
+
+  app.get("/api/hr-interviews", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await checkSubsectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "VIEW"))) {
+        return res.status(403).json({ message: "No access to HR Interviews" });
+      }
+      let interviews = await storage.getHrInterviews();
+
+      const { candidateName, candidateGender, candidateCity, candidateState, position } = req.query;
+      if (candidateName) {
+        const search = String(candidateName).toLowerCase();
+        interviews = interviews.filter(i => i.candidateName.toLowerCase().includes(search));
+      }
+      if (candidateGender) {
+        interviews = interviews.filter(i => i.candidateGender === String(candidateGender));
+      }
+      if (candidateCity) {
+        const search = String(candidateCity).toLowerCase();
+        interviews = interviews.filter(i => i.candidateCity?.toLowerCase().includes(search));
+      }
+      if (candidateState) {
+        const search = String(candidateState).toLowerCase();
+        interviews = interviews.filter(i => i.candidateState?.toLowerCase().includes(search));
+      }
+      if (position) {
+        const search = String(position).toLowerCase();
+        interviews = interviews.filter(i => i.position?.toLowerCase().includes(search));
+      }
+
+      res.json(interviews);
+    } catch (err: any) {
+      console.error("[HR Interviews] List error:", err.message);
+      res.status(500).json({ message: "Failed to fetch interviews" });
+    }
+  });
+
+  app.get("/api/hr-interviews/:id", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await checkSubsectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "VIEW"))) {
+        return res.status(403).json({ message: "No access to HR Interviews" });
+      }
+      const interview = await storage.getHrInterview(parseInt(req.params.id));
+      if (!interview) return res.status(404).json({ message: "Interview not found" });
+      res.json(interview);
+    } catch (err: any) {
+      console.error("[HR Interviews] Get error:", err.message);
+      res.status(500).json({ message: "Failed to fetch interview" });
+    }
+  });
+
+  app.post("/api/hr-interviews", requireAuth, hrVideoUpload.single("video"), async (req: Request, res: Response) => {
+    try {
+      if (!(await checkSubsectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
+        return res.status(403).json({ message: "No access to HR Interviews" });
+      }
+      const file = req.file;
+      if (!file) return res.status(400).json({ message: "No video file uploaded" });
+
+      const { candidateName, candidateAge, candidateGender, candidateCity, candidateState, candidatePhone, candidateEmail, position, notes } = req.body;
+      if (!candidateName) {
+        try { fs.unlinkSync(file.path); } catch {}
+        return res.status(400).json({ message: "Candidate name is required" });
+      }
+
+      const ext = path.extname(file.originalname).toLowerCase() || ".mp4";
+      const filename = `hr_interview_${Date.now()}_${randomUUID().slice(0, 8)}${ext}`;
+
+      try {
+        await videoStorage.saveHrVideoFromPath(filename, file.path);
+      } finally {
+        try { fs.unlinkSync(file.path); } catch {}
+      }
+
+      const interview = await storage.createHrInterview({
+        candidateName: String(candidateName),
+        candidateAge: candidateAge ? parseInt(String(candidateAge)) : null,
+        candidateGender: candidateGender ? String(candidateGender) : null,
+        candidateCity: candidateCity ? String(candidateCity) : null,
+        candidateState: candidateState ? String(candidateState) : null,
+        candidatePhone: candidatePhone ? String(candidatePhone) : null,
+        candidateEmail: candidateEmail ? String(candidateEmail) : null,
+        position: position ? String(position) : null,
+        notes: notes ? String(notes) : null,
+        filename,
+        originalName: file.originalname,
+        uploadedById: req.session.userId!,
+        transcript: null,
+        aiSummary: null,
+      });
+
+      (async () => {
+        try {
+          await storage.updateHrInterview(interview.id, { aiStatus: "processing" });
+
+          const tmpDir = path.join(process.cwd(), "uploads", "hr-interviews");
+          if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+          const localPath = path.join(tmpDir, filename);
+
+          const videoResult = await videoStorage.getHrVideoStream(filename);
+          if (!videoResult) throw new Error("Could not retrieve uploaded video for transcription");
+
+          await new Promise<void>((resolve, reject) => {
+            const ws = fs.createWriteStream(localPath);
+            (videoResult.stream as any).pipe(ws);
+            ws.on("finish", resolve);
+            ws.on("error", reject);
+          });
+
+          const transcript = await transcribeAudioFile(localPath);
+
+          try { fs.unlinkSync(localPath); } catch {}
+
+          const summaryResponse = await openai.chat.completions.create({
+            model: "gpt-5.2",
+            messages: [
+              {
+                role: "system",
+                content: `You are an HR interview analyst. Given an interview transcription, provide a comprehensive summary covering:
+
+CANDIDATE ASSESSMENT:
+• Communication skills and professionalism
+• Relevant experience and qualifications discussed
+• Strengths demonstrated during the interview
+• Areas of concern or weakness noted
+
+KEY DISCUSSION POINTS:
+• Main topics and questions covered
+• Notable answers or responses from the candidate
+• Salary/compensation expectations if mentioned
+• Availability and start date if discussed
+
+RECOMMENDATION:
+• Overall impression and hiring recommendation
+• Suggested follow-up questions or next steps
+
+Be concise but thorough. Focus on information useful for hiring decisions.`
+              },
+              {
+                role: "user",
+                content: `Here is the interview transcription:\n\n${transcript}`
+              }
+            ],
+            max_completion_tokens: 2048,
+          });
+
+          const aiSummary = summaryResponse.choices[0]?.message?.content || "Summary generation failed.";
+
+          await storage.updateHrInterview(interview.id, {
+            transcript,
+            aiSummary,
+            aiStatus: "completed",
+          });
+          console.log(`[HR Interviews] AI processing completed for interview ${interview.id}`);
+        } catch (err: any) {
+          console.error(`[HR Interviews] AI processing failed for interview ${interview.id}:`, err.message);
+          await storage.updateHrInterview(interview.id, { aiStatus: "failed" }).catch(() => {});
+        }
+      })();
+
+      res.status(201).json(interview);
+    } catch (err: any) {
+      console.error("[HR Interviews] Upload error:", err.message);
+      res.status(500).json({ message: "Failed to upload interview" });
+    }
+  });
+
+  app.get("/api/hr-interviews/:id/video", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await checkSubsectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "VIEW"))) {
+        return res.status(403).json({ message: "No access" });
+      }
+      const interview = await storage.getHrInterview(parseInt(req.params.id));
+      if (!interview) return res.status(404).json({ message: "Interview not found" });
+
+      const range = req.headers.range;
+      if (range) {
+        const parts = range.replace(/bytes=/, "").split("-");
+        const start = parseInt(parts[0], 10);
+        const result = await videoStorage.getHrVideoStream(interview.filename);
+        if (!result) return res.status(404).json({ message: "Video file not found" });
+        const end = parts[1] ? parseInt(parts[1], 10) : result.size - 1;
+        const chunkSize = end - start + 1;
+        const rangeResult = await videoStorage.getHrVideoRangeStream(interview.filename, start, end);
+        if (!rangeResult) return res.status(404).json({ message: "Video file not found" });
+
+        const ext = path.extname(interview.filename).toLowerCase();
+        const contentType = ext === ".mov" ? "video/quicktime" : ext === ".webm" ? "video/webm" : "video/mp4";
+
+        res.writeHead(206, {
+          "Content-Range": `bytes ${start}-${end}/${result.size}`,
+          "Accept-Ranges": "bytes",
+          "Content-Length": chunkSize,
+          "Content-Type": contentType,
+        });
+        (rangeResult.stream as any).pipe(res);
+      } else {
+        const result = await videoStorage.getHrVideoStream(interview.filename);
+        if (!result) return res.status(404).json({ message: "Video file not found" });
+
+        const ext = path.extname(interview.filename).toLowerCase();
+        const contentType = ext === ".mov" ? "video/quicktime" : ext === ".webm" ? "video/webm" : "video/mp4";
+
+        res.writeHead(200, {
+          "Content-Length": result.size,
+          "Content-Type": contentType,
+        });
+        (result.stream as any).pipe(res);
+      }
+    } catch (err: any) {
+      console.error("[HR Interviews] Video stream error:", err.message);
+      res.status(500).json({ message: "Failed to stream video" });
+    }
+  });
+
+  app.patch("/api/hr-interviews/:id", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await checkSubsectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
+        return res.status(403).json({ message: "No access to HR Interviews" });
+      }
+      const id = parseInt(req.params.id);
+      const interview = await storage.getHrInterview(id);
+      if (!interview) return res.status(404).json({ message: "Interview not found" });
+
+      const { candidateName, candidateAge, candidateGender, candidateCity, candidateState, candidatePhone, candidateEmail, position, notes } = req.body;
+      const updates: any = {};
+      if (candidateName !== undefined) updates.candidateName = candidateName;
+      if (candidateAge !== undefined) updates.candidateAge = candidateAge ? parseInt(String(candidateAge)) : null;
+      if (candidateGender !== undefined) updates.candidateGender = candidateGender || null;
+      if (candidateCity !== undefined) updates.candidateCity = candidateCity || null;
+      if (candidateState !== undefined) updates.candidateState = candidateState || null;
+      if (candidatePhone !== undefined) updates.candidatePhone = candidatePhone || null;
+      if (candidateEmail !== undefined) updates.candidateEmail = candidateEmail || null;
+      if (position !== undefined) updates.position = position || null;
+      if (notes !== undefined) updates.notes = notes || null;
+
+      const updated = await storage.updateHrInterview(id, updates);
+      res.json(updated);
+    } catch (err: any) {
+      console.error("[HR Interviews] Update error:", err.message);
+      res.status(500).json({ message: "Failed to update interview" });
+    }
+  });
+
+  app.delete("/api/hr-interviews/:id", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await checkSubsectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
+        return res.status(403).json({ message: "No access to HR Interviews" });
+      }
+      const id = parseInt(req.params.id);
+      const interview = await storage.getHrInterview(id);
+      if (!interview) return res.status(404).json({ message: "Interview not found" });
+
+      try {
+        await videoStorage.deleteHrVideo(interview.filename);
+      } catch (err: any) {
+        console.error("[HR Interviews] Failed to delete video file:", err.message);
+      }
+
+      await storage.deleteHrInterview(id);
+      res.json({ message: "Interview deleted" });
+    } catch (err: any) {
+      console.error("[HR Interviews] Delete error:", err.message);
+      res.status(500).json({ message: "Failed to delete interview" });
+    }
+  });
 
   return httpServer;
 }

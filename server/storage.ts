@@ -85,6 +85,8 @@ import {
   type DailyReportAssignment, type InsertDailyReportAssignment,
   partnerNotificationPreferences,
   type PartnerNotificationPreference, type InsertPartnerNotificationPreference,
+  hrInterviews,
+  type HrInterview, type InsertHrInterview,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -439,6 +441,12 @@ export interface IStorage {
   createPartnerNotificationPreference(data: InsertPartnerNotificationPreference): Promise<PartnerNotificationPreference>;
   deletePartnerNotificationPreference(id: number): Promise<void>;
   updateFinalWalkthroughReview(id: number, data: { approvalStatus: string; reviewedById: number; reviewedAt: Date; reviewNotes?: string }): Promise<FinalWalkthrough | undefined>;
+
+  createHrInterview(data: InsertHrInterview): Promise<HrInterview>;
+  getHrInterviews(): Promise<HrInterview[]>;
+  getHrInterview(id: number): Promise<HrInterview | undefined>;
+  updateHrInterview(id: number, data: Partial<HrInterview>): Promise<HrInterview | undefined>;
+  deleteHrInterview(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2335,6 +2343,29 @@ export class DatabaseStorage implements IStorage {
   async updateFinalWalkthroughReview(id: number, data: { approvalStatus: string; reviewedById: number; reviewedAt: Date; reviewNotes?: string }): Promise<FinalWalkthrough | undefined> {
     const [updated] = await db.update(finalWalkthroughs).set(data).where(eq(finalWalkthroughs.id, id)).returning();
     return updated;
+  }
+
+  async createHrInterview(data: InsertHrInterview): Promise<HrInterview> {
+    const [interview] = await db.insert(hrInterviews).values(data).returning();
+    return interview;
+  }
+
+  async getHrInterviews(): Promise<HrInterview[]> {
+    return db.select().from(hrInterviews).orderBy(desc(hrInterviews.createdAt));
+  }
+
+  async getHrInterview(id: number): Promise<HrInterview | undefined> {
+    const [interview] = await db.select().from(hrInterviews).where(eq(hrInterviews.id, id));
+    return interview;
+  }
+
+  async updateHrInterview(id: number, data: Partial<HrInterview>): Promise<HrInterview | undefined> {
+    const [updated] = await db.update(hrInterviews).set(data).where(eq(hrInterviews.id, id)).returning();
+    return updated;
+  }
+
+  async deleteHrInterview(id: number): Promise<void> {
+    await db.delete(hrInterviews).where(eq(hrInterviews.id, id));
   }
 }
 

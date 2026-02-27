@@ -33,7 +33,7 @@ import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
   TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, PhoneOutgoing, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo, BarChart3, FileText,
-  Sun, Moon
+  Sun, Moon, UserSearch
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -622,6 +622,16 @@ export function AppSidebar() {
                     <Link href="/admin/daily-reports" data-testid="link-daily-reports" onClick={closeMobileSidebar}>
                       <FileText className="w-4 h-4" />
                       <span>Daily Reports</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                )}
+                {canSee("ADMIN", "hr_interviews") && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild tooltip="HR Interviews" data-active={location === "/admin/hr-interviews"}>
+                    <Link href="/admin/hr-interviews" data-testid="link-hr-interviews" onClick={closeMobileSidebar}>
+                      <UserSearch className="w-4 h-4" />
+                      <span>HR Interviews</span>
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

@@ -114,3 +114,66 @@ export async function getVideoRangeStream(filename: string, start: number, end: 
   const stream = file.createReadStream({ start, end });
   return { stream, size };
 }
+
+const HR_VIDEO_PREFIX = ".private/hr-interviews";
+
+function getHrObjectKey(filename: string): string {
+  return `${HR_VIDEO_PREFIX}/${filename}`;
+}
+
+export async function saveHrVideoFromPath(filename: string, localPath: string): Promise<void> {
+  const key = getHrObjectKey(filename);
+  const maxRetries = 2;
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      const fileSize = fs.statSync(localPath).size;
+      const file = getBucket().file(key);
+      await new Promise<void>((resolve, reject) => {
+        const readStream = fs.createReadStream(localPath);
+        const writeStream = file.createWriteStream({
+          resumable: false,
+          validation: false,
+          contentType: getContentType(filename),
+        });
+        readStream.on("error", reject);
+        writeStream.on("error", reject);
+        writeStream.on("finish", resolve);
+        readStream.pipe(writeStream);
+      });
+      console.log(`[HrVideoStorage] Saved ${filename} (${(fileSize / 1024 / 1024).toFixed(1)} MB) on attempt ${attempt}`);
+      return;
+    } catch (err: any) {
+      console.error(`[HrVideoStorage] Error saving ${filename} (attempt ${attempt}/${maxRetries}):`, err.message);
+      if (attempt === maxRetries) throw new Error(`Failed to save HR video after ${maxRetries} attempts: ${err.message}`);
+      await new Promise(r => setTimeout(r, 2000));
+    }
+  }
+}
+
+export async function getHrVideoStream(filename: string): Promise<{ stream: NodeJS.ReadableStream; size: number } | null> {
+  const file = getBucket().file(getHrObjectKey(filename));
+  const [exists] = await file.exists();
+  if (!exists) return null;
+  const [metadata] = await file.getMetadata();
+  const size = Number(metadata.size || 0);
+  const stream = file.createReadStream();
+  return { stream, size };
+}
+
+export async function getHrVideoRangeStream(filename: string, start: number, end: number): Promise<{ stream: NodeJS.ReadableStream; size: number } | null> {
+  const file = getBucket().file(getHrObjectKey(filename));
+  const [exists] = await file.exists();
+  if (!exists) return null;
+  const [metadata] = await file.getMetadata();
+  const size = Number(metadata.size || 0);
+  const stream = file.createReadStream({ start, end });
+  return { stream, size };
+}
+
+export async function deleteHrVideo(filename: string): Promise<void> {
+  const file = getBucket().file(getHrObjectKey(filename));
+  const [exists] = await file.exists();
+  if (exists) {
+    await file.delete();
+  }
+}
