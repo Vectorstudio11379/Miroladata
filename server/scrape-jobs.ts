@@ -294,7 +294,9 @@ export async function runJob(jobId: string): Promise<void> {
       allSessionIds.push(session.id);
 
       try {
-        await runScrape(session.id, state, zip, businessType, userId, (progress) => {
+        const ZIP_TIMEOUT_MS = 180000;
+        let zipTimer: ReturnType<typeof setTimeout> | null = null;
+        const scrapePromise = runScrape(session.id, state, zip, businessType, userId, (progress) => {
           emitProgress(jobId, {
             ...progress,
             currentZip: index + 1,
@@ -303,6 +305,16 @@ export async function runJob(jobId: string): Promise<void> {
             zipsCompleted,
           });
         }, cachedKeywords);
+
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          zipTimer = setTimeout(() => reject(new Error(`Zip ${zip} timed out after ${ZIP_TIMEOUT_MS / 1000}s`)), ZIP_TIMEOUT_MS);
+        });
+
+        try {
+          await Promise.race([scrapePromise, timeoutPromise]);
+        } finally {
+          if (zipTimer) clearTimeout(zipTimer);
+        }
 
         const leads = await storage.getScrapedLeads(session.id);
         allLeads.push(...leads);

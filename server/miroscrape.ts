@@ -1383,23 +1383,29 @@ Only include values you are confident about from the text. Do not guess or fabri
               }
               if (reviewSnippets.length > 0) {
                 context += `\n\nGoogle Review Data:\n${reviewSnippets.join("\n")}`;
-                const resp = await openai.chat.completions.create({
-                  model: "gpt-4o-mini",
-                  messages: [
-                    {
-                      role: "system",
-                      content: `You find the first name of the decision maker (owner, founder, CEO, president, GM, director, manager) for a business. Analyze the provided info: business name, Google review owner responses (look for signatures like "Thanks! - John" or "- Mike, Owner"), reviewer names who claim ownership. Return ONLY a JSON object: {"dmName": "FirstName"} or {"dmName": null} if not found. Do not guess or fabricate.`
-                    },
-                    { role: "user", content: context }
-                  ],
-                  max_tokens: 50,
-                  temperature: 0,
-                  response_format: { type: "json_object" },
-                });
-                const parsed = JSON.parse(resp.choices[0]?.message?.content || "{}");
-                if (parsed.dmName && typeof parsed.dmName === "string") {
-                  const fn = firstNameOnly(parsed.dmName);
-                  if (fn) lead.dmName = fn;
+                const dmAbort = new AbortController();
+                const dmTimer = setTimeout(() => dmAbort.abort(), 15000);
+                try {
+                  const resp = await openai.chat.completions.create({
+                    model: "gpt-4o-mini",
+                    messages: [
+                      {
+                        role: "system",
+                        content: `You find the first name of the decision maker (owner, founder, CEO, president, GM, director, manager) for a business. Analyze the provided info: business name, Google review owner responses (look for signatures like "Thanks! - John" or "- Mike, Owner"), reviewer names who claim ownership. Return ONLY a JSON object: {"dmName": "FirstName"} or {"dmName": null} if not found. Do not guess or fabricate.`
+                      },
+                      { role: "user", content: context }
+                    ],
+                    max_tokens: 50,
+                    temperature: 0,
+                    response_format: { type: "json_object" },
+                  }, { signal: dmAbort.signal });
+                  const parsed = JSON.parse(resp.choices[0]?.message?.content || "{}");
+                  if (parsed.dmName && typeof parsed.dmName === "string") {
+                    const fn = firstNameOnly(parsed.dmName);
+                    if (fn) lead.dmName = fn;
+                  }
+                } finally {
+                  clearTimeout(dmTimer);
                 }
               }
             } catch {}
