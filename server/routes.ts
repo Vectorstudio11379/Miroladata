@@ -4533,7 +4533,11 @@ ${signature}`;
       notifyPartnerSubscribers("walkthrough_uploaded", "Walkthrough Uploaded", `${uploaderName || "Someone"} uploaded a walkthrough for ${acctInfo?.name || "an account"}`, "/cleaning/final-walkthroughs");
       res.status(201).json(fw);
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      console.error("[Walkthrough Upload] Error:", err.message, err.stack?.substring(0, 500));
+      const userMessage = err.message?.includes("Failed to save video")
+        ? "Video upload to storage failed. Please try again."
+        : err.message;
+      res.status(500).json({ message: userMessage });
     }
   });
 
@@ -4709,7 +4713,12 @@ ${signature}`;
       });
       res.status(201).json(fw);
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      console.error("[Walkthrough Chunked Upload] Error:", err.message, err.stack?.substring(0, 500));
+      completingUploads.delete(uploadId);
+      const userMessage = err.message?.includes("Failed to save video")
+        ? "Video upload to storage failed. Please try again."
+        : err.message;
+      res.status(500).json({ message: userMessage });
     }
   });
 
@@ -4937,7 +4946,11 @@ ${signature}`;
       notifyPartnerSubscribers("walkthrough_uploaded", "Walkthrough Uploaded", `${partner.name} uploaded a walkthrough for ${account.name || "an account"}`, "/cleaning/final-walkthroughs");
       res.status(201).json(fw);
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      console.error("[Partner Walkthrough Upload] Error:", err.message, err.stack?.substring(0, 500));
+      const userMessage = err.message?.includes("Failed to save video")
+        ? "Video upload to storage failed. Please try again."
+        : err.message;
+      res.status(500).json({ message: userMessage });
     }
   });
 

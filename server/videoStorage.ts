@@ -24,23 +24,53 @@ function getContentType(filename: string): string {
 }
 
 export async function saveVideoFromBuffer(filename: string, buffer: Buffer): Promise<void> {
-  const file = getBucket().file(getObjectKey(filename));
-  await file.save(buffer, { resumable: false, contentType: getContentType(filename) });
+  const key = getObjectKey(filename);
+  const maxRetries = 2;
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      const file = getBucket().file(key);
+      await file.save(buffer, {
+        resumable: false,
+        validation: false,
+        contentType: getContentType(filename),
+      });
+      console.log(`[VideoStorage] Saved ${filename} (${(buffer.length / 1024 / 1024).toFixed(1)} MB) from buffer on attempt ${attempt}`);
+      return;
+    } catch (err: any) {
+      console.error(`[VideoStorage] Error saving ${filename} from buffer (attempt ${attempt}/${maxRetries}):`, err.message);
+      if (attempt === maxRetries) throw new Error(`Failed to save video after ${maxRetries} attempts: ${err.message}`);
+      await new Promise(r => setTimeout(r, 2000));
+    }
+  }
 }
 
 export async function saveVideoFromPath(filename: string, localPath: string): Promise<void> {
-  const file = getBucket().file(getObjectKey(filename));
-  return new Promise<void>((resolve, reject) => {
-    const readStream = fs.createReadStream(localPath);
-    const writeStream = file.createWriteStream({
-      resumable: false,
-      contentType: getContentType(filename),
-    });
-    readStream.on("error", reject);
-    writeStream.on("error", reject);
-    writeStream.on("finish", resolve);
-    readStream.pipe(writeStream);
-  });
+  const key = getObjectKey(filename);
+  const maxRetries = 2;
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      const fileSize = fs.statSync(localPath).size;
+      const file = getBucket().file(key);
+      await new Promise<void>((resolve, reject) => {
+        const readStream = fs.createReadStream(localPath);
+        const writeStream = file.createWriteStream({
+          resumable: false,
+          validation: false,
+          contentType: getContentType(filename),
+        });
+        readStream.on("error", reject);
+        writeStream.on("error", reject);
+        writeStream.on("finish", resolve);
+        readStream.pipe(writeStream);
+      });
+      console.log(`[VideoStorage] Saved ${filename} (${(fileSize / 1024 / 1024).toFixed(1)} MB) from path on attempt ${attempt}`);
+      return;
+    } catch (err: any) {
+      console.error(`[VideoStorage] Error saving ${filename} from path (attempt ${attempt}/${maxRetries}):`, err.message);
+      if (attempt === maxRetries) throw new Error(`Failed to save video after ${maxRetries} attempts: ${err.message}`);
+      await new Promise(r => setTimeout(r, 2000));
+    }
+  }
 }
 
 export async function getVideoBuffer(filename: string): Promise<Buffer | null> {
