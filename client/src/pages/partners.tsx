@@ -14,9 +14,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import {
-  Users, Plus, ArrowLeft, Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText, Building2, Bell
+  Users, Plus, ArrowLeft, Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText, Building2, Bell, ClipboardList, CheckCircle
 } from "lucide-react";
-import type { Partner, CleaningAccount } from "@shared/schema";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import type { Partner, CleaningAccount, BreakInSession } from "@shared/schema";
 
 type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
 type NotificationPref = { id: number; userId: number; eventType: string; enabled: boolean; userName: string };
@@ -477,6 +478,8 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
         </CardContent>
       </Card>
 
+      <PartnerBreakInSessions partnerId={id} />
+
       <Dialog open={editing} onOpenChange={setEditing}>
         <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
           <DialogHeader>
@@ -665,5 +668,61 @@ function PartnerNotificationSettings({ onClose }: { onClose: () => void }) {
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+type EnrichedBreakIn = BreakInSession & { trainerName: string; partnerName: string; accountName: string };
+
+function PartnerBreakInSessions({ partnerId }: { partnerId: number }) {
+  const { data: sessions = [] } = useQuery<EnrichedBreakIn[]>({
+    queryKey: ["/api/break-in-sessions", { partnerId }],
+    queryFn: async () => {
+      const res = await fetch(`/api/break-in-sessions?partnerId=${partnerId}`, { credentials: "include" });
+      if (!res.ok) return [];
+      return res.json();
+    },
+  });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base flex items-center gap-2">
+          <ClipboardList className="w-4 h-4" />
+          Break-In Sessions ({sessions.length})
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {sessions.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No break-in sessions for this partner.</p>
+        ) : (
+          <div className="border rounded-md">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Account</TableHead>
+                  <TableHead>Trainer</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Result</TableHead>
+                  <TableHead>Solo</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {sessions.map((s) => (
+                  <TableRow key={s.id} data-testid={`partner-breakin-${s.id}`}>
+                    <TableCell>{s.dateStarted}</TableCell>
+                    <TableCell>{s.accountName}</TableCell>
+                    <TableCell>{s.trainerName}</TableCell>
+                    <TableCell><Badge variant="outline" className="text-xs">{s.status}</Badge></TableCell>
+                    <TableCell>{s.overallResult ? <Badge variant={s.overallResult === "Pass" ? "default" : "destructive"} className="text-xs">{s.overallResult}</Badge> : "—"}</TableCell>
+                    <TableCell>{s.approvedForSolo ? <CheckCircle className="w-4 h-4 text-green-500" /> : "—"}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

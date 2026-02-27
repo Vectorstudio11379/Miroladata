@@ -7876,6 +7876,143 @@ ${signature}`;
     }
   });
 
+  // Break-In Checklist Routes
+  app.get("/api/break-in-sessions", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "break_in_checklist", "VIEW"))) return res.status(403).json({ message: "No access" });
+    try {
+      const filters: Record<string, any> = {};
+      if (req.query.trainerId) filters.trainerId = Number(req.query.trainerId);
+      if (req.query.partnerId) filters.partnerId = Number(req.query.partnerId);
+      if (req.query.accountId) filters.accountId = Number(req.query.accountId);
+      if (req.query.status) filters.status = req.query.status;
+      if (req.query.overallResult) filters.overallResult = req.query.overallResult;
+      if (req.query.approvedForSolo) filters.approvedForSolo = req.query.approvedForSolo;
+      if (req.query.dateFrom) filters.dateFrom = req.query.dateFrom;
+      if (req.query.dateTo) filters.dateTo = req.query.dateTo;
+      const sessions = await storage.getBreakInSessions(filters);
+      const enriched = await Promise.all(sessions.map(async (s) => {
+        const trainer = await storage.getUser(s.trainerUserId);
+        const partner = await storage.getPartner(s.partnerId);
+        const account = await storage.getCleaningAccount(s.accountId);
+        return { ...s, trainerName: trainer?.name || "Unknown", partnerName: partner?.name || "Unknown", accountName: account?.name || "Unknown" };
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/break-in-sessions/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "break_in_checklist", "VIEW"))) return res.status(403).json({ message: "No access" });
+    try {
+      const session = await storage.getBreakInSession(Number(req.params.id));
+      if (!session) return res.status(404).json({ message: "Session not found" });
+      const trainer = await storage.getUser(session.trainerUserId);
+      const partner = await storage.getPartner(session.partnerId);
+      const account = await storage.getCleaningAccount(session.accountId);
+      res.json({ ...session, trainerName: trainer?.name || "Unknown", partnerName: partner?.name || "Unknown", accountName: account?.name || "Unknown" });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/break-in-sessions", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "break_in_checklist", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const { partnerId, accountId, dateStarted, trainerUserId } = req.body;
+      if (!partnerId || !accountId) return res.status(400).json({ message: "Partner and account are required" });
+      const session = await storage.createBreakInSession({
+        trainerUserId: trainerUserId || req.session.userId!,
+        partnerId: Number(partnerId),
+        accountId: Number(accountId),
+        dateStarted: dateStarted || new Date().toISOString().split("T")[0],
+        status: "Draft",
+      });
+      const currentUser = await storage.getUser(req.session.userId!);
+      await storage.createActivityLog({
+        userId: req.session.userId!,
+        userName: currentUser?.username || "Unknown",
+        action: "Created break-in session",
+        category: "break_in",
+        details: `Created break-in session #${session.id}`,
+      });
+      res.json(session);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/break-in-sessions/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "break_in_checklist", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const session = await storage.getBreakInSession(Number(req.params.id));
+      if (!session) return res.status(404).json({ message: "Session not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if ((session.status === "Completed" || session.status === "Approved") && user?.role !== "admin") {
+        return res.status(403).json({ message: "Completed/Approved sessions can only be edited by admins" });
+      }
+      const allowedFields = ["status", "overallResult", "approvedForSolo", "generalNotes", "responsesJson", "feedbackJson", "dateCompleted"];
+      const filtered: Record<string, any> = {};
+      for (const key of allowedFields) {
+        if (key in req.body) filtered[key] = req.body[key];
+      }
+      const updated = await storage.updateBreakInSession(session.id, filtered);
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/break-in-sessions/:id/approve", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "break_in_checklist", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const session = await storage.getBreakInSession(Number(req.params.id));
+      if (!session) return res.status(404).json({ message: "Session not found" });
+      if (session.status !== "Completed") return res.status(400).json({ message: "Session must be Completed before approval" });
+      const { trainerSignatureName, approvedForSolo } = req.body;
+      const updated = await storage.updateBreakInSession(session.id, {
+        status: "Approved",
+        trainerSignatureName: trainerSignatureName || undefined,
+        approvedForSolo: approvedForSolo ?? false,
+        approvedDate: new Date().toISOString().split("T")[0],
+      });
+      const currentUser = await storage.getUser(req.session.userId!);
+      await storage.createActivityLog({
+        userId: req.session.userId!,
+        userName: currentUser?.username || "Unknown",
+        action: "Approved break-in session",
+        category: "break_in",
+        details: `Approved break-in session #${session.id}`,
+      });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/break-in-sessions/:id", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "break_in_checklist", "EDIT"))) return res.status(403).json({ message: "No access" });
+    try {
+      const session = await storage.getBreakInSession(Number(req.params.id));
+      if (!session) return res.status(404).json({ message: "Session not found" });
+      const user = await storage.getUser(req.session.userId!);
+      if (session.status !== "Draft" && user?.role !== "admin") {
+        return res.status(403).json({ message: "Only draft sessions can be deleted by non-admins" });
+      }
+      await storage.deleteBreakInSession(session.id);
+      await storage.createActivityLog({
+        userId: req.session.userId!,
+        userName: user?.username || "Unknown",
+        action: "Deleted break-in session",
+        category: "break_in",
+        details: `Deleted break-in session #${session.id}`,
+      });
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // Misconduct Tracker Routes
   app.get("/api/misconduct-logs", requireVirtualAccess("ADMIN", "misconduct", "VIEW"), async (req: Request, res: Response) => {
     try {

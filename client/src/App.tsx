@@ -47,6 +47,7 @@ import SetterCommandCenterPage from "@/pages/setter-command-center";
 import DailyReportsPage from "@/pages/daily-reports";
 import HrInterviewsPage from "@/pages/hr-interviews";
 import ApplicationScreenerPage from "@/pages/application-screener";
+import BreakInChecklistPage from "@/pages/break-in-checklist";
 import PreferencesPage from "@/pages/preferences";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -213,6 +214,7 @@ function AuthenticatedLayout() {
               <Route path="/admin/daily-reports" component={DailyReportsPage} />
               <Route path="/admin/hr-interviews" component={HrInterviewsPage} />
               <Route path="/admin/application-screener" component={ApplicationScreenerPage} />
+              <Route path="/ops/break-in-checklist" component={BreakInChecklistPage} />
               <Route path="/chat" component={MiroChatPage} />
               <Route path="/tasks" component={TasksPage} />
               <Route path="/ringcentral" component={RingCentralPage} />

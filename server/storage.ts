@@ -96,6 +96,8 @@ import {
   type ScreenerRubric, type InsertScreenerRubric,
   type ScreenerBatch, type InsertScreenerBatch,
   type ScreenerApplicant, type InsertScreenerApplicant,
+  breakInSessions,
+  type BreakInSession, type InsertBreakInSession,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -484,6 +486,12 @@ export interface IStorage {
   getAllScreenerApplicants(filters?: Record<string, any>): Promise<(ScreenerApplicant & { jobTitle?: string })[]>;
   findDuplicateApplicants(jobId: number, email?: string, phone?: string): Promise<ScreenerApplicant[]>;
   getScreenerJobApplicantCount(jobId: number): Promise<number>;
+
+  getBreakInSessions(filters?: Record<string, any>): Promise<BreakInSession[]>;
+  getBreakInSession(id: number): Promise<BreakInSession | undefined>;
+  createBreakInSession(data: InsertBreakInSession): Promise<BreakInSession>;
+  updateBreakInSession(id: number, data: Partial<BreakInSession>): Promise<BreakInSession | undefined>;
+  deleteBreakInSession(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2599,6 +2607,38 @@ export class DatabaseStorage implements IStorage {
   async getScreenerJobApplicantCount(jobId: number): Promise<number> {
     const [result] = await db.select({ count: count() }).from(screenerApplicants).where(eq(screenerApplicants.jobId, jobId));
     return result?.count || 0;
+  }
+
+  async getBreakInSessions(filters?: Record<string, any>): Promise<BreakInSession[]> {
+    const conditions: any[] = [];
+    if (filters?.trainerId) conditions.push(eq(breakInSessions.trainerUserId, filters.trainerId));
+    if (filters?.partnerId) conditions.push(eq(breakInSessions.partnerId, filters.partnerId));
+    if (filters?.accountId) conditions.push(eq(breakInSessions.accountId, filters.accountId));
+    if (filters?.status) conditions.push(eq(breakInSessions.status, filters.status));
+    if (filters?.overallResult) conditions.push(eq(breakInSessions.overallResult, filters.overallResult));
+    if (filters?.approvedForSolo !== undefined) conditions.push(eq(breakInSessions.approvedForSolo, filters.approvedForSolo === 'true' || filters.approvedForSolo === true));
+    if (filters?.dateFrom) conditions.push(sql`${breakInSessions.dateStarted} >= ${filters.dateFrom}`);
+    if (filters?.dateTo) conditions.push(sql`${breakInSessions.dateStarted} <= ${filters.dateTo}`);
+    return db.select().from(breakInSessions).where(conditions.length ? and(...conditions) : undefined).orderBy(desc(breakInSessions.createdAt));
+  }
+
+  async getBreakInSession(id: number): Promise<BreakInSession | undefined> {
+    const [session] = await db.select().from(breakInSessions).where(eq(breakInSessions.id, id));
+    return session;
+  }
+
+  async createBreakInSession(data: InsertBreakInSession): Promise<BreakInSession> {
+    const [session] = await db.insert(breakInSessions).values(data).returning();
+    return session;
+  }
+
+  async updateBreakInSession(id: number, data: Partial<BreakInSession>): Promise<BreakInSession | undefined> {
+    const [session] = await db.update(breakInSessions).set({ ...data, updatedAt: new Date() }).where(eq(breakInSessions.id, id)).returning();
+    return session;
+  }
+
+  async deleteBreakInSession(id: number): Promise<void> {
+    await db.delete(breakInSessions).where(eq(breakInSessions.id, id));
   }
 }
 

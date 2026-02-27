@@ -126,6 +126,7 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "approve_walkthroughs", label: "Approve Walkthroughs" },
     { key: "partner_notifications", label: "Partner Notifications" },
     { key: "quality_checks", label: "Quality Checks" },
+    { key: "break_in_checklist", label: "Break-In Checklist" },
     { key: "sensitive_details", label: "Sensitive Details" },
   ],
   SALES: [
@@ -1479,3 +1480,129 @@ export const screenerApplicants = pgTable("screener_applicants", {
 export const insertScreenerApplicantSchema = createInsertSchema(screenerApplicants).omit({ id: true, createdAt: true });
 export type ScreenerApplicant = typeof screenerApplicants.$inferSelect;
 export type InsertScreenerApplicant = z.infer<typeof insertScreenerApplicantSchema>;
+
+export const BREAK_IN_CHECKLIST_SECTIONS = [
+  {
+    key: "standards_expectations",
+    title: "Standards & Expectations",
+    items: [
+      { key: "punctuality", label: "Arrives on time and ready to work" },
+      { key: "uniform", label: "Proper uniform and appearance" },
+      { key: "scope_of_work", label: "Reviewed scope of work for this account" },
+      { key: "access_keys", label: "Access keys/codes provided and tested" },
+      { key: "chemicals_equipment", label: "Correct chemicals and equipment identified" },
+      { key: "photo_reporting", label: "Photo reporting procedures explained" },
+      { key: "communication", label: "Communication protocols reviewed (app, phone, escalation)" },
+      { key: "safety_procedures", label: "Safety procedures and emergency protocols covered" },
+      { key: "client_expectations", label: "Client-specific expectations communicated" },
+    ],
+  },
+  {
+    key: "restroom_cleaning",
+    title: "Restroom Cleaning Inspection",
+    items: [
+      { key: "toilets_urinals", label: "Toilets and urinals cleaned and sanitized" },
+      { key: "sinks_counters", label: "Sinks and countertops cleaned" },
+      { key: "mirrors", label: "Mirrors cleaned and streak-free" },
+      { key: "floors_mopped", label: "Floors mopped and sanitized" },
+      { key: "supplies_restocked", label: "Paper towels, toilet paper, soap restocked" },
+      { key: "trash_emptied", label: "Trash emptied and liners replaced" },
+      { key: "fixtures_wiped", label: "Fixtures and hardware wiped down" },
+    ],
+  },
+  {
+    key: "office_rooms",
+    title: "Office Rooms & Work Areas",
+    items: [
+      { key: "desks_wiped", label: "Desks and work surfaces wiped down" },
+      { key: "trash_emptied", label: "Trash cans emptied and liners replaced" },
+      { key: "floors_vacuumed", label: "Floors vacuumed or mopped" },
+      { key: "chairs_arranged", label: "Chairs pushed in and arranged" },
+      { key: "electronics_dusted", label: "Electronics and monitors dusted (safely)" },
+      { key: "windows_wiped", label: "Interior windows and glass cleaned" },
+    ],
+  },
+  {
+    key: "kitchen_break_room",
+    title: "Staff Kitchen / Break Room",
+    items: [
+      { key: "counters_cleaned", label: "Counters and tables wiped and sanitized" },
+      { key: "sink_cleaned", label: "Sink cleaned" },
+      { key: "appliances_exterior", label: "Appliance exteriors wiped (microwave, fridge, etc.)" },
+      { key: "floors_mopped", label: "Floors swept and mopped" },
+      { key: "trash_emptied", label: "Trash emptied and liners replaced" },
+    ],
+  },
+  {
+    key: "reception_entrance",
+    title: "Reception & Entrance Area",
+    items: [
+      { key: "lobby_clean", label: "Lobby area clean and presentable" },
+      { key: "front_desk_wiped", label: "Front desk/reception wiped down" },
+      { key: "glass_doors", label: "Glass doors and windows cleaned" },
+      { key: "mats_vacuumed", label: "Entry mats vacuumed or cleaned" },
+      { key: "floors_clean", label: "Floors swept/mopped/vacuumed" },
+    ],
+  },
+  {
+    key: "janitorial_closet",
+    title: "Janitorial Closet / Equipment Check",
+    items: [
+      { key: "closet_organized", label: "Janitorial closet organized and clean" },
+      { key: "equipment_condition", label: "Equipment in working condition (vacuum, mop, etc.)" },
+      { key: "chemicals_stored", label: "Chemicals properly labeled and stored" },
+      { key: "supplies_inventory", label: "Supply levels checked and noted" },
+      { key: "mop_heads_clean", label: "Mop heads and cloths clean or replaced" },
+    ],
+  },
+  {
+    key: "final_walkthrough",
+    title: "Final Quality Walkthrough",
+    items: [
+      { key: "independent_tasks", label: "Partner independently completes tasks" },
+      { key: "quality_met", label: "Quality standards met" },
+      { key: "minor_corrections", label: "Minor corrections needed" },
+      { key: "approved_solo", label: "Approved to clean solo" },
+    ],
+  },
+] as const;
+
+export type BreakInChecklistResponse = {
+  checked: boolean;
+  note?: string;
+  timestampChecked?: string;
+};
+
+export type BreakInFeedback = {
+  professionalism?: number;
+  communication?: number;
+  coachability?: number;
+  attentionToDetail?: number;
+  speedUrgency?: number;
+  strengths?: string;
+  concerns?: string;
+  nextSteps?: string;
+};
+
+export const breakInSessions = pgTable("break_in_sessions", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  trainerUserId: integer("trainer_user_id").references(() => users.id).notNull(),
+  partnerId: integer("partner_id").references(() => partners.id).notNull(),
+  accountId: integer("account_id").references(() => cleaningAccounts.id).notNull(),
+  dateStarted: text("date_started").notNull(),
+  dateCompleted: text("date_completed"),
+  status: text("status").notNull().default("Draft"),
+  overallResult: text("overall_result"),
+  approvedForSolo: boolean("approved_for_solo").default(false),
+  trainerSignatureName: text("trainer_signature_name"),
+  approvedDate: text("approved_date"),
+  generalNotes: text("general_notes"),
+  responsesJson: jsonb("responses_json").$type<Record<string, Record<string, BreakInChecklistResponse>>>(),
+  feedbackJson: jsonb("feedback_json").$type<BreakInFeedback>(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertBreakInSessionSchema = createInsertSchema(breakInSessions).omit({ id: true, createdAt: true, updatedAt: true });
+export type BreakInSession = typeof breakInSessions.$inferSelect;
+export type InsertBreakInSession = z.infer<typeof insertBreakInSessionSchema>;

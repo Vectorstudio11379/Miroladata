@@ -46,6 +46,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Clean Session Enforcement:** Active cleans are ended only by submitting a final walkthrough with server-side geo-verification.
 -   **Mobile Sidebar Auto-Close:** Mobile-specific UX improvement for sidebar navigation.
 -   **Partner Activity Notifications:** Configurable real-time SSE notifications for partner actions.
+-   **Break-In Checklist:** Digital checklist module for ops trainers breaking in new partners at accounts. Features session creation linked to trainer/partner/account, 7-section checklist (40+ items) with auto-save checkboxes and notes, behavior/feedback ratings (1-5), overall pass/fail/follow-up result, approved-for-solo toggle, approval workflow with trainer signature, and read-only mode for completed sessions. Sessions are linked from partner and account detail views. Table: `break_in_sessions`. Route: `/ops/break-in-checklist`.
 -   **Security & Performance:** Backend includes security middleware (helmet, express-rate-limit, hpp) and optimized scraping processes.
 
 ## External Dependencies

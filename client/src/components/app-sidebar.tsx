@@ -32,7 +32,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, PhoneOutgoing, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo, BarChart3, FileText,
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, PhoneOutgoing, Phone, Video, Brain, ClipboardCheck, ClipboardList, Globe, MessageCircle, Wallet, ListTodo, BarChart3, FileText,
   Sun, Moon, UserSearch
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
@@ -316,6 +316,16 @@ export function AppSidebar() {
                   <Link href="/ops/quality-checks" data-testid="link-quality-checks" onClick={closeMobileSidebar}>
                     <ClipboardCheck className="w-4 h-4" />
                     <span>Quality Checks</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
+              {canSee("CLEANING_OPS", "break_in_checklist") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild tooltip="Break-In Checklist" data-active={location === "/ops/break-in-checklist"}>
+                  <Link href="/ops/break-in-checklist" data-testid="link-break-in-checklist" onClick={closeMobileSidebar}>
+                    <ClipboardList className="w-4 h-4" />
+                    <span>Break-In Checklist</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

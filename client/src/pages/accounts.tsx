@@ -16,12 +16,13 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Building2, Plus, DollarSign, TrendingUp, Users, ArrowLeft,
   Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText,
-  Upload, Download, X, Clock, UserPlus, UserMinus, CreditCard, Lock
+  Upload, Download, X, Clock, UserPlus, UserMinus, CreditCard, Lock, ClipboardList, CheckCircle
 } from "lucide-react";
 import { Package, Video, Image } from "lucide-react";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAuth } from "@/lib/auth";
 import { GeoDenialDialog } from "@/components/geo-denial";
-import type { CleaningAccount, CleaningScheduleEntry, Partner, PartnerPackage, ActiveClean } from "@shared/schema";
+import type { CleaningAccount, CleaningScheduleEntry, Partner, PartnerPackage, ActiveClean, BreakInSession } from "@shared/schema";
 import AccountBilling from "@/components/account-billing";
 
 const BUILDING_TYPES = [
@@ -1294,6 +1295,8 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
         </Card>
       )}
 
+      <AccountBreakInSessions accountId={id} />
+
       {showDelete && (
         <Dialog open={showDelete} onOpenChange={setShowDelete}>
           <DialogContent>
@@ -1568,5 +1571,61 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
         distance={geoDeniedDistance}
       />
     </div>
+  );
+}
+
+type EnrichedBreakIn = BreakInSession & { trainerName: string; partnerName: string; accountName: string };
+
+function AccountBreakInSessions({ accountId }: { accountId: number }) {
+  const { data: sessions = [] } = useQuery<EnrichedBreakIn[]>({
+    queryKey: ["/api/break-in-sessions", { accountId }],
+    queryFn: async () => {
+      const res = await fetch(`/api/break-in-sessions?accountId=${accountId}`, { credentials: "include" });
+      if (!res.ok) return [];
+      return res.json();
+    },
+  });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base flex items-center gap-2">
+          <ClipboardList className="w-4 h-4" />
+          Break-In Sessions ({sessions.length})
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {sessions.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No break-in sessions for this account.</p>
+        ) : (
+          <div className="border rounded-md">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Partner</TableHead>
+                  <TableHead>Trainer</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Result</TableHead>
+                  <TableHead>Solo</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {sessions.map((s) => (
+                  <TableRow key={s.id} data-testid={`account-breakin-${s.id}`}>
+                    <TableCell>{s.dateStarted}</TableCell>
+                    <TableCell>{s.partnerName}</TableCell>
+                    <TableCell>{s.trainerName}</TableCell>
+                    <TableCell><Badge variant="outline" className="text-xs">{s.status}</Badge></TableCell>
+                    <TableCell>{s.overallResult ? <Badge variant={s.overallResult === "Pass" ? "default" : "destructive"} className="text-xs">{s.overallResult}</Badge> : "—"}</TableCell>
+                    <TableCell>{s.approvedForSolo ? <CheckCircle className="w-4 h-4 text-green-500" /> : "—"}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
