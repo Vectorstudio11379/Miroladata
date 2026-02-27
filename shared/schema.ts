@@ -633,6 +633,7 @@ export const nigerianPayments = pgTable("nigerian_payments", {
   teamMemberId: integer("team_member_id").references(() => nigerianTeamMembers.id),
   userId: integer("user_id").references(() => users.id),
   partnerId: integer("partner_id").references(() => partners.id),
+  formerTeamMemberId: integer("former_team_member_id"),
   outsiderName: text("outsider_name"),
   amount: real("amount").notNull(),
   currency: text("currency").notNull().default("NGN"),
@@ -648,6 +649,18 @@ export const nigerianPayments = pgTable("nigerian_payments", {
 export const insertNigerianPaymentSchema = createInsertSchema(nigerianPayments).omit({ id: true, createdAt: true });
 export type NigerianPayment = typeof nigerianPayments.$inferSelect;
 export type InsertNigerianPayment = z.infer<typeof insertNigerianPaymentSchema>;
+
+export const formerTeamMembers = pgTable("former_team_members", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  name: text("name").notNull(),
+  region: text("region").notNull().default("nigerian"),
+  createdById: integer("created_by_id").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertFormerTeamMemberSchema = createInsertSchema(formerTeamMembers).omit({ id: true, createdAt: true });
+export type FormerTeamMember = typeof formerTeamMembers.$inferSelect;
+export type InsertFormerTeamMember = z.infer<typeof insertFormerTeamMemberSchema>;
 
 export const partnerQuestionnaireStatusEnum = pgEnum("partner_questionnaire_status", ["draft", "submitted", "approved", "declined"]);
 

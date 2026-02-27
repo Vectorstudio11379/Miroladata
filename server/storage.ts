@@ -54,6 +54,8 @@ import {
   type MisconductLog, type InsertMisconductLog,
   nigerianPayments,
   type NigerianPayment, type InsertNigerianPayment,
+  formerTeamMembers,
+  type FormerTeamMember, type InsertFormerTeamMember,
   qualityChecks, qualityCheckMedia,
   type QualityCheck, type InsertQualityCheck,
   type QualityCheckMedia, type InsertQualityCheckMedia,
@@ -354,6 +356,10 @@ export interface IStorage {
   getNigerianPayments(filters?: { teamMemberId?: number; recipientType?: string; category?: string; paymentRegion?: string }): Promise<NigerianPayment[]>;
   getNigerianPayment(id: number): Promise<NigerianPayment | undefined>;
   deleteNigerianPayment(id: number): Promise<void>;
+
+  getFormerTeamMembers(): Promise<FormerTeamMember[]>;
+  createFormerTeamMember(data: InsertFormerTeamMember): Promise<FormerTeamMember>;
+  deleteFormerTeamMember(id: number): Promise<void>;
 
   createQualityCheck(data: InsertQualityCheck): Promise<QualityCheck>;
   getQualityChecks(filters?: { accountId?: number; partnerId?: number }): Promise<QualityCheck[]>;
@@ -1892,6 +1898,19 @@ export class DatabaseStorage implements IStorage {
 
   async deleteNigerianPayment(id: number): Promise<void> {
     await db.delete(nigerianPayments).where(eq(nigerianPayments.id, id));
+  }
+
+  async getFormerTeamMembers(): Promise<FormerTeamMember[]> {
+    return db.select().from(formerTeamMembers).orderBy(formerTeamMembers.name);
+  }
+
+  async createFormerTeamMember(data: InsertFormerTeamMember): Promise<FormerTeamMember> {
+    const [member] = await db.insert(formerTeamMembers).values(data).returning();
+    return member;
+  }
+
+  async deleteFormerTeamMember(id: number): Promise<void> {
+    await db.delete(formerTeamMembers).where(eq(formerTeamMembers.id, id));
   }
 
   async createQualityCheck(data: InsertQualityCheck): Promise<QualityCheck> {

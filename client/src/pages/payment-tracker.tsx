@@ -16,19 +16,20 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Wallet, Plus, Trash2, Users, Calendar, Filter, TrendingUp, TrendingDown,
   DollarSign, BarChart3, ArrowUpDown, Image, Eye, X, UserCheck, UserX,
-  Globe, PieChart, LineChart, BarChart2, FileText, Briefcase, HelpCircle
+  Globe, PieChart, LineChart, BarChart2, FileText, Briefcase, HelpCircle, Loader2, UserMinus
 } from "lucide-react";
 import {
   PieChart as RechartsPieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer,
   BarChart as RechartsBarChart, Bar, XAxis, YAxis, CartesianGrid,
   LineChart as RechartsLineChart, Line, Area, AreaChart
 } from "recharts";
-import type { NigerianPayment, NigerianTeamMember, Partner } from "@shared/schema";
+import type { NigerianPayment, NigerianTeamMember, Partner, FormerTeamMember } from "@shared/schema";
 
 type EnrichedPayment = NigerianPayment & {
   teamMemberName: string | null;
   userName: string | null;
   partnerName: string | null;
+  formerTeamMemberName: string | null;
   loggedByName: string;
 };
 
@@ -49,7 +50,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 const RECIPIENT_TYPE_LABELS: Record<string, string> = {
   team_member: "Team Member", employee: "Employee", partner: "Partner", outsider: "Outsider",
-  project_work: "Project Work", misc: "MISC",
+  project_work: "Project Work", misc: "MISC", former_team_member: "Former Team Member",
 };
 
 const CHART_COLORS = [
@@ -79,6 +80,7 @@ function getRecipientDisplayName(p: EnrichedPayment) {
   if (p.recipientType === "team_member") return p.teamMemberName || p.userName || "Unknown";
   if (p.recipientType === "employee") return p.userName || "Unknown";
   if (p.recipientType === "partner") return p.partnerName || "Unknown";
+  if (p.recipientType === "former_team_member") return p.formerTeamMemberName || "Unknown";
   if (p.recipientType === "project_work" || p.recipientType === "misc") return p.outsiderName || "Unknown";
   return p.outsiderName || "Unknown";
 }
@@ -135,6 +137,9 @@ export default function PaymentTrackerPage() {
   const [teamMemberId, setTeamMemberId] = useState("");
   const [userId, setUserId] = useState("");
   const [partnerId, setPartnerId] = useState("");
+  const [formerMemberId, setFormerMemberId] = useState("");
+  const [addingFormerMember, setAddingFormerMember] = useState(false);
+  const [newFormerMemberName, setNewFormerMemberName] = useState("");
   const [outsiderName, setOutsiderName] = useState("");
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState("USD");
@@ -176,6 +181,10 @@ export default function PaymentTrackerPage() {
     queryKey: ["/api/partners"],
   });
 
+  const { data: formerTeamMembers } = useQuery<FormerTeamMember[]>({
+    queryKey: ["/api/former-team-members"],
+  });
+
   const nigerianMembers = teamData?.members?.filter(m => m.status === "active") || [];
   const activeUsUsers = (usUsers || []).filter(u => !u.firedAt);
   const activePartners = (partnersData || []).filter(p => p.status === "active");
@@ -208,6 +217,36 @@ export default function PaymentTrackerPage() {
     },
   });
 
+  const createFormerMemberMutation = useMutation({
+    mutationFn: async (data: { name: string; region: string }) => {
+      const res = await apiRequest("POST", "/api/former-team-members", data);
+      return res.json();
+    },
+    onSuccess: (newMember: FormerTeamMember) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/former-team-members"] });
+      setFormerMemberId(String(newMember.id));
+      setAddingFormerMember(false);
+      setNewFormerMemberName("");
+      toast({ title: "Former team member added" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteFormerMemberMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("DELETE", `/api/former-team-members/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/former-team-members"] });
+      toast({ title: "Former team member removed" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
       await apiRequest("DELETE", `/api/nigerian-payments/${id}`);
@@ -228,6 +267,9 @@ export default function PaymentTrackerPage() {
     setTeamMemberId("");
     setUserId("");
     setPartnerId("");
+    setFormerMemberId("");
+    setAddingFormerMember(false);
+    setNewFormerMemberName("");
     setOutsiderName("");
     setAmount("");
     setCurrency(formRegion === "us" ? "USD" : "NGN");
@@ -276,6 +318,7 @@ export default function PaymentTrackerPage() {
       teamMemberId: isNgTeamMember ? Number(teamMemberId) : null,
       userId: isUsTeamMember ? Number(userId) : null,
       partnerId: recipientType === "partner" ? Number(partnerId) : null,
+      formerTeamMemberId: recipientType === "former_team_member" ? Number(formerMemberId) : null,
       outsiderName: (recipientType === "project_work" || recipientType === "misc") ? outsiderName : null,
       amount: Number(amount),
       currency,
@@ -310,6 +353,10 @@ export default function PaymentTrackerPage() {
       toast({ title: "Missing field", description: "Please enter a recipient name", variant: "destructive" });
       return;
     }
+    if (recipientType === "former_team_member" && !formerMemberId) {
+      toast({ title: "Missing field", description: "Please select a former team member", variant: "destructive" });
+      return;
+    }
 
     const paymentData = buildPaymentData();
 
@@ -320,6 +367,7 @@ export default function PaymentTrackerPage() {
         teamMemberId: isNgTeamMember ? teamMemberId : null,
         userId: isUsTeamMember ? userId : null,
         partnerId: recipientType === "partner" ? partnerId : null,
+        formerTeamMemberId: recipientType === "former_team_member" ? formerMemberId : null,
         outsiderName: (recipientType === "project_work" || recipientType === "misc") ? outsiderName : null,
         amount: Number(amount),
         date,
@@ -525,6 +573,7 @@ export default function PaymentTrackerPage() {
             <TabsList data-testid="tabs-payment-tracker">
               <TabsTrigger value="payments" data-testid="tab-payments">Payments</TabsTrigger>
               <TabsTrigger value="statistics" data-testid="tab-statistics">Statistics</TabsTrigger>
+              <TabsTrigger value="former_members" data-testid="tab-former-members">Former Members</TabsTrigger>
             </TabsList>
 
             <TabsContent value="payments" className="space-y-4">
@@ -612,6 +661,7 @@ export default function PaymentTrackerPage() {
                                 p.recipientType === "partner" ? "border-purple-500/30 text-purple-400" :
                                 p.recipientType === "project_work" ? "border-amber-500/30 text-amber-400" :
                                 p.recipientType === "misc" ? "border-cyan-500/30 text-cyan-400" :
+                                p.recipientType === "former_team_member" ? "border-rose-500/30 text-rose-400" :
                                 "border-orange-500/30 text-orange-400"
                               }`}>
                                 {p.recipientType === "team_member" && <><UserCheck className="w-3 h-3 mr-1" />Team Member</>}
@@ -619,6 +669,7 @@ export default function PaymentTrackerPage() {
                                 {p.recipientType === "partner" && <><Users className="w-3 h-3 mr-1" />Partner</>}
                                 {p.recipientType === "project_work" && <><Briefcase className="w-3 h-3 mr-1" />Project Work</>}
                                 {p.recipientType === "misc" && <><HelpCircle className="w-3 h-3 mr-1" />MISC</>}
+                                {p.recipientType === "former_team_member" && <><UserMinus className="w-3 h-3 mr-1" />Former Member</>}
                                 {p.recipientType === "outsider" && <><UserX className="w-3 h-3 mr-1" />Outsider</>}
                               </Badge>
                               <Badge className={`text-xs ${getCategoryColor(p.category)}`}>
@@ -986,6 +1037,73 @@ export default function PaymentTrackerPage() {
                 </>
               ) : null}
             </TabsContent>
+
+            <TabsContent value="former_members" className="space-y-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-lg">
+                    <UserMinus className="w-5 h-5" />
+                    Former Team Members
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="flex gap-2">
+                    <Input
+                      value={newFormerMemberName}
+                      onChange={e => setNewFormerMemberName(e.target.value)}
+                      placeholder="Enter former team member name"
+                      data-testid="input-former-member-tab"
+                      onKeyDown={e => {
+                        if (e.key === "Enter" && newFormerMemberName.trim()) {
+                          e.preventDefault();
+                          createFormerMemberMutation.mutate({ name: newFormerMemberName.trim(), region: regionTab });
+                        }
+                      }}
+                    />
+                    <Button
+                      disabled={!newFormerMemberName.trim() || createFormerMemberMutation.isPending}
+                      onClick={() => createFormerMemberMutation.mutate({ name: newFormerMemberName.trim(), region: regionTab })}
+                      data-testid="button-add-former-tab"
+                    >
+                      {createFormerMemberMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Plus className="w-4 h-4 mr-1" /> Add</>}
+                    </Button>
+                  </div>
+
+                  {(formerTeamMembers || []).length === 0 ? (
+                    <div className="text-center py-8 text-muted-foreground">
+                      <UserMinus className="w-10 h-10 mx-auto mb-2 opacity-50" />
+                      <p data-testid="text-no-former-members">No former team members added yet</p>
+                      <p className="text-sm mt-1">Add former team members above to log payments for them.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {(formerTeamMembers || []).map(fm => (
+                        <div key={fm.id} className="flex items-center justify-between p-3 rounded-lg border border-border bg-card" data-testid={`former-member-${fm.id}`}>
+                          <div className="flex items-center gap-3">
+                            <div className="w-8 h-8 rounded-full bg-rose-500/10 flex items-center justify-center">
+                              <UserMinus className="w-4 h-4 text-rose-400" />
+                            </div>
+                            <div>
+                              <span className="font-medium" data-testid={`text-former-name-${fm.id}`}>{fm.name}</span>
+                              <p className="text-xs text-muted-foreground">Added {new Date(fm.createdAt).toLocaleDateString()}</p>
+                            </div>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="text-muted-foreground hover:text-red-400"
+                            onClick={() => deleteFormerMemberMutation.mutate(fm.id)}
+                            data-testid={`button-delete-former-${fm.id}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
           </Tabs>
         </TabsContent>
       </Tabs>
@@ -1042,12 +1160,14 @@ export default function PaymentTrackerPage() {
                     <>
                       <SelectItem value="team_member">Team Member</SelectItem>
                       <SelectItem value="partner">Partner</SelectItem>
+                      <SelectItem value="former_team_member">Former Team Member</SelectItem>
                     </>
                   ) : (
                     <>
                       <SelectItem value="team_member">Team Member</SelectItem>
                       <SelectItem value="project_work">Project Work</SelectItem>
                       <SelectItem value="misc">MISC</SelectItem>
+                      <SelectItem value="former_team_member">Former Team Member</SelectItem>
                     </>
                   )}
                 </SelectContent>
@@ -1123,6 +1243,71 @@ export default function PaymentTrackerPage() {
                   placeholder="Enter recipient name or description"
                   data-testid="input-misc-name"
                 />
+              </div>
+            )}
+
+            {recipientType === "former_team_member" && (
+              <div>
+                <Label>Former Team Member</Label>
+                {!addingFormerMember ? (
+                  <div className="space-y-2">
+                    <Select value={formerMemberId} onValueChange={setFormerMemberId}>
+                      <SelectTrigger data-testid="select-former-member">
+                        <SelectValue placeholder="Select former team member" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(formerTeamMembers || []).map(fm => (
+                          <SelectItem key={fm.id} value={String(fm.id)}>{fm.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full"
+                      onClick={() => setAddingFormerMember(true)}
+                      data-testid="button-add-former-member"
+                    >
+                      <Plus className="w-3 h-3 mr-1" /> Add New Former Member
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex gap-2">
+                      <Input
+                        value={newFormerMemberName}
+                        onChange={e => setNewFormerMemberName(e.target.value)}
+                        placeholder="Enter name"
+                        data-testid="input-new-former-member"
+                        onKeyDown={e => {
+                          if (e.key === "Enter" && newFormerMemberName.trim()) {
+                            e.preventDefault();
+                            createFormerMemberMutation.mutate({ name: newFormerMemberName.trim(), region: formRegion });
+                          }
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!newFormerMemberName.trim() || createFormerMemberMutation.isPending}
+                        onClick={() => createFormerMemberMutation.mutate({ name: newFormerMemberName.trim(), region: formRegion })}
+                        data-testid="button-save-former-member"
+                      >
+                        {createFormerMemberMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : "Add"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => { setAddingFormerMember(false); setNewFormerMemberName(""); }}
+                        data-testid="button-cancel-former-member"
+                      >
+                        <X className="w-3 h-3" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

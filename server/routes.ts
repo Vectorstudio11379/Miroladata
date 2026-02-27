@@ -7749,11 +7749,13 @@ ${signature}`;
       const members = await storage.getNigerianTeamMembers();
       const allUsers = await storage.getAllUsers();
       const allPartners = await storage.getPartners();
+      const formerMembers = await storage.getFormerTeamMembers();
       const enriched = payments.map(p => ({
         ...p,
         teamMemberName: p.teamMemberId ? members.find(m => m.id === p.teamMemberId)?.name : null,
         userName: p.userId ? allUsers.find(u => u.id === p.userId)?.name : null,
         partnerName: p.partnerId ? allPartners.find(pr => pr.id === p.partnerId)?.name : null,
+        formerTeamMemberName: p.formerTeamMemberId ? formerMembers.find(fm => fm.id === p.formerTeamMemberId)?.name : null,
         loggedByName: allUsers.find(u => u.id === p.loggedById)?.name || "Unknown",
       }));
       res.json(enriched);
@@ -7771,11 +7773,14 @@ ${signature}`;
       const allUsers = await storage.getAllUsers();
       const allPartners = await storage.getPartners();
 
+      const formerMembers = await storage.getFormerTeamMembers();
+
       const getRecipientName = (p: any): string => {
         if (p.recipientType === "team_member" && p.teamMemberId) return members.find(m => m.id === p.teamMemberId)?.name || "Unknown";
         if (p.recipientType === "team_member" && p.userId) return allUsers.find(u => u.id === p.userId)?.name || "Unknown";
         if (p.recipientType === "employee" && p.userId) return allUsers.find(u => u.id === p.userId)?.name || "Unknown";
         if (p.recipientType === "partner" && p.partnerId) return allPartners.find(pr => pr.id === p.partnerId)?.name || "Unknown";
+        if (p.recipientType === "former_team_member" && p.formerTeamMemberId) return formerMembers.find(fm => fm.id === p.formerTeamMemberId)?.name || "Unknown";
         if (p.recipientType === "project_work" || p.recipientType === "misc") return p.outsiderName || "Unknown";
         return p.outsiderName || "Unknown";
       };
@@ -7785,6 +7790,7 @@ ${signature}`;
         if (p.recipientType === "team_member" && p.userId) return `employee_${p.userId}`;
         if (p.recipientType === "employee" && p.userId) return `employee_${p.userId}`;
         if (p.recipientType === "partner" && p.partnerId) return `partner_${p.partnerId}`;
+        if (p.recipientType === "former_team_member" && p.formerTeamMemberId) return `former_${p.formerTeamMemberId}`;
         if (p.recipientType === "project_work") return `project_${p.outsiderName || "Unknown"}`;
         if (p.recipientType === "misc") return `misc_${p.outsiderName || "Unknown"}`;
         return `outsider_${p.outsiderName || "Unknown"}`;
@@ -7927,7 +7933,7 @@ ${signature}`;
 
   app.post("/api/nigerian-payments", requireVirtualAccess("ADMIN", "nigerian_payments", "EDIT"), async (req: Request, res: Response) => {
     try {
-      const allowedFields = ["paymentRegion", "recipientType", "teamMemberId", "userId", "partnerId", "outsiderName", "amount", "currency", "reason", "category", "date", "receiptImage", "notes"];
+      const allowedFields = ["paymentRegion", "recipientType", "teamMemberId", "userId", "partnerId", "formerTeamMemberId", "outsiderName", "amount", "currency", "reason", "category", "date", "receiptImage", "notes"];
       const unknownFields = Object.keys(req.body).filter(k => !allowedFields.includes(k));
       if (unknownFields.length > 0) {
         return res.status(400).json({ message: `Unknown fields: ${unknownFields.join(", ")}` });
@@ -7947,11 +7953,12 @@ ${signature}`;
       }
       const validRegions = ["us", "nigerian"];
       const region = paymentRegion && validRegions.includes(paymentRegion) ? paymentRegion : "nigerian";
-      const validRecipientTypes = ["team_member", "employee", "partner", "outsider", "project_work", "misc"];
+      const validRecipientTypes = ["team_member", "employee", "partner", "outsider", "project_work", "misc", "former_team_member"];
       if (recipientType && !validRecipientTypes.includes(recipientType)) {
         return res.status(400).json({ message: "Invalid recipient type" });
       }
       const rt = recipientType || "team_member";
+      const { formerTeamMemberId } = req.body;
       if (rt === "team_member" && region === "nigerian" && !teamMemberId) {
         return res.status(400).json({ message: "Team member must be selected" });
       }
@@ -7967,12 +7974,22 @@ ${signature}`;
       if ((rt === "outsider" || rt === "project_work" || rt === "misc") && !outsiderName) {
         return res.status(400).json({ message: "Recipient name is required" });
       }
+      if (rt === "former_team_member" && !formerTeamMemberId) {
+        return res.status(400).json({ message: "Former team member must be selected" });
+      }
+      if (rt === "former_team_member" && formerTeamMemberId) {
+        const allFormer = await storage.getFormerTeamMembers();
+        if (!allFormer.find((fm: any) => fm.id === Number(formerTeamMemberId))) {
+          return res.status(400).json({ message: "Former team member not found" });
+        }
+      }
       const payment = await storage.createNigerianPayment({
         paymentRegion: region,
         recipientType: rt,
         teamMemberId: (rt === "team_member" && region === "nigerian") ? Number(teamMemberId) : null,
         userId: (rt === "employee" || (rt === "team_member" && region === "us")) ? Number(userId) : null,
         partnerId: rt === "partner" ? Number(partnerId) : null,
+        formerTeamMemberId: rt === "former_team_member" ? Number(formerTeamMemberId) : null,
         outsiderName: (rt === "outsider" || rt === "project_work" || rt === "misc") ? String(outsiderName) : null,
         amount: Number(amount),
         currency: currency && ["NGN", "USD"].includes(currency) ? currency : (region === "us" ? "USD" : "NGN"),
@@ -8010,6 +8027,48 @@ ${signature}`;
         category: "nigerian_payments",
         details: `Deleted payment record #${req.params.id}`,
       });
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ==================== FORMER TEAM MEMBERS ====================
+
+  app.get("/api/former-team-members", requireVirtualAccess("ADMIN", "nigerian_payments", "VIEW"), async (_req: Request, res: Response) => {
+    try {
+      const members = await storage.getFormerTeamMembers();
+      res.json(members);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/former-team-members", requireVirtualAccess("ADMIN", "nigerian_payments", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const { name, region } = req.body;
+      if (!name || typeof name !== "string" || !name.trim()) {
+        return res.status(400).json({ message: "Name is required" });
+      }
+      const validRegions = ["us", "nigerian", "ng"];
+      const normalizedRegion = region === "ng" ? "nigerian" : (region || "nigerian");
+      if (!validRegions.includes(region || "nigerian")) {
+        return res.status(400).json({ message: "Invalid region" });
+      }
+      const member = await storage.createFormerTeamMember({
+        name: name.trim(),
+        region: normalizedRegion,
+        createdById: req.session.userId!,
+      });
+      res.json(member);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/former-team-members/:id", requireVirtualAccess("ADMIN", "nigerian_payments", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      await storage.deleteFormerTeamMember(Number(req.params.id));
       res.json({ success: true });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
