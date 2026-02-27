@@ -1023,13 +1023,14 @@ export async function registerRoutes(
   app.get("/api/sections", requireAuth, async (req: Request, res: Response) => {
     const user = await storage.getUser(req.session.userId!);
     const allSections = await storage.getSections();
+    const nonAdminSections = allSections.filter(s => s.sectionType !== "ADMIN");
 
     if (user?.role === "admin") {
-      return res.json(allSections);
+      return res.json(nonAdminSections);
     }
 
     const accessible = [];
-    for (const s of allSections) {
+    for (const s of nonAdminSections) {
       if (await checkSectionAccess(req.session.userId!, s.id)) {
         accessible.push(s);
       }
