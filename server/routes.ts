@@ -8,6 +8,7 @@ import multer from "multer";
 import Papa from "papaparse";
 import { screenRow, checkDuplicates } from "./rules-engine";
 import { checkWrongState, checkCleanerDuplicate, checkWrongBusinessType } from "./cleaner-engine";
+import { STATE_ABBREVIATIONS, STATE_NAME_TO_ABBR } from "./us-geo-data";
 import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema, insertWalkthroughSchema, insertSalespersonProfileSchema, insertSowAreaSchema, insertSowTaskSchema, ringcentralCallLogs, ringcentralVoicemails, mirobrainUsageLogs, mirobrainKnowledge } from "@shared/schema";
 import { randomUUID } from "crypto";
 import fs from "fs";
@@ -1065,6 +1066,10 @@ export async function registerRoutes(
       }
     }
     res.json(accessible);
+  });
+
+  app.get("/api/state-abbreviations", requireAuth, (_req: Request, res: Response) => {
+    res.json(STATE_ABBREVIATIONS);
   });
 
   app.get("/api/data-sheets/tables", requireAuth, async (req: Request, res: Response) => {

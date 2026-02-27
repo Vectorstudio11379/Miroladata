@@ -58,6 +58,8 @@ export function AppSidebar() {
   const [showNewSheet, setShowNewSheet] = useState(false);
   const [newSheetCategory, setNewSheetCategory] = useState<string>("STATE_SHEET");
   const [newSheetName, setNewSheetName] = useState("");
+  const [newSheetState, setNewSheetState] = useState<string>("");
+  const [newSheetBusinessType, setNewSheetBusinessType] = useState<string>("");
 
   const { data: sections } = useQuery<Section[]>({
     queryKey: ["/api/sections"],
@@ -101,22 +103,55 @@ export function AppSidebar() {
     enabled: !!myPerms,
   });
 
-  const { data: stateSheets } = useQuery<TableType[]>({
-    queryKey: ["/api/data-sheets/tables", { category: "STATE_SHEET" }],
-    queryFn: async () => {
-      const res = await fetch("/api/data-sheets/tables?category=STATE_SHEET");
-      if (!res.ok) throw new Error("Failed to fetch");
-      return res.json();
-    },
+  const { data: allSheets } = useQuery<TableType[]>({
+    queryKey: ["/api/data-sheets/tables"],
   });
 
-  const { data: businessSheets } = useQuery<TableType[]>({
-    queryKey: ["/api/data-sheets/tables", { category: "BUSINESS_SHEET" }],
-    queryFn: async () => {
-      const res = await fetch("/api/data-sheets/tables?category=BUSINESS_SHEET");
-      if (!res.ok) throw new Error("Failed to fetch");
-      return res.json();
-    },
+  const { data: stateAbbreviations } = useQuery<Record<string, string>>({
+    queryKey: ["/api/state-abbreviations"],
+  });
+
+  const stateNameToAbbr: Record<string, string> = {};
+  if (stateAbbreviations) {
+    Object.entries(stateAbbreviations).forEach(([abbr, name]) => {
+      stateNameToAbbr[name.toLowerCase()] = abbr;
+    });
+  }
+
+  const normalizeStateKey = (s: string | null | undefined): string => {
+    if (!s) return "";
+    const trimmed = s.trim();
+    const upper = trimmed.toUpperCase();
+    if (stateAbbreviations && stateAbbreviations[upper]) return upper;
+    const lower = trimmed.toLowerCase();
+    if (stateNameToAbbr[lower]) return stateNameToAbbr[lower];
+    return upper;
+  };
+
+  const sheetsByState: Record<string, TableType[]> = {};
+  const sheetsByBusiness: Record<string, TableType[]> = {};
+  (allSheets || []).forEach((sheet) => {
+    const stKey = normalizeStateKey(sheet.state);
+    const groupKey = stKey || "Other";
+    if (!sheetsByState[groupKey]) sheetsByState[groupKey] = [];
+    sheetsByState[groupKey].push(sheet);
+
+    const bt = sheet.businessType?.trim();
+    const bizKey = bt ? bt.charAt(0).toUpperCase() + bt.slice(1).toLowerCase() : "Other";
+    if (!sheetsByBusiness[bizKey]) sheetsByBusiness[bizKey] = [];
+    sheetsByBusiness[bizKey].push(sheet);
+  });
+
+  const sortedStateKeys = Object.keys(sheetsByState).sort((a, b) => {
+    if (a === "Other") return 1;
+    if (b === "Other") return -1;
+    return a.localeCompare(b);
+  });
+
+  const sortedBizKeys = Object.keys(sheetsByBusiness).sort((a, b) => {
+    if (a === "Other") return 1;
+    if (b === "Other") return -1;
+    return a.localeCompare(b);
   });
 
   const dataSectionId = sections?.find(s => s.sectionType === "DATA_SHEETS")?.id;
@@ -127,6 +162,8 @@ export function AppSidebar() {
       const res = await apiRequest("POST", `/api/sections/${dataSectionId}/tables`, {
         name: newSheetName,
         sheetCategory: newSheetCategory,
+        state: newSheetState || null,
+        businessType: newSheetBusinessType || null,
       });
       return res.json();
     },
@@ -134,6 +171,8 @@ export function AppSidebar() {
       queryClient.invalidateQueries({ queryKey: ["/api/data-sheets/tables"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
       setNewSheetName("");
+      setNewSheetState("");
+      setNewSheetBusinessType("");
       setShowNewSheet(false);
       toast({ title: "Sheet created" });
       setLocation(`/sections/${data.sectionId}/tables/${data.id}`);
@@ -143,9 +182,11 @@ export function AppSidebar() {
     },
   });
 
-  const handleNewSheet = (category: string) => {
+  const handleNewSheet = (category: string, contextState?: string, contextBizType?: string) => {
     setNewSheetCategory(category);
     setNewSheetName("");
+    setNewSheetState(contextState || "");
+    setNewSheetBusinessType(contextBizType || "");
     setShowNewSheet(true);
   };
 
@@ -363,52 +404,69 @@ export function AppSidebar() {
           </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              <Collapsible className="group/state">
+              <Collapsible className="group/states">
                 <SidebarMenuItem>
                   <CollapsibleTrigger asChild>
-                    <SidebarMenuButton tooltip="State Sheets" data-testid="button-toggle-state-sheets">
-                      <FileSpreadsheet className="w-4 h-4" />
-                      <span>State Data Sheets</span>
-                      <ChevronRight className="ml-auto w-4 h-4 transition-transform group-data-[state=open]/state:rotate-90" />
+                    <SidebarMenuButton tooltip="States" data-testid="button-toggle-states">
+                      <Map className="w-4 h-4" />
+                      <span>States</span>
+                      <ChevronRight className="ml-auto w-4 h-4 transition-transform group-data-[state=open]/states:rotate-90" />
                     </SidebarMenuButton>
                   </CollapsibleTrigger>
                   <CollapsibleContent>
                     <SidebarMenuSub>
-                      {(stateSheets || []).map((sheet) => (
-                        <SidebarMenuSubItem key={sheet.id}>
-                          <SidebarMenuSubButton asChild data-active={location === `/sections/${sheet.sectionId}/tables/${sheet.id}`}>
-                            <Link href={`/sections/${sheet.sectionId}/tables/${sheet.id}`} data-testid={`link-sheet-${sheet.id}`} onClick={closeMobileSidebar}>
-                              <Table2 className="w-3.5 h-3.5" />
-                              <span className="truncate">{sheet.name}</span>
-                            </Link>
+                      {sortedStateKeys.map((stateKey) => (
+                        <Collapsible key={stateKey}>
+                          <SidebarMenuSubItem>
+                            <CollapsibleTrigger asChild>
+                              <SidebarMenuSubButton className="cursor-pointer" data-testid={`button-state-${stateKey.toLowerCase()}`}>
+                                <span className="font-medium">{stateKey}</span>
+                                <Badge variant="outline" className="ml-auto text-[10px] px-1.5 py-0">{sheetsByState[stateKey].length}</Badge>
+                                <ChevronRight className="w-3 h-3 ml-1 transition-transform group-data-[state=open]:rotate-90" />
+                              </SidebarMenuSubButton>
+                            </CollapsibleTrigger>
+                            <CollapsibleContent>
+                              <SidebarMenuSub>
+                                {sheetsByState[stateKey].map((sheet) => (
+                                  <SidebarMenuSubItem key={sheet.id}>
+                                    <SidebarMenuSubButton asChild data-active={location === `/sections/${sheet.sectionId}/tables/${sheet.id}`}>
+                                      <Link href={`/sections/${sheet.sectionId}/tables/${sheet.id}`} data-testid={`link-sheet-${sheet.id}`} onClick={closeMobileSidebar}>
+                                        <Table2 className="w-3 h-3" />
+                                        <span className="truncate text-xs">{sheet.name}</span>
+                                      </Link>
+                                    </SidebarMenuSubButton>
+                                  </SidebarMenuSubItem>
+                                ))}
+                                {canSee("DATA_SHEETS", "create_sheets") && (
+                                  <SidebarMenuSubItem>
+                                    <SidebarMenuSubButton
+                                      onClick={() => handleNewSheet("STATE_SHEET", stateKey !== "Other" ? stateKey : "")}
+                                      data-testid={`button-new-sheet-state-${stateKey.toLowerCase()}`}
+                                      className="text-muted-foreground hover:text-foreground cursor-pointer"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                      <span className="text-xs">New Sheet</span>
+                                    </SidebarMenuSubButton>
+                                  </SidebarMenuSubItem>
+                                )}
+                              </SidebarMenuSub>
+                            </CollapsibleContent>
+                          </SidebarMenuSubItem>
+                        </Collapsible>
+                      ))}
+                      {canSee("DATA_SHEETS", "create_sheets") && sortedStateKeys.length === 0 && (
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton
+                            onClick={() => handleNewSheet("STATE_SHEET")}
+                            data-testid="button-new-state-sheet"
+                            className="text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>New Sheet</span>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
-                      ))}
-                      {canSee("DATA_SHEETS", "create_sheets") && (
-                          <SidebarMenuSubItem>
-                            <SidebarMenuSubButton
-                              onClick={() => handleNewSheet("STATE_SHEET")}
-                              data-testid="button-new-state-sheet"
-                              className="text-muted-foreground hover:text-foreground cursor-pointer"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>New Sheet</span>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
                       )}
-                      {canSee("DATA_SHEETS", "upload_sheets") && (
-                          <SidebarMenuSubItem>
-                            <SidebarMenuSubButton
-                              onClick={() => handleUploadSheet("STATE_SHEET")}
-                              data-testid="button-upload-state-sheet"
-                              className="text-muted-foreground hover:text-foreground cursor-pointer"
-                            >
-                              <Upload className="w-3.5 h-3.5" />
-                              <span>Upload Sheet</span>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                      )}
-                      {(stateSheets || []).length === 0 && !canSee("DATA_SHEETS", "create_sheets") && (
+                      {sortedStateKeys.length === 0 && !canSee("DATA_SHEETS", "create_sheets") && (
                         <p className="text-xs text-muted-foreground px-3 py-1.5">No sheets</p>
                       )}
                     </SidebarMenuSub>
@@ -416,52 +474,69 @@ export function AppSidebar() {
                 </SidebarMenuItem>
               </Collapsible>
 
-              <Collapsible className="group/business">
+              <Collapsible className="group/businesses">
                 <SidebarMenuItem>
                   <CollapsibleTrigger asChild>
-                    <SidebarMenuButton tooltip="Business Sheets" data-testid="button-toggle-business-sheets">
-                      <FileSpreadsheet className="w-4 h-4" />
-                      <span>Business Data Sheets</span>
-                      <ChevronRight className="ml-auto w-4 h-4 transition-transform group-data-[state=open]/business:rotate-90" />
+                    <SidebarMenuButton tooltip="Businesses" data-testid="button-toggle-businesses">
+                      <Building2 className="w-4 h-4" />
+                      <span>Businesses</span>
+                      <ChevronRight className="ml-auto w-4 h-4 transition-transform group-data-[state=open]/businesses:rotate-90" />
                     </SidebarMenuButton>
                   </CollapsibleTrigger>
                   <CollapsibleContent>
                     <SidebarMenuSub>
-                      {(businessSheets || []).map((sheet) => (
-                        <SidebarMenuSubItem key={sheet.id}>
-                          <SidebarMenuSubButton asChild data-active={location === `/sections/${sheet.sectionId}/tables/${sheet.id}`}>
-                            <Link href={`/sections/${sheet.sectionId}/tables/${sheet.id}`} data-testid={`link-sheet-${sheet.id}`} onClick={closeMobileSidebar}>
-                              <Table2 className="w-3.5 h-3.5" />
-                              <span className="truncate">{sheet.name}</span>
-                            </Link>
+                      {sortedBizKeys.map((bizKey) => (
+                        <Collapsible key={bizKey}>
+                          <SidebarMenuSubItem>
+                            <CollapsibleTrigger asChild>
+                              <SidebarMenuSubButton className="cursor-pointer" data-testid={`button-biz-${bizKey.toLowerCase().replace(/\s+/g, "-")}`}>
+                                <span className="font-medium truncate">{bizKey}</span>
+                                <Badge variant="outline" className="ml-auto text-[10px] px-1.5 py-0 shrink-0">{sheetsByBusiness[bizKey].length}</Badge>
+                                <ChevronRight className="w-3 h-3 ml-1 transition-transform group-data-[state=open]:rotate-90 shrink-0" />
+                              </SidebarMenuSubButton>
+                            </CollapsibleTrigger>
+                            <CollapsibleContent>
+                              <SidebarMenuSub>
+                                {sheetsByBusiness[bizKey].map((sheet) => (
+                                  <SidebarMenuSubItem key={sheet.id}>
+                                    <SidebarMenuSubButton asChild data-active={location === `/sections/${sheet.sectionId}/tables/${sheet.id}`}>
+                                      <Link href={`/sections/${sheet.sectionId}/tables/${sheet.id}`} data-testid={`link-sheet-${sheet.id}`} onClick={closeMobileSidebar}>
+                                        <Table2 className="w-3 h-3" />
+                                        <span className="truncate text-xs">{sheet.name}</span>
+                                      </Link>
+                                    </SidebarMenuSubButton>
+                                  </SidebarMenuSubItem>
+                                ))}
+                                {canSee("DATA_SHEETS", "create_sheets") && (
+                                  <SidebarMenuSubItem>
+                                    <SidebarMenuSubButton
+                                      onClick={() => handleNewSheet("BUSINESS_SHEET", undefined, bizKey !== "Other" ? bizKey.toLowerCase() : "")}
+                                      data-testid={`button-new-sheet-biz-${bizKey.toLowerCase().replace(/\s+/g, "-")}`}
+                                      className="text-muted-foreground hover:text-foreground cursor-pointer"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                      <span className="text-xs">New Sheet</span>
+                                    </SidebarMenuSubButton>
+                                  </SidebarMenuSubItem>
+                                )}
+                              </SidebarMenuSub>
+                            </CollapsibleContent>
+                          </SidebarMenuSubItem>
+                        </Collapsible>
+                      ))}
+                      {canSee("DATA_SHEETS", "create_sheets") && sortedBizKeys.length === 0 && (
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton
+                            onClick={() => handleNewSheet("BUSINESS_SHEET")}
+                            data-testid="button-new-business-sheet"
+                            className="text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>New Sheet</span>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
-                      ))}
-                      {canSee("DATA_SHEETS", "create_sheets") && (
-                          <SidebarMenuSubItem>
-                            <SidebarMenuSubButton
-                              onClick={() => handleNewSheet("BUSINESS_SHEET")}
-                              data-testid="button-new-business-sheet"
-                              className="text-muted-foreground hover:text-foreground cursor-pointer"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>New Sheet</span>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
                       )}
-                      {canSee("DATA_SHEETS", "upload_sheets") && (
-                          <SidebarMenuSubItem>
-                            <SidebarMenuSubButton
-                              onClick={() => handleUploadSheet("BUSINESS_SHEET")}
-                              data-testid="button-upload-business-sheet"
-                              className="text-muted-foreground hover:text-foreground cursor-pointer"
-                            >
-                              <Upload className="w-3.5 h-3.5" />
-                              <span>Upload Sheet</span>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                      )}
-                      {(businessSheets || []).length === 0 && !canSee("DATA_SHEETS", "create_sheets") && (
+                      {sortedBizKeys.length === 0 && !canSee("DATA_SHEETS", "create_sheets") && (
                         <p className="text-xs text-muted-foreground px-3 py-1.5">No sheets</p>
                       )}
                     </SidebarMenuSub>
@@ -682,9 +757,7 @@ export function AppSidebar() {
       <Dialog open={showNewSheet} onOpenChange={setShowNewSheet}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>
-              Create New {newSheetCategory === "STATE_SHEET" ? "State" : "Business"} Data Sheet
-            </DialogTitle>
+            <DialogTitle>Create New Sheet</DialogTitle>
           </DialogHeader>
           <form
             onSubmit={(e) => {
@@ -699,8 +772,26 @@ export function AppSidebar() {
                 data-testid="input-sheet-name"
                 value={newSheetName}
                 onChange={(e) => setNewSheetName(e.target.value)}
-                placeholder={newSheetCategory === "STATE_SHEET" ? "e.g., New Jersey Leads" : "e.g., Restaurant Leads"}
+                placeholder="e.g., NJ Daycare Leads"
                 required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>State</Label>
+              <Input
+                data-testid="input-sheet-state"
+                value={newSheetState}
+                onChange={(e) => setNewSheetState(e.target.value)}
+                placeholder="e.g., NJ"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Business Type</Label>
+              <Input
+                data-testid="input-sheet-business-type"
+                value={newSheetBusinessType}
+                onChange={(e) => setNewSheetBusinessType(e.target.value)}
+                placeholder="e.g., daycare"
               />
             </div>
             <Button
