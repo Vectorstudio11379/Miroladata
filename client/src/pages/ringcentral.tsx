@@ -234,6 +234,124 @@ export default function RingCentralPage() {
   );
 }
 
+function PermissionsPanel() {
+  const { data: permissions, isLoading } = useQuery<{
+    valid: boolean;
+    granted: string[];
+    missing: string[];
+    extensionName?: string;
+    extensionType?: string;
+  }>({
+    queryKey: ["/api/ringcentral/permissions"],
+  });
+
+  if (isLoading) return <Skeleton className="h-8 w-full" />;
+  if (!permissions) return null;
+
+  return (
+    <div className="space-y-1.5" data-testid="panel-permissions">
+      <Label className="text-xs text-muted-foreground">Permissions</Label>
+      {permissions.extensionName && (
+        <p className="text-xs text-muted-foreground">Extension: {permissions.extensionName} ({permissions.extensionType})</p>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        {permissions.granted.map(scope => (
+          <Badge key={scope} variant="outline" className="text-xs border-green-500/50 text-green-400" data-testid={`badge-scope-${scope}`}>
+            {scope}
+          </Badge>
+        ))}
+        {permissions.missing.map(scope => (
+          <Badge key={scope} variant="destructive" className="text-xs" data-testid={`badge-scope-missing-${scope}`}>
+            {scope} (missing)
+          </Badge>
+        ))}
+      </div>
+      {permissions.missing.length > 0 && (
+        <p className="text-xs text-yellow-500">
+          Missing scopes may limit functionality. Re-authorize or update your RingCentral app permissions to include: {permissions.missing.join(", ")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function WebhookPanel() {
+  const { toast } = useToast();
+  const { data: webhookData, isLoading } = useQuery<{ subscriptions: any[] }>({
+    queryKey: ["/api/ringcentral/webhook-status"],
+  });
+
+  const subscribeMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/ringcentral/webhook-subscribe");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/webhook-status"] });
+      toast({ title: "Webhook subscription created" });
+    },
+    onError: (err: Error) => toast({ title: "Failed to create webhook", description: err.message, variant: "destructive" }),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest("DELETE", `/api/ringcentral/webhook-subscription/${id}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/webhook-status"] });
+      toast({ title: "Webhook subscription removed" });
+    },
+    onError: (err: Error) => toast({ title: "Failed to remove webhook", description: err.message, variant: "destructive" }),
+  });
+
+  if (isLoading) return <Skeleton className="h-8 w-full" />;
+
+  const subs = webhookData?.subscriptions || [];
+
+  return (
+    <div className="space-y-1.5" data-testid="panel-webhooks">
+      <Label className="text-xs text-muted-foreground">Webhooks (Real-time Events)</Label>
+      {subs.length > 0 ? (
+        <div className="space-y-1">
+          {subs.map((sub: any) => (
+            <div key={sub.id} className="flex items-center gap-2 text-xs">
+              <Badge variant="outline" className="text-xs border-green-500/50 text-green-400">Active</Badge>
+              <span className="text-muted-foreground truncate max-w-[200px]">{sub.deliveryMode?.address || "Webhook"}</span>
+              <span className="text-muted-foreground">expires: {sub.expirationTime ? new Date(sub.expirationTime).toLocaleDateString() : "N/A"}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-xs"
+                onClick={() => deleteMutation.mutate(sub.id)}
+                disabled={deleteMutation.isPending}
+                data-testid={`button-delete-webhook-${sub.id}`}
+              >
+                Remove
+              </Button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">No active webhooks. Enable for real-time call & message notifications.</span>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 text-xs"
+            onClick={() => subscribeMutation.mutate()}
+            disabled={subscribeMutation.isPending}
+            data-testid="button-create-webhook"
+          >
+            {subscribeMutation.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Plus className="w-3 h-3 mr-1" />}
+            Enable Webhooks
+          </Button>
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">Note: Webhooks only work when the app is published with a public URL.</p>
+    </div>
+  );
+}
+
 function ConnectionPanel({
   status,
   statusLoading,
@@ -327,6 +445,9 @@ function ConnectionPanel({
             ) : (
               <p className="text-sm text-muted-foreground">No phone numbers found</p>
             )}
+
+            <PermissionsPanel />
+            <WebhookPanel />
 
             <div className="flex gap-2">
               <Button

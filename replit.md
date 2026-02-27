@@ -30,7 +30,7 @@ I want iterative development and detailed explanations of your thought process. 
     -   **MiroBrain (AI Business Advisor):** A multi-model AI council chat interface (GPT-5.2, Claude Sonnet 4.6, DeepSeek) providing synthesized, permission-aware insights from a shared knowledge base.
     -   **Miroscrape (AI Lead Scraper):** AI-powered lead scraping with keyword expansion, validation, enrichment, quality scoring, and DM name extraction, running as optimized background jobs.
 -   **Real-time Features:** MiroChat uses Server-Sent Events (SSE) for typing indicators, read receipts, notifications, and setter feedback.
--   **Telephony Integration:** RingCentral integration for click-to-call, SMS, fax, call log/voicemail sync, automated transcription, and an analytics dashboard.
+-   **Telephony Integration:** RingCentral integration for click-to-call, SMS, fax, call log/voicemail sync, automated transcription, and an analytics dashboard. Includes webhook support for real-time events, API retry logic with exponential backoff, structured API logging, recording status verification, and scope/permission validation.
 -   **Billing & Payments:** Stripe-powered automated billing and a Nigerian Payment Tracker.
 -   **Task Management:** Admin-assigned task system with priorities, due dates, status tracking, and SSE notifications.
 -   **User Preferences:** A per-user preference system for notification sounds, accessible via a dedicated preferences page.

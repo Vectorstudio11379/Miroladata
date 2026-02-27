@@ -1,0 +1,280 @@
+HR → Application Screener (Manual Copy/Paste from Google Sheets, Multi-Job, Bulk Screening, Repeat Imports)
+Core idea (non-negotiable)
+
+We have multiple Google Forms for different roles. We do NOT want to integrate Google Forms into the app. HR will manually copy/paste from the Google Sheet responses.
+
+The system must support:
+
+Multiple different job applications (different roles/forms) stored separately
+
+Ability to screen one job OR screen across ALL jobs at once
+
+Ability to import fresh batches of applicants into any job at any time (repeat imports) without breaking anything
+
+Auto-splitting pasted sheet rows into individual candidates
+
+Auto-rating each candidate 1–10 using our uploaded rubric that defines exactly what a 1…10 means
+
+Filtering applicants by common fields (location, gender, age) AND by dynamic form questions
+
+Do not claim “done” until acceptance tests pass.
+
+1) Data model (minimum)
+
+Create or extend entities/tables (or equivalent):
+
+A) Job Applications (Forms)
+
+job_id
+
+job_title (e.g., Appointment Setter, HR, Data Curator)
+
+job_status (Active/Paused/Archived)
+
+questions_schema (stores questions + column mapping)
+
+created_at
+
+B) Applicant Records
+
+applicant_id
+
+job_id (nullable if you store “unassigned”; but ideally always tied to a job)
+
+batch_id (each import creates a new batch)
+
+raw_row_text (original pasted row for audit)
+
+answers_json (question → answer)
+
+normalized_fields (location, gender, age, phone, email, etc if present)
+
+rating_overall (1–10)
+
+rating_reasoning (short explanation)
+
+status (New / Shortlisted / Rejected / Interview Scheduled)
+
+created_at
+
+C) Import Batches
+
+batch_id
+
+job_id
+
+imported_by
+
+imported_at
+
+row_count
+
+notes (optional)
+
+D) Scoring Rubrics
+
+rubric_id
+
+job_id
+
+rubric_text (defines what 1..10 means)
+
+rubric_version
+
+created_at
+
+2) UI requirements
+
+Add HR → Application Screener with these views:
+
+A) Job Manager
+
+Create/Edit jobs (each job = one application/form)
+
+Select active job
+
+View job list + applicant counts + last import batch
+
+B) Form Setup (per job)
+
+HR can paste:
+
+Either the form questions (one per line) OR
+
+The Google Sheets header row (most common)
+
+The app must:
+
+Save the questions/header schema
+
+Generate a column → question mapping
+
+Allow HR to edit the mapping (dropdown per column)
+
+Store mapping so future imports for that job work immediately
+
+C) Import Applicants (repeatable, per job)
+
+HR can choose:
+
+Import into a specific job, OR
+
+Import into “Auto-detect job” (optional if we implement job detection)
+
+HR pastes rows from Google Sheets (TSV from Sheets is expected).
+Import must:
+
+Detect if header row is included
+
+Parse TSV safely
+
+Split into individual applicants
+
+Map columns to that job’s questions schema
+
+Create a new batch each time import runs
+
+Show an Import Preview before confirming:
+
+number of applicants
+
+unmapped columns / missing values
+
+duplicates flagged
+
+Duplicate handling (required):
+
+If email or phone exists, use it as primary dedupe key
+
+If not, use a hash of key fields + timestamp as fallback
+
+On duplicates: do not auto-create a duplicate record—flag and let HR choose “skip” or “create anyway”
+
+D) Applicants Dashboard (single job mode)
+
+Table showing applicants for selected job:
+
+Name (if present), Email, Phone
+
+Location, Gender, Age
+
+Rating (1–10)
+
+Status
+
+Batch imported date
+
+Actions: View, Shortlist, Reject, Set Interview, Add Notes, Re-score
+
+Filters:
+
+Common: location, gender, age range, rating range, status, batch, date range
+
+Dynamic: filters generated from form questions (e.g., Yes/No, dropdown-style, keyword)
+
+E) “All Jobs” Screening Mode (global)
+
+A global view that allows HR to:
+
+See applicants across all jobs in one table
+
+Filter by:
+
+job_title
+
+rating range
+
+location/gender/age
+
+status
+
+keyword search across answers
+
+Sort and compare applicants across roles
+
+Important:
+
+Each applicant remains linked to their job (no mixing schemas). The global view is just a combined query.
+
+3) Rating system (1–10 based on our criteria)
+
+HR will paste/upload the rubric for each job. The rubric defines what a 1..10 means exactly.
+
+The system must:
+
+Auto-generate rating_overall 1–10 for each applicant using that job’s rubric
+
+Store rating_reasoning referencing the applicant’s answers
+
+Allow:
+
+“Re-score this applicant”
+
+“Re-score entire batch”
+
+“Re-score all applicants in this job”
+
+“Re-score across ALL jobs” (global re-score), using each job’s own rubric
+
+Implementation note:
+
+If using AI/LLM for scoring, make it output strict JSON:
+{ "rating": <1-10 int>, "reasoning": "<short text>" }
+
+Store which rubric_version was used to score the applicant for auditing.
+
+4) Key workflows (must exist)
+
+Create multiple jobs (different applications) ✅
+
+For each job: paste questions/header schema and save mapping ✅
+
+Import batch #1 into job A ✅
+
+Import batch #2 into job A later (fresh applicants) ✅
+
+Import applicants into job B ✅
+
+View and filter applicants by job (single job mode) ✅
+
+View and filter applicants across all jobs (global mode) ✅
+
+Ratings generated per applicant using the correct job’s rubric ✅
+
+5) Acceptance tests (must pass before you say done)
+
+Create 3 jobs with different question sets
+
+Import 20 applicants into Job A (batch 1) → all split correctly
+
+Import 10 more into Job A (batch 2) → stored as a separate batch, no data loss
+
+Import 15 into Job B → correct mapping + separate job records
+
+Ratings exist for all applicants and match the correct job rubric
+
+Global “All Jobs” view displays combined applicants and filters correctly by job + rating + location
+
+Dynamic filters work based on at least one custom form question
+
+Duplicate detection works (flags duplicates by email/phone and prevents accidental double-creation)
+
+6) Guardrails
+
+No Google Forms integration (manual paste only)
+
+Keep raw pasted data for audit
+
+Must handle large pastes (100–500 rows) without crashing
+
+Do not change unrelated parts of the app
+
+Deliver:
+
+The UI pages
+
+Schema changes
+
+A demo import paste that creates multiple applicants
+
+Proof that repeated batch imports + all-jobs screening + rating + filters work

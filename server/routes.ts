@@ -9730,6 +9730,127 @@ ${signature}`;
     }
   });
 
+  app.get("/api/ringcentral/call-logs/:id/recording-status", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const callLogId = Number(req.params.id);
+      const [callLog] = await db.select().from(ringcentralCallLogs).where(eq(ringcentralCallLogs.id, callLogId));
+      if (!callLog) return res.status(404).json({ message: "Call log not found" });
+      if (!callLog.rcCallId) return res.json({ hasRecording: false, reason: "No RingCentral call ID" });
+      const status = await rcModule.verifyRecordingStatus(callLog.userId, callLog.rcCallId);
+      res.json(status);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/permissions", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const result = await rcModule.validateScopes(req.session.userId!);
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  const webhookSyncTimestamps = new Map<number, number>();
+  const WEBHOOK_SYNC_COOLDOWN = 10000;
+
+  app.post("/api/ringcentral/webhook", async (req: Request, res: Response) => {
+    const validationToken = req.headers["validation-token"] as string | undefined;
+    if (validationToken) {
+      console.log(`[RC WEBHOOK] Validation handshake received`);
+      res.setHeader("Validation-Token", validationToken);
+      return res.status(200).end();
+    }
+
+    const body = req.body;
+    if (!body || !body.uuid || !body.event) {
+      console.warn(`[RC WEBHOOK] Rejected malformed request (missing uuid/event)`);
+      return res.status(400).json({ message: "Invalid webhook payload" });
+    }
+
+    const ownerId = body.ownerId;
+    console.log(`[RC WEBHOOK] Event: ${body.event} uuid=${body.uuid} owner=${ownerId || "?"}`);
+
+    try {
+      let targetUserIds: number[] = [];
+      if (ownerId) {
+        const connectedUserIds = await rcModule.getConnectedUserIds();
+        targetUserIds = connectedUserIds;
+      } else {
+        targetUserIds = await rcModule.getConnectedUserIds();
+      }
+
+      if (targetUserIds.length === 0) {
+        return res.status(200).json({ status: "ok", message: "No connected users" });
+      }
+
+      const eventPath = body.event || "";
+      const now = Date.now();
+
+      for (const uid of targetUserIds) {
+        const lastSync = webhookSyncTimestamps.get(uid) || 0;
+        if (now - lastSync < WEBHOOK_SYNC_COOLDOWN) continue;
+        webhookSyncTimestamps.set(uid, now);
+
+        if (eventPath.includes("/telephony/sessions") || eventPath.includes("/call-log")) {
+          rcModule.syncCallLogs(uid, 1).catch((err: any) =>
+            console.error(`[RC WEBHOOK] Call sync failed for user ${uid}:`, err.message)
+          );
+        } else if (eventPath.includes("/message-store")) {
+          rcModule.syncSmsMessages(uid, 1).catch((err: any) =>
+            console.error(`[RC WEBHOOK] SMS sync failed for user ${uid}:`, err.message)
+          );
+          rcModule.syncVoicemails(uid, 1).catch((err: any) =>
+            console.error(`[RC WEBHOOK] Voicemail sync failed for user ${uid}:`, err.message)
+          );
+        }
+      }
+
+      res.status(200).json({ status: "ok" });
+    } catch (err: any) {
+      console.error(`[RC WEBHOOK] Error processing event:`, err.message);
+      res.status(200).json({ status: "error", message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/webhook-status", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const subscriptions = await rcModule.getWebhookSubscriptions(req.session.userId!);
+      res.json({ subscriptions });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/ringcentral/webhook-subscribe", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user || user.role !== "admin") {
+        return res.status(403).json({ message: "Admin access required" });
+      }
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const webhookUrl = `${origin}/api/ringcentral/webhook`;
+      const subscription = await rcModule.createWebhookSubscription(req.session.userId!, webhookUrl);
+      res.json(subscription);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/ringcentral/webhook-subscription/:id", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user || user.role !== "admin") {
+        return res.status(403).json({ message: "Admin access required" });
+      }
+      await rcModule.deleteWebhookSubscription(req.session.userId!, req.params.id);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/ringcentral/analytics", requireAuth, async (req: Request, res: Response) => {
     try {
       const user = await storage.getUser(req.session.userId!);

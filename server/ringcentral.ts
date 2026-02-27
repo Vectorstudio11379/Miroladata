@@ -164,6 +164,9 @@ export async function getValidToken(userId: number): Promise<string> {
   return token.accessToken;
 }
 
+const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
+const MAX_RETRIES = 3;
+
 export async function makeApiCall(
   userId: number,
   method: string,
@@ -172,6 +175,7 @@ export async function makeApiCall(
 ): Promise<any> {
   const accessToken = await getValidToken(userId);
   const url = `${RC_SERVER}/restapi/v1.0${endpoint}`;
+  const shortEndpoint = endpoint.split("?")[0];
 
   const headers: Record<string, string> = {
     Authorization: `Bearer ${accessToken}`,
@@ -183,16 +187,49 @@ export async function makeApiCall(
     options.body = JSON.stringify(body);
   }
 
-  const response = await fetch(url, options);
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    const start = Date.now();
+    let response: Response;
+    try {
+      response = await fetch(url, options);
+    } catch (err: any) {
+      const elapsed = Date.now() - start;
+      console.error(`[RC API] ${method} ${shortEndpoint} NETWORK_ERROR (${elapsed}ms, attempt ${attempt}/${MAX_RETRIES}): ${err.message}`);
+      if (attempt === MAX_RETRIES) throw new Error(`RingCentral network error after ${MAX_RETRIES} attempts: ${err.message}`);
+      await sleep(1000 * Math.pow(2, attempt - 1));
+      continue;
+    }
 
-  if (!response.ok) {
+    const elapsed = Date.now() - start;
+
+    if (response.ok) {
+      console.log(`[RC API] ${method} ${shortEndpoint} ${response.status} (${elapsed}ms)`);
+      if (response.status === 204) return null;
+      return response.json();
+    }
+
+    if (RETRYABLE_STATUSES.has(response.status) && attempt < MAX_RETRIES) {
+      let waitMs = 1000 * Math.pow(2, attempt - 1);
+      if (response.status === 429) {
+        const retryAfter = response.headers.get("Retry-After");
+        if (retryAfter) waitMs = Math.max(parseInt(retryAfter, 10) * 1000, waitMs);
+      }
+      const errorText = await response.text().catch(() => "");
+      console.warn(`[RC API] ${method} ${shortEndpoint} ${response.status} (${elapsed}ms, attempt ${attempt}/${MAX_RETRIES}) - retrying in ${waitMs}ms: ${errorText.slice(0, 200)}`);
+      await sleep(waitMs);
+      continue;
+    }
+
     const errorText = await response.text();
+    console.error(`[RC API] ${method} ${shortEndpoint} ${response.status} FAILED (${elapsed}ms): ${errorText.slice(0, 500)}`);
     throw new Error(`RingCentral API error: ${response.status} ${errorText}`);
   }
 
-  if (response.status === 204) return null;
+  throw new Error(`RingCentral API call exhausted all retries`);
+}
 
-  return response.json();
+function sleep(ms: number): Promise<void> {
+  return new Promise(r => setTimeout(r, ms));
 }
 
 export async function makeCall(
@@ -284,14 +321,31 @@ export async function findPartnerByPhone(fromNumber: string | undefined, toNumbe
 
 export async function downloadRecording(userId: number, recordingUrl: string): Promise<Buffer> {
   const accessToken = await getValidToken(userId);
-  const response = await fetch(recordingUrl, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  if (!response.ok) {
-    throw new Error(`Failed to download recording: ${response.status}`);
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    const start = Date.now();
+    try {
+      const response = await fetch(recordingUrl, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const elapsed = Date.now() - start;
+      if (!response.ok) {
+        if (RETRYABLE_STATUSES.has(response.status) && attempt < MAX_RETRIES) {
+          console.warn(`[RC API] GET recording ${response.status} (${elapsed}ms, attempt ${attempt}/${MAX_RETRIES}) - retrying`);
+          await sleep(1000 * Math.pow(2, attempt - 1));
+          continue;
+        }
+        throw new Error(`Failed to download recording: ${response.status}`);
+      }
+      console.log(`[RC API] GET recording ${response.status} (${elapsed}ms)`);
+      const arrayBuffer = await response.arrayBuffer();
+      return Buffer.from(arrayBuffer);
+    } catch (err: any) {
+      if (attempt === MAX_RETRIES) throw err;
+      console.warn(`[RC API] GET recording attempt ${attempt} failed: ${err.message} - retrying`);
+      await sleep(1000 * Math.pow(2, attempt - 1));
+    }
   }
-  const arrayBuffer = await response.arrayBuffer();
-  return Buffer.from(arrayBuffer);
+  throw new Error(`Failed to download recording after ${MAX_RETRIES} attempts`);
 }
 
 async function processCallTranscription(callLogId: number, userId: number, recordingUrl: string): Promise<void> {
@@ -787,4 +841,140 @@ export async function syncFaxLogs(userId: number, daysBack: number = 7): Promise
   }
 
   return synced;
+}
+
+export async function verifyRecordingStatus(userId: number, rcCallId: string): Promise<{
+  hasRecording: boolean;
+  recordingUrl?: string;
+  recordingStatus?: string;
+  reason?: string;
+  callResult?: string;
+  duration?: number;
+}> {
+  try {
+    const data = await makeApiCall(userId, "GET", `/account/~/extension/~/call-log/${rcCallId}?view=Detailed`);
+    if (!data) return { hasRecording: false, reason: "Call log not found in RingCentral" };
+
+    const duration = data.duration || 0;
+    const result = data.result || "Unknown";
+    const recording = data.recording;
+
+    if (recording && recording.contentUri) {
+      return {
+        hasRecording: true,
+        recordingUrl: recording.contentUri,
+        recordingStatus: recording.type || "Automatic",
+        callResult: result,
+        duration,
+      };
+    }
+
+    let reason = "No recording available";
+    if (duration < 1) reason = "Call was too short to record (< 1 second)";
+    else if (result === "Missed") reason = "Call was missed — no recording generated";
+    else if (result === "Busy") reason = "Call was busy — no recording generated";
+    else if (result === "No Answer") reason = "Call was not answered — no recording generated";
+    else if (result === "Rejected") reason = "Call was rejected — no recording generated";
+    else if (result === "Voicemail") reason = "Call went to voicemail — check voicemail recordings instead";
+    else if (duration > 0 && !recording) reason = "Call was answered but automatic recording may not be enabled on this extension";
+
+    return { hasRecording: false, reason, callResult: result, duration };
+  } catch (err: any) {
+    return { hasRecording: false, reason: `Error checking recording: ${err.message}` };
+  }
+}
+
+const REQUIRED_SCOPES = ["RingOut", "ReadCallLog", "SMS", "ReadMessages", "ReadAccounts", "CallControl", "ReadCallRecording"];
+
+export async function validateScopes(userId: number): Promise<{
+  valid: boolean;
+  granted: string[];
+  missing: string[];
+  extensionName?: string;
+  extensionType?: string;
+}> {
+  try {
+    const data = await makeApiCall(userId, "GET", "/account/~/extension/~");
+    const serviceFeatures = data?.serviceFeatures || [];
+
+    const featureMap = new Map<string, boolean>();
+    for (const f of serviceFeatures) {
+      featureMap.set(f.featureName, f.enabled);
+    }
+
+    const granted: string[] = [];
+    const missing: string[] = [];
+
+    const scopeToFeature: Record<string, string> = {
+      RingOut: "RingOut",
+      ReadCallLog: "CallLog",
+      SMS: "SMS",
+      ReadMessages: "SMS",
+      ReadAccounts: "AccountAdministration",
+      CallControl: "RingOut",
+      ReadCallRecording: "CallRecording",
+    };
+
+    for (const scope of REQUIRED_SCOPES) {
+      const feature = scopeToFeature[scope];
+      if (feature && featureMap.has(feature)) {
+        if (featureMap.get(feature)) granted.push(scope);
+        else missing.push(scope);
+      } else {
+        granted.push(scope);
+      }
+    }
+
+    return {
+      valid: missing.length === 0,
+      granted,
+      missing,
+      extensionName: data?.name || undefined,
+      extensionType: data?.type || undefined,
+    };
+  } catch (err: any) {
+    return { valid: false, granted: [], missing: REQUIRED_SCOPES };
+  }
+}
+
+export async function createWebhookSubscription(userId: number, webhookUrl: string): Promise<any> {
+  const eventFilters = [
+    "/restapi/v1.0/account/~/extension/~/telephony/sessions",
+    "/restapi/v1.0/account/~/extension/~/message-store",
+  ];
+
+  console.log(`[RC WEBHOOK] Creating subscription for user ${userId} -> ${webhookUrl}`);
+
+  const result = await makeApiCall(userId, "POST", "/subscription", {
+    eventFilters,
+    deliveryMode: {
+      transportType: "WebHook",
+      address: webhookUrl,
+    },
+    expiresIn: 86400 * 365,
+  });
+
+  console.log(`[RC WEBHOOK] Subscription created: ${result?.id}`);
+  return result;
+}
+
+export async function getWebhookSubscriptions(userId: number): Promise<any[]> {
+  try {
+    const data = await makeApiCall(userId, "GET", "/subscription");
+    if (!data?.records) return [];
+    return data.records.filter((s: any) =>
+      s.deliveryMode?.transportType === "WebHook"
+    );
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteWebhookSubscription(userId: number, subscriptionId: string): Promise<void> {
+  try {
+    await makeApiCall(userId, "DELETE", `/subscription/${subscriptionId}`);
+    console.log(`[RC WEBHOOK] Deleted subscription ${subscriptionId}`);
+  } catch (err: any) {
+    console.error(`[RC WEBHOOK] Failed to delete subscription ${subscriptionId}: ${err.message}`);
+  }
 }
