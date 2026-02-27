@@ -4029,6 +4029,46 @@ ${signature}`;
   if (!fs.existsSync(recordingsDir)) fs.mkdirSync(recordingsDir, { recursive: true });
   const walkthroughsDir = path.join(process.cwd(), "uploads", "walkthroughs");
   if (!fs.existsSync(walkthroughsDir)) fs.mkdirSync(walkthroughsDir, { recursive: true });
+  const videoCacheDir = path.join(process.cwd(), "uploads", "video_cache");
+  if (!fs.existsSync(videoCacheDir)) fs.mkdirSync(videoCacheDir, { recursive: true });
+
+  function serveVideoFile(req: Request, res: Response, filePath: string, originalName?: string) {
+    const stat = fs.statSync(filePath);
+    const fileSize = stat.size;
+    const ext = path.extname(filePath).toLowerCase();
+    const contentType = ext === ".webm" ? "video/webm" : ext === ".mov" ? "video/quicktime" : "video/mp4";
+    const disposition = originalName ? `inline; filename="${originalName}"` : "inline";
+    const range = req.headers.range;
+
+    if (range) {
+      const parts = range.replace(/bytes=/, "").split("-");
+      const start = parseInt(parts[0], 10);
+      let end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+      if (isNaN(start) || start < 0 || start >= fileSize) {
+        res.writeHead(416, { "Content-Range": `bytes */${fileSize}` });
+        return res.end();
+      }
+      if (isNaN(end) || end >= fileSize) end = fileSize - 1;
+      if (end < start) end = start;
+      const chunkSize = end - start + 1;
+      res.writeHead(206, {
+        "Content-Range": `bytes ${start}-${end}/${fileSize}`,
+        "Accept-Ranges": "bytes",
+        "Content-Length": chunkSize,
+        "Content-Type": contentType,
+        "Content-Disposition": disposition,
+      });
+      fs.createReadStream(filePath, { start, end }).pipe(res);
+    } else {
+      res.writeHead(200, {
+        "Content-Length": fileSize,
+        "Content-Type": contentType,
+        "Accept-Ranges": "bytes",
+        "Content-Disposition": disposition,
+      });
+      fs.createReadStream(filePath).pipe(res);
+    }
+  }
 
   async function processOpsRecordingTranscription(logId: number, recordingId: number, filePath: string) {
     try {
@@ -4495,14 +4535,13 @@ ${signature}`;
 
       if (!transcodedExists) {
         try {
-          const videoBuffer = await videoStorage.getVideoBuffer(filename);
-          if (!videoBuffer) return res.status(404).json({ message: "File not found" });
-
           const tmpDir = path.join(process.cwd(), "uploads", "tmp_transcode");
           if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
           const tmpInput = path.join(tmpDir, `input_${Date.now()}${fileExt}`);
           const tmpOutput = path.join(tmpDir, `output_${Date.now()}.mp4`);
-          fs.writeFileSync(tmpInput, videoBuffer);
+
+          const downloaded = await videoStorage.downloadVideoToLocal(filename, tmpInput);
+          if (!downloaded) return res.status(404).json({ message: "File not found" });
 
           const { execFileSync } = require("child_process");
           execFileSync("ffmpeg", ["-i", tmpInput, "-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart", tmpOutput, "-y"], { timeout: 600000 });
@@ -4519,44 +4558,42 @@ ${signature}`;
       if (tcExists) serveFilename = transcodedFilename;
     }
 
-    const range = req.headers.range;
-    const ext = path.extname(serveFilename).toLowerCase();
-    const contentType = ext === ".webm" ? "video/webm" : "video/mp4";
-
-    if (range) {
-      const info = await videoStorage.getVideoStream(serveFilename);
-      if (!info) return res.status(404).json({ message: "File not found" });
-      const fileSize = info.size;
-      info.stream.destroy();
-
-      const parts = range.replace(/bytes=/, "").split("-");
-      const start = parseInt(parts[0], 10);
-      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
-      const chunkSize = end - start + 1;
-
-      const rangeResult = await videoStorage.getVideoRangeStream(serveFilename, start, end);
-      if (!rangeResult) return res.status(404).json({ message: "File not found" });
-
-      res.writeHead(206, {
-        "Content-Range": `bytes ${start}-${end}/${fileSize}`,
-        "Accept-Ranges": "bytes",
-        "Content-Length": chunkSize,
-        "Content-Type": contentType,
-        "Content-Disposition": `inline; filename="${originalName.replace(/\.mov$/i, ".mp4")}"`,
-      });
-      (rangeResult.stream as any).pipe(res);
-    } else {
-      const info = await videoStorage.getVideoStream(serveFilename);
-      if (!info) return res.status(404).json({ message: "File not found" });
-
-      res.writeHead(200, {
-        "Content-Length": info.size,
-        "Content-Type": contentType,
-        "Accept-Ranges": "bytes",
-        "Content-Disposition": `inline; filename="${originalName.replace(/\.mov$/i, ".mp4")}"`,
-      });
-      (info.stream as any).pipe(res);
+    const cachePath = path.join(videoCacheDir, serveFilename);
+    if (!fs.existsSync(cachePath)) {
+      const tmpPath = cachePath + `.tmp_${Date.now()}`;
+      console.log(`[VIDEO] Downloading ${serveFilename} from Object Storage to local cache...`);
+      try {
+        const downloaded = await videoStorage.downloadVideoToLocal(serveFilename, tmpPath);
+        if (!downloaded) return res.status(404).json({ message: "File not found" });
+        fs.renameSync(tmpPath, cachePath);
+        console.log(`[VIDEO] Cached ${serveFilename} (${(fs.statSync(cachePath).size / 1024 / 1024).toFixed(1)} MB)`);
+      } catch (dlErr: any) {
+        try { fs.unlinkSync(tmpPath); } catch {}
+        throw dlErr;
+      }
     }
+
+    const serveName = originalName.replace(/\.mov$/i, ".mp4");
+    serveVideoFile(req, res, cachePath, serveName);
+  }
+
+  async function serveHrVideoFromStorage(req: Request, res: Response, filename: string, originalName: string) {
+    const cachePath = path.join(videoCacheDir, `hr_${filename}`);
+    if (!fs.existsSync(cachePath)) {
+      const tmpPath = cachePath + `.tmp_${Date.now()}`;
+      console.log(`[VIDEO] Downloading HR video ${filename} from Object Storage to local cache...`);
+      try {
+        const downloaded = await videoStorage.downloadHrVideoToLocal(filename, tmpPath);
+        if (!downloaded) return res.status(404).json({ message: "Video file not found" });
+        fs.renameSync(tmpPath, cachePath);
+        console.log(`[VIDEO] Cached HR video ${filename} (${(fs.statSync(cachePath).size / 1024 / 1024).toFixed(1)} MB)`);
+      } catch (dlErr: any) {
+        try { fs.unlinkSync(tmpPath); } catch {}
+        throw dlErr;
+      }
+    }
+
+    serveVideoFile(req, res, cachePath, originalName);
   }
 
   async function notifyPartnerSubscribers(eventType: string, title: string, message: string, link?: string) {
@@ -5457,23 +5494,7 @@ ${signature}`;
       if (!pkg || !pkg.videoTourFilename) return res.status(404).json({ message: "No video tour" });
       const filePath = path.join(partnerPackagesDir, pkg.videoTourFilename);
       if (!fs.existsSync(filePath)) return res.status(404).json({ message: "Video file not found" });
-      const stat = fs.statSync(filePath);
-      const range = req.headers.range;
-      if (range) {
-        const parts = range.replace(/bytes=/, "").split("-");
-        const start = parseInt(parts[0], 10);
-        const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
-        res.writeHead(206, {
-          "Content-Range": `bytes ${start}-${end}/${stat.size}`,
-          "Accept-Ranges": "bytes",
-          "Content-Length": end - start + 1,
-          "Content-Type": "video/mp4",
-        });
-        fs.createReadStream(filePath, { start, end }).pipe(res);
-      } else {
-        res.writeHead(200, { "Content-Length": stat.size, "Content-Type": "video/mp4" });
-        fs.createReadStream(filePath).pipe(res);
-      }
+      serveVideoFile(req, res, filePath, pkg.videoTourFilename);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -7832,22 +7853,7 @@ ${signature}`;
       const contentType = mimeTypes[ext] || "application/octet-stream";
 
       if (media.mediaType === "video") {
-        const range = req.headers.range;
-        if (range) {
-          const parts = range.replace(/bytes=/, "").split("-");
-          const start = parseInt(parts[0], 10);
-          const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
-          res.writeHead(206, {
-            "Content-Range": `bytes ${start}-${end}/${stat.size}`,
-            "Accept-Ranges": "bytes",
-            "Content-Length": end - start + 1,
-            "Content-Type": contentType,
-          });
-          fs.createReadStream(filePath, { start, end }).pipe(res);
-        } else {
-          res.writeHead(200, { "Content-Length": stat.size, "Content-Type": contentType });
-          fs.createReadStream(filePath).pipe(res);
-        }
+        serveVideoFile(req, res, filePath, media.originalName);
       } else {
         res.setHeader("Content-Type", contentType);
         res.setHeader("Content-Length", stat.size);
@@ -10150,43 +10156,10 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
       const interview = await storage.getHrInterview(parseInt(req.params.id));
       if (!interview) return res.status(404).json({ message: "Interview not found" });
 
-      const range = req.headers.range;
-      if (range) {
-        const parts = range.replace(/bytes=/, "").split("-");
-        const start = parseInt(parts[0], 10);
-        const result = await videoStorage.getHrVideoStream(interview.filename);
-        if (!result) return res.status(404).json({ message: "Video file not found" });
-        const end = parts[1] ? parseInt(parts[1], 10) : result.size - 1;
-        const chunkSize = end - start + 1;
-        const rangeResult = await videoStorage.getHrVideoRangeStream(interview.filename, start, end);
-        if (!rangeResult) return res.status(404).json({ message: "Video file not found" });
-
-        const ext = path.extname(interview.filename).toLowerCase();
-        const contentType = ext === ".mov" ? "video/quicktime" : ext === ".webm" ? "video/webm" : "video/mp4";
-
-        res.writeHead(206, {
-          "Content-Range": `bytes ${start}-${end}/${result.size}`,
-          "Accept-Ranges": "bytes",
-          "Content-Length": chunkSize,
-          "Content-Type": contentType,
-        });
-        (rangeResult.stream as any).pipe(res);
-      } else {
-        const result = await videoStorage.getHrVideoStream(interview.filename);
-        if (!result) return res.status(404).json({ message: "Video file not found" });
-
-        const ext = path.extname(interview.filename).toLowerCase();
-        const contentType = ext === ".mov" ? "video/quicktime" : ext === ".webm" ? "video/webm" : "video/mp4";
-
-        res.writeHead(200, {
-          "Content-Length": result.size,
-          "Content-Type": contentType,
-        });
-        (result.stream as any).pipe(res);
-      }
+      await serveHrVideoFromStorage(req, res, interview.filename, interview.originalName);
     } catch (err: any) {
       console.error("[HR Interviews] Video stream error:", err.message);
-      res.status(500).json({ message: "Failed to stream video" });
+      if (!res.headersSent) res.status(500).json({ message: "Failed to stream video" });
     }
   });
 

@@ -366,6 +366,8 @@ export default function HrInterviewsPage() {
                         <h4 className="font-medium text-sm text-muted-foreground uppercase tracking-wider mb-2">Video Recording</h4>
                         <video
                           controls
+                          playsInline
+                          preload="metadata"
                           className="w-full rounded border border-border bg-black"
                           src={`/api/hr-interviews/${interview.id}/video`}
                           data-testid={`video-player-${interview.id}`}

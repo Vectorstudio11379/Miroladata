@@ -226,6 +226,7 @@ function PackageReview({ pkg, onBack }: { pkg: PackageStatus; onBack: () => void
               <div className="rounded-lg overflow-hidden bg-zinc-900 border border-zinc-800">
                 <video
                   controls
+                  playsInline
                   className="w-full"
                   src={`/api/cleaning-accounts/${pkg.accountId}/partner-package/video`}
                   preload="metadata"

@@ -178,6 +178,36 @@ export async function deleteHrVideo(filename: string): Promise<void> {
   }
 }
 
+export async function downloadVideoToLocal(filename: string, localPath: string): Promise<boolean> {
+  const file = getBucket().file(getObjectKey(filename));
+  const [exists] = await file.exists();
+  if (!exists) return false;
+  await new Promise<void>((resolve, reject) => {
+    const ws = fs.createWriteStream(localPath);
+    const rs = file.createReadStream();
+    rs.on("error", reject);
+    ws.on("error", reject);
+    ws.on("finish", resolve);
+    rs.pipe(ws);
+  });
+  return true;
+}
+
+export async function downloadHrVideoToLocal(filename: string, localPath: string): Promise<boolean> {
+  const file = getBucket().file(getHrObjectKey(filename));
+  const [exists] = await file.exists();
+  if (!exists) return false;
+  await new Promise<void>((resolve, reject) => {
+    const ws = fs.createWriteStream(localPath);
+    const rs = file.createReadStream();
+    rs.on("error", reject);
+    ws.on("error", reject);
+    ws.on("finish", resolve);
+    rs.pipe(ws);
+  });
+  return true;
+}
+
 const RECORDING_PREFIX = ".private/recordings";
 
 function getRecordingObjectKey(filename: string): string {

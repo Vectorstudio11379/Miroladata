@@ -333,7 +333,7 @@ export default function QualityChecksPage() {
                     {viewTarget.media.map(m => (
                       <div key={m.id} className="rounded overflow-hidden border">
                         {m.mediaType === "video" ? (
-                          <video controls className="w-full" src={`/api/quality-checks/media/${m.id}`} preload="metadata" data-testid={`video-media-${m.id}`} />
+                          <video controls playsInline className="w-full" src={`/api/quality-checks/media/${m.id}`} preload="metadata" data-testid={`video-media-${m.id}`} />
                         ) : (
                           <img className="w-full object-cover" src={`/api/quality-checks/media/${m.id}`} alt={m.originalName} data-testid={`img-media-${m.id}`} />
                         )}

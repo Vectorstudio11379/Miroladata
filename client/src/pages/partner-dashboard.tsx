@@ -605,6 +605,7 @@ export default function PartnerDashboard() {
                           </div>
                           <video
                             controls
+                            playsInline
                             className="w-full rounded-md bg-black"
                             src={`/api/final-walkthroughs/${fw.id}/video`}
                             preload="metadata"
