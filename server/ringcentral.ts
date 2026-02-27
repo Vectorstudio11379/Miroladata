@@ -27,8 +27,8 @@ function getBasicAuth(): string {
   return Buffer.from(`${RC_CLIENT_ID}:${RC_CLIENT_SECRET}`).toString("base64");
 }
 
-export function getAuthUrl(userId: number, redirectUri: string): string {
-  const state = JSON.stringify({ userId });
+export function getAuthUrl(userId: number, redirectUri: string, origin: string): string {
+  const state = JSON.stringify({ userId, origin });
   const params = new URLSearchParams({
     response_type: "code",
     client_id: RC_CLIENT_ID,

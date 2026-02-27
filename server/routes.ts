@@ -9377,9 +9377,22 @@ ${signature}`;
 
   app.get("/api/ringcentral/auth-url", requireAuth, async (req: Request, res: Response) => {
     try {
+      const origin = req.query.origin as string;
+      if (!origin) return res.status(400).json({ message: "Missing origin parameter" });
       const proto = req.get("x-forwarded-proto") || req.protocol;
-      const redirectUri = `${proto}://${req.get("host")}/api/ringcentral/callback`;
-      const url = rcModule.getAuthUrl(req.session.userId!, redirectUri);
+      const expectedHost = req.get("host") || "";
+      const expectedOrigin = `${proto}://${expectedHost}`;
+      try {
+        const parsedOrigin = new URL(origin);
+        const parsedExpected = new URL(expectedOrigin);
+        if (parsedOrigin.hostname !== parsedExpected.hostname) {
+          return res.status(400).json({ message: "Origin mismatch" });
+        }
+      } catch {
+        return res.status(400).json({ message: "Invalid origin" });
+      }
+      const redirectUri = `${origin}/api/ringcentral/callback`;
+      const url = rcModule.getAuthUrl(req.session.userId!, redirectUri, origin);
       res.json({ url });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -9393,8 +9406,12 @@ ${signature}`;
         res.setHeader("Content-Type", "text/html");
         return res.send(`<!DOCTYPE html><html><body style="background:#111;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center"><h2 style="color:#e53e3e">Connection Failed</h2><p>Missing authorization parameters.</p><button onclick="window.close()" style="margin-top:16px;padding:8px 24px;background:#e53e3e;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:14px">Close</button></div></body></html>`);
       }
-      const proto = req.get("x-forwarded-proto") || req.protocol;
-      const redirectUri = `${proto}://${req.get("host")}/api/ringcentral/callback`;
+      const parsed = JSON.parse(String(state));
+      const origin = parsed.origin;
+      if (!origin) {
+        throw new Error("Missing origin in OAuth state — please try connecting again.");
+      }
+      const redirectUri = `${origin}/api/ringcentral/callback`;
       await rcModule.handleCallback(String(code), String(state), redirectUri);
       res.setHeader("Content-Type", "text/html");
       res.send(`<!DOCTYPE html><html><body style="background:#111;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center"><h2 style="color:#22c55e">Connected!</h2><p>RingCentral connected successfully. This window will close automatically.</p></div><script>try{window.opener.postMessage({type:'rc-auth-success'},window.location.origin)}catch(e){}setTimeout(function(){window.close()},1500)</script></body></html>`);

@@ -73,7 +73,7 @@ export default function RingCentralPage() {
 
   const connectMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("GET", "/api/ringcentral/auth-url");
+      const res = await apiRequest("GET", `/api/ringcentral/auth-url?origin=${encodeURIComponent(window.location.origin)}`);
       const data = await res.json();
       const authUrl = data.url;
 
