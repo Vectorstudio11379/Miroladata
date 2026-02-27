@@ -1,0 +1,225 @@
+We have a critical bug in HR → Application Screener → Import: pasted data from Google Sheets/CSV is being mapped into the wrong fields (ex: “Name” becomes “Facebook”, and “Location/Gender” get Google Drive links). This is happening because the import mapping is not correctly using the header schema.
+
+IMPORTANT: this is the exact CSV/header format we use
+
+Our Google Form exports to a CSV with columns like these (must support exactly, including punctuation/spaces):
+
+Core identity fields
+
+Timestamp
+
+Full Name
+
+Today's Date
+
+Your date of birth
+
+Gender
+
+Which state do you live in?
+
+Email address
+
+Whats app #
+
+Telegram # (note trailing space sometimes)
+
+Other questions (examples)
+
+What is your current employment status
+
+Are you a graduate?
+
+Have you completed NYSC
+
+Do you have any sales experience
+
+What is your Marital status
+
+Do you have children
+
+If hired how soon are you available to begin working?
+
+This job requires working under a quota and pressure...
+
+Where do you see yourself in 5 years
+
+Why should you be hired for this position?
+
+How did you hear about this position?
+
+Upload/link fields
+
+The long “Record a VIDEO…” question column (often contains a Google Drive link)
+
+Attach your CV
+
+Attach a CLEAR picture of your FULL face
+
+NIN #
+
+You must build the mapping/import logic around this reality.
+
+1) Build a robust import pipeline (CSV + Google Sheets paste)
+
+Support these import inputs:
+
+Upload CSV file (preferred for this format)
+
+Paste from Google Sheets (TSV)
+
+Paste raw CSV text
+
+Rules:
+
+TSV: split columns by TAB
+
+CSV: parse with a real CSV parser (quotes, commas, line breaks inside cells)
+
+Do not truncate long answers
+
+Trim headers and normalize spacing (e.g., handle Telegram # trailing spaces)
+
+2) Header-based mapping (NO positional guessing)
+
+Mapping MUST be driven by header names.
+
+A) Known-header mapping (explicit)
+
+Create a “Known Headers Dictionary” for this job that maps exact headers → normalized fields:
+
+Full Name → name
+
+Email address → email
+
+Whats app # → phone_whatsapp
+
+Telegram # / Telegram # → phone_telegram
+
+Which state do you live in? → location_state
+
+Gender → gender
+
+Your date of birth → dob
+
+Timestamp → submitted_at
+
+Also:
+
+Derive age from dob (if dob is parseable) and store in normalized_fields.age
+
+B) Everything else goes to answers_json
+
+All remaining columns/questions (including long questions and upload/link fields) must be stored in:
+
+answers_json[header] = value
+
+Do NOT force “video link” or “CV link” into Location/Gender/etc.
+
+3) Import Preview (must block bad imports)
+
+Before saving applicants, show an Import Preview that includes:
+
+Detected header list (24 columns expected for this exact job, but allow additions)
+
+The proposed mapping for each normalized field (dropdown selectable)
+
+Example values from first 3 applicants for each mapped field
+
+A warning panel that blocks import if anomalies are detected
+
+Sanity checks that MUST block import
+
+If any of these happen, STOP import until mapping is corrected:
+
+gender contains http or looks like a URL
+
+location_state contains http or looks like a URL
+
+email does not contain @ for most rows
+
+name is extremely long (looks like paragraph answers) OR repeats platform words like “Facebook” too often
+
+Column count mismatch (row has fewer/more columns than header)
+
+Require a confirmation checkbox:
+“I confirm the mapping is correct.”
+
+4) Make the Applicants table display correctly (fix UI)
+
+Right now long answers are destroying the table layout.
+
+In the Applicants list view:
+
+Only show normalized fields in columns (Name, Email, WhatsApp, State, Gender, Age, Rating, Status, Submitted At)
+
+Truncate long values with ellipsis (no giant paragraphs in table cells)
+
+Add “View Applicant” to see full answers_json, including:
+
+Video link
+
+CV link
+
+Face photo link
+
+All long-answer questions
+
+5) Add the missing “state + gender + age” filter reliability
+
+Filtering must use normalized fields:
+
+location_state
+
+gender
+
+age (derived from dob)
+
+Do NOT filter off raw answers.
+
+6) Batch importing must remain repeatable
+
+Each import creates a new batch and adds applicants to the same job.
+
+Must support adding a fresh batch today, tomorrow, etc.
+
+Must dedupe by email and/or WhatsApp number when present
+
+7) Repair previously mis-imported applicants WITHOUT re-upload
+
+We already imported applicants incorrectly.
+Add an admin tool:
+
+HR → Application Screener → Job → Tools → Repair/Re-map Existing Applicants
+
+Uses stored raw import data (raw_row_text OR stored batch raw file text)
+
+Applies the corrected header-based mapping
+
+Rebuilds normalized fields + answers_json
+
+Logs what changed (audit)
+
+If raw data is not currently stored, add it going forward immediately.
+
+8) Acceptance tests (must pass before you say “done”)
+
+Upload this CSV format (24 columns) → applicants import correctly
+
+Name/Email/WhatsApp/State/Gender/DOB map correctly for at least 10 rows
+
+Age is derived correctly from DOB
+
+Video/CV/Face photo links appear ONLY in applicant detail under answers_json (not in state/gender columns)
+
+Import Preview blocks a deliberately mis-mapped import
+
+Repair tool fixes an already-bad batch without manual re-upload
+
+Deliver:
+
+Code changes
+
+Screenshot of Import Preview + correct Applicants table
+
+Proof of repair tool working on an old batch
