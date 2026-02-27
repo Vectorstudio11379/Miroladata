@@ -1,0 +1,176 @@
+We have a critical app-wide bug: ANYWHERE in the platform that a user uploads an .mp4, the video uploads but does not play (player stuck at 0:00 / won’t start). This is not limited to “Final Walkthroughs”—it affects every mp4 upload location.
+
+Your job is to actually fix it and prove it’s fixed with hard verification. Do not claim “fixed” until the verification section is fully passed with evidence.
+
+0) Scope + Performance Requirement (non-negotiable)
+
+This fix must apply globally to all mp4 playback across the app (all modules/pages/components that display uploaded videos).
+
+The system must support uploading and playing mp4 videos up to 25 minutes long reliably (no timeouts, no memory crashes, no full-file buffering that breaks performance).
+
+1) Reproduce + Identify Root Cause (required before coding)
+
+Pick at least two different mp4 upload areas in the app (including Final Walkthroughs + one other module).
+
+For each:
+
+Upload a known-good mp4 (include a longer test video if possible).
+
+Try to play it.
+
+Open browser DevTools:
+
+Console: capture any errors
+
+Network: click the video request and record:
+
+Status code (200/206/403/404/etc)
+
+Response headers
+
+Request headers (especially Range)
+
+Whether the request is blocked by CORS
+
+Whether MIME type is wrong (e.g. application/octet-stream)
+
+State the root cause with evidence (headers + status + errors).
+
+2) Fix Requirements (must satisfy HTML5 video rules)
+
+Videos must play in Chrome/Edge/Safari with the standard HTML5 <video> element.
+
+Backend / Storage MUST:
+
+Return correct MIME type: Content-Type: video/mp4 (or correct type per file)
+
+Support streaming and seeking via Range requests
+
+If client sends Range: bytes=..., server must respond 206 Partial Content
+
+Include Accept-Ranges: bytes, correct Content-Range, correct Content-Length
+
+Avoid headers that force download:
+
+No Content-Disposition: attachment (should be inline/playable)
+
+If hosted cross-domain (S3/R2/Supabase/etc), configure CORS to allow playback:
+
+Access-Control-Allow-Origin set correctly
+
+If credentials are used, CORS must not be wildcard + credentials
+
+Frontend MUST:
+
+Ensure <video src="..."> resolves to an actual playable URL (not an API response that requires special auth handling)
+
+Use sane attributes: controls, preload="metadata", and playsInline
+
+If auth is required, do not rely on a setup that breaks range requests—use a same-origin proxy stream endpoint or signed URL.
+
+3) Architecture-specific Implementation (choose correct path and implement)
+A) If videos are served via our app server (Node/Express/Next/etc):
+
+Implement a dedicated streaming endpoint (example) GET /api/media/:id
+
+Must implement byte-range streaming (parse Range header properly)
+
+Must stream (no reading entire file into memory)
+
+Must set all required headers for mp4 playback + seeking
+
+Ensure this same endpoint is used everywhere mp4 is displayed (single source of truth)
+
+B) If videos are stored on S3/R2/Supabase/Cloud storage:
+
+Ensure uploaded objects store correct Content-Type: video/mp4
+
+Ensure storage supports range requests (most do—verify)
+
+Fix bucket/object CORS so browser video playback works
+
+Ensure signed URLs do not force download and allow range requests
+
+Update the UI to use the correct direct/signed URL consistently across every mp4 location
+
+4) 25-Minute Video Support (required)
+
+To support mp4 up to 25 minutes, ensure:
+
+Upload endpoint supports large files (increase body limits / multipart settings as needed)
+
+Server/proxy does not buffer entire file in memory
+
+Timeouts are configured appropriately (reverse proxy/serverless limits considered)
+
+Storage upload is resilient (multipart upload if applicable)
+
+Playback uses streaming (range requests) so the browser can load metadata fast and seek smoothly
+
+5) Hard Proof Verification Checklist (you cannot say “done” until ALL pass)
+
+You must provide evidence for ALL items:
+
+Playback verification (global)
+
+Upload and play an mp4 in Final Walkthroughs ✅
+
+Upload and play an mp4 in another module/location ✅
+
+Video starts and plays with audio (if present) ✅
+
+Seeking works (drag timeline to middle) ✅
+
+Network/headers verification (screenshot/log required)
+
+DevTools Network shows either:
+
+206 Partial Content on range requests (preferred), OR
+
+200 with correct streaming behavior
+
+Headers show correct Content-Type: video/mp4
+
+Seeking triggers Range requests and server responds correctly (206 + Content-Range)
+
+No console errors (CORS/MIME/Media decode)
+
+Long video verification (25 minutes)
+
+Upload a long mp4 (or simulate near the limit) and confirm:
+
+Upload succeeds
+
+Playback starts quickly (metadata loads)
+
+Seeking works
+
+No timeouts/crashes
+
+Regression prevention
+
+Add an automated or scripted test (minimum acceptable):
+
+Request the video endpoint with Range: bytes=0-1 and assert 206
+
+Assert Content-Type starts with video/
+
+Assert Accept-Ranges: bytes exists
+
+Deliverables:
+
+Code changes
+
+Root cause explanation
+
+Verification evidence (screenshots/logs of headers/status + confirmation for 2+ locations + long video)
+
+6) Guardrails
+
+Do NOT change unrelated functionality
+
+Do NOT “pretend test”—you must run and verify in the actual app environment
+
+Prefer a single standardized playback/streaming method used everywhere to eliminate inconsistency
+
+Start now by reproducing and showing the Network + Console evidence, then implement the correct streaming/MIME/CORS fix, then complete the verification checklist with proof.
