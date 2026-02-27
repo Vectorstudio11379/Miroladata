@@ -10650,6 +10650,17 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
     }
   });
 
+  app.delete("/api/screener/jobs/:id", requireAuth, async (req, res) => {
+    try {
+      const job = await storage.getScreenerJob(Number(req.params.id));
+      if (!job) return res.status(404).json({ message: "Job not found" });
+      await storage.deleteScreenerJob(job.id);
+      res.json({ message: "Job deleted successfully" });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
   app.get("/api/screener/jobs/:id/rubrics", requireAuth, async (req, res) => {
     try {
       const rubrics = await storage.getScreenerRubrics(Number(req.params.id));
@@ -10918,13 +10929,23 @@ async function scoreApplicantsInBackground(jobId: number, applicantIds: number[]
       return;
     }
 
+    const job = await storage.getScreenerJob(jobId);
+    const fileUrlQuestions = new Set(
+      (job?.questionsSchema as any[] || [])
+        .filter((q: any) => q.fieldType === "file_url")
+        .map((q: any) => q.question)
+    );
+
     for (const id of applicantIds) {
       try {
         const applicant = await storage.getScreenerApplicant(id);
         if (!applicant) continue;
 
         const answersText = Object.entries(applicant.answersJson || {})
-          .map(([q, a]) => `Q: ${q}\nA: ${a}`)
+          .map(([q, a]) => {
+            const answerVal = fileUrlQuestions.has(q) ? "[File attachment provided]" : a;
+            return `Q: ${q}\nA: ${answerVal}`;
+          })
           .join("\n\n");
 
         const systemPrompt = `You are an HR application screener. Score this applicant 1-10 based on the following rubric.

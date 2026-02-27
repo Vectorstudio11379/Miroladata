@@ -471,6 +471,7 @@ export interface IStorage {
   getScreenerJob(id: number): Promise<ScreenerJob | undefined>;
   createScreenerJob(data: InsertScreenerJob): Promise<ScreenerJob>;
   updateScreenerJob(id: number, data: Partial<ScreenerJob>): Promise<ScreenerJob | undefined>;
+  deleteScreenerJob(id: number): Promise<void>;
   getScreenerRubrics(jobId: number): Promise<ScreenerRubric[]>;
   getLatestRubric(jobId: number): Promise<ScreenerRubric | undefined>;
   createScreenerRubric(data: InsertScreenerRubric): Promise<ScreenerRubric>;
@@ -2487,6 +2488,10 @@ export class DatabaseStorage implements IStorage {
   async updateScreenerJob(id: number, data: Partial<ScreenerJob>): Promise<ScreenerJob | undefined> {
     const [job] = await db.update(screenerJobs).set(data).where(eq(screenerJobs.id, id)).returning();
     return job;
+  }
+
+  async deleteScreenerJob(id: number): Promise<void> {
+    await db.delete(screenerJobs).where(eq(screenerJobs.id, id));
   }
 
   async getScreenerRubrics(jobId: number): Promise<ScreenerRubric[]> {

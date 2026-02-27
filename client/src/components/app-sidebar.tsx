@@ -785,25 +785,40 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 )}
-                {canSee("ADMIN", "hr_interviews") && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton asChild tooltip="HR Interviews" data-active={location === "/admin/hr-interviews"}>
-                    <Link href="/admin/hr-interviews" data-testid="link-hr-interviews" onClick={closeMobileSidebar}>
-                      <UserSearch className="w-4 h-4" />
-                      <span>HR Interviews</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-                )}
-                {canSee("ADMIN", "application_screener") && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton asChild tooltip="Application Screener" data-active={location === "/admin/application-screener"}>
-                    <Link href="/admin/application-screener" data-testid="link-application-screener" onClick={closeMobileSidebar}>
-                      <FileText className="w-4 h-4" />
-                      <span>Application Screener</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
+                {(canSee("ADMIN", "hr_interviews") || canSee("ADMIN", "application_screener")) && (
+                <Collapsible defaultOpen={location.startsWith("/admin/hr-interviews") || location.startsWith("/admin/application-screener")}>
+                  <SidebarMenuItem>
+                    <CollapsibleTrigger asChild>
+                      <SidebarMenuButton tooltip="HR" data-testid="button-hr-section">
+                        <UserSearch className="w-4 h-4" />
+                        <span>HR</span>
+                        <ChevronRight className="ml-auto h-4 w-4 transition-transform group-data-[state=open]/collapsible:rotate-90" />
+                      </SidebarMenuButton>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <SidebarMenuSub>
+                        {canSee("ADMIN", "hr_interviews") && (
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton asChild data-active={location === "/admin/hr-interviews"}>
+                            <Link href="/admin/hr-interviews" data-testid="link-hr-interviews" onClick={closeMobileSidebar}>
+                              <span>Interviews</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                        )}
+                        {canSee("ADMIN", "application_screener") && (
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton asChild data-active={location === "/admin/application-screener"}>
+                            <Link href="/admin/application-screener" data-testid="link-application-screener" onClick={closeMobileSidebar}>
+                              <span>Application Screener</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                        )}
+                      </SidebarMenuSub>
+                    </CollapsibleContent>
+                  </SidebarMenuItem>
+                </Collapsible>
                 )}
               </SidebarMenu>
             </SidebarGroupContent>

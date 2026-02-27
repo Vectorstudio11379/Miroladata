@@ -13,7 +13,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
-import { Briefcase, Plus, ArrowLeft, Upload, FileText, Users, Star, RefreshCw, Eye, CheckCircle, XCircle, Calendar, Filter, Search, Globe } from "lucide-react";
+import { Briefcase, Plus, ArrowLeft, Upload, FileText, Users, Star, RefreshCw, Eye, CheckCircle, XCircle, Calendar, Filter, Search, Globe, Trash2, ExternalLink, Paperclip, Video, ImageIcon } from "lucide-react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import type { ScreenerJob, ScreenerApplicant, ScreenerRubric, ScreenerBatch } from "@shared/schema";
 
 type JobWithMeta = ScreenerJob & { applicantCount: number; lastBatch: ScreenerBatch | null };
@@ -77,6 +78,18 @@ function JobManagerView({ onSelectJob }: { onSelectJob: (id: number) => void }) 
       setShowCreateDialog(false);
       setNewJobTitle("");
       toast({ title: "Job created successfully" });
+    },
+    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+  });
+
+  const deleteJobMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiRequest("DELETE", `/api/screener/jobs/${id}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/screener/jobs"] });
+      toast({ title: "Job deleted successfully" });
     },
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
@@ -146,16 +159,51 @@ function JobManagerView({ onSelectJob }: { onSelectJob: (id: number) => void }) 
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="text-sm text-muted-foreground">
-                  {job.questionsSchema?.length
-                    ? `${job.questionsSchema.length} question${job.questionsSchema.length !== 1 ? "s" : ""} mapped`
-                    : "No questions set up yet"}
-                </div>
-                {job.lastBatch && (
-                  <div className="text-xs text-muted-foreground mt-1">
-                    Last import: {new Date(job.lastBatch.importedAt).toLocaleDateString()} ({job.lastBatch.rowCount} rows)
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-sm text-muted-foreground">
+                      {job.questionsSchema?.length
+                        ? `${job.questionsSchema.length} question${job.questionsSchema.length !== 1 ? "s" : ""} mapped`
+                        : "No questions set up yet"}
+                    </div>
+                    {job.lastBatch && (
+                      <div className="text-xs text-muted-foreground mt-1">
+                        Last import: {new Date(job.lastBatch.importedAt).toLocaleDateString()} ({job.lastBatch.rowCount} rows)
+                      </div>
+                    )}
                   </div>
-                )}
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="text-muted-foreground"
+                        onClick={(e) => e.stopPropagation()}
+                        data-testid={`button-delete-job-${job.id}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent onClick={(e) => e.stopPropagation()}>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Delete "{job.jobTitle}"?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          This will permanently delete this job and all {job.applicantCount} applicant(s), batches, and rubrics. This action cannot be undone.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                          onClick={() => deleteJobMutation.mutate(job.id)}
+                          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                          data-testid={`button-confirm-delete-job-${job.id}`}
+                        >
+                          Delete
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </div>
               </CardContent>
             </Card>
           ))}
@@ -167,9 +215,23 @@ function JobManagerView({ onSelectJob }: { onSelectJob: (id: number) => void }) 
 
 function JobDetailView({ jobId, onBack }: { jobId: number; onBack: () => void }) {
   const [detailTab, setDetailTab] = useState("applicants");
+  const { toast } = useToast();
 
   const { data: job } = useQuery<ScreenerJob & { applicantCount: number }>({
     queryKey: ["/api/screener/jobs", jobId],
+  });
+
+  const deleteJobMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("DELETE", `/api/screener/jobs/${jobId}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/screener/jobs"] });
+      toast({ title: "Job deleted successfully" });
+      onBack();
+    },
+    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
   return (
@@ -186,6 +248,36 @@ function JobDetailView({ jobId, onBack }: { jobId: number; onBack: () => void })
           <Badge variant={job.jobStatus === "Active" ? "default" : "secondary"} className="ml-2">
             {job?.jobStatus}
           </Badge>
+        )}
+        {job && (
+          <div className="ml-auto">
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="ghost" size="icon" data-testid="button-delete-job-detail">
+                  <Trash2 className="w-4 h-4" />
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Delete "{job.jobTitle}"?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This will permanently delete this job and all {job.applicantCount} applicant(s), batches, and rubrics. This action cannot be undone.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={() => deleteJobMutation.mutate()}
+                    disabled={deleteJobMutation.isPending}
+                    className="bg-destructive text-destructive-foreground"
+                    data-testid="button-confirm-delete-job-detail"
+                  >
+                    {deleteJobMutation.isPending ? "Deleting..." : "Delete"}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
         )}
       </div>
 
@@ -245,7 +337,9 @@ function FormSetupView({ jobId }: { jobId: number }) {
     const schema = questions.map((question, index) => {
       const qLower = question.toLowerCase();
       let fieldType: string | undefined;
-      if (qLower.includes("name") && !qLower.includes("user")) fieldType = "name";
+      const fileKeywords = ["upload", "video", "mp4", "image", "photo", "picture", "resume", "cv", "screenshot", "attachment", "file", "recording", "document", "portfolio"];
+      if (fileKeywords.some(kw => qLower.includes(kw))) fieldType = "file_url";
+      else if (qLower.includes("name") && !qLower.includes("user")) fieldType = "name";
       else if (qLower.includes("email")) fieldType = "email";
       else if (qLower.includes("phone") || qLower.includes("mobile") || qLower.includes("whatsapp")) fieldType = "phone";
       else if (qLower.includes("gender") || qLower.includes("sex")) fieldType = "gender";
@@ -336,6 +430,7 @@ function FormSetupView({ jobId }: { jobId: number }) {
                           <SelectItem value="city">City</SelectItem>
                           <SelectItem value="state">State</SelectItem>
                           <SelectItem value="location">Location</SelectItem>
+                          <SelectItem value="file_url">File / URL</SelectItem>
                         </SelectContent>
                       </Select>
                     </TableCell>
@@ -963,6 +1058,47 @@ function StatusBadge({ status }: { status: string }) {
   return <Badge variant={variant as any} data-testid={`badge-status-${status}`}>{status}</Badge>;
 }
 
+function isUrl(value: string): boolean {
+  return /^https?:\/\//i.test(value.trim());
+}
+
+function getFileIcon(url: string) {
+  const lower = url.toLowerCase();
+  if (/\.(mp4|mov|avi|webm|mkv)/.test(lower) || lower.includes("video")) return <Video className="w-4 h-4 inline mr-1" />;
+  if (/\.(jpg|jpeg|png|gif|webp|bmp|svg)/.test(lower) || lower.includes("image") || lower.includes("photo")) return <ImageIcon className="w-4 h-4 inline mr-1" />;
+  return <Paperclip className="w-4 h-4 inline mr-1" />;
+}
+
+function AnswerValue({ question, answer, questionsSchema }: { question: string; answer: string; questionsSchema?: any[] }) {
+  const val = String(answer || "");
+  if (!val || val === "—") return <span>—</span>;
+
+  const schemaEntry = questionsSchema?.find((q: any) => q.question === question);
+  const isFileField = schemaEntry?.fieldType === "file_url";
+  const looksLikeUrl = isUrl(val);
+
+  if (isFileField || looksLikeUrl) {
+    if (looksLikeUrl) {
+      const isImage = /\.(jpg|jpeg|png|gif|webp|bmp|svg)/i.test(val);
+      return (
+        <div className="space-y-1">
+          {isImage && (
+            <img src={val} alt="Attachment" className="max-w-[200px] max-h-[150px] rounded border object-cover" />
+          )}
+          <a href={val} target="_blank" rel="noopener noreferrer" className="text-sm text-blue-400 hover:text-blue-300 inline-flex items-center gap-1" data-testid="link-file-attachment">
+            {getFileIcon(val)}
+            {isImage ? "View full image" : "Open attachment"}
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+      );
+    }
+    return <span className="text-sm">{val}</span>;
+  }
+
+  return <span className="text-sm">{val}</span>;
+}
+
 function ApplicantDetailDialog({
   applicant: a,
   onClose,
@@ -974,6 +1110,10 @@ function ApplicantDetailDialog({
 }) {
   const { toast } = useToast();
   const [notes, setNotes] = useState(a.notes || "");
+
+  const { data: job } = useQuery<ScreenerJob & { applicantCount: number }>({
+    queryKey: ["/api/screener/jobs", jobId],
+  });
 
   const saveNotesM = useMutation({
     mutationFn: async () => {
@@ -1023,7 +1163,7 @@ function ApplicantDetailDialog({
               {Object.entries(a.answersJson || {}).map(([q, ans]) => (
                 <div key={q} className="p-2 bg-muted rounded-md">
                   <div className="text-xs text-muted-foreground font-medium">{q}</div>
-                  <div className="text-sm">{String(ans) || "—"}</div>
+                  <AnswerValue question={q} answer={String(ans)} questionsSchema={job?.questionsSchema as any[]} />
                 </div>
               ))}
             </div>
