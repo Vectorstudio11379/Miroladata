@@ -23,6 +23,27 @@ import type { SalesBooking, SalesBookingRecording, SetterFeedback } from "@share
 type BookingWithRecordings = SalesBooking & { recordings?: SalesBookingRecording[] };
 type FeedbackWithUser = SetterFeedback & { fromUserName: string };
 
+const TIMEZONE_OPTIONS = [
+  { value: "America/New_York", label: "Eastern (ET)" },
+  { value: "America/Chicago", label: "Central (CT)" },
+  { value: "America/Denver", label: "Mountain (MT)" },
+  { value: "America/Los_Angeles", label: "Pacific (PT)" },
+  { value: "America/Anchorage", label: "Alaska (AKT)" },
+  { value: "Pacific/Honolulu", label: "Hawaii (HT)" },
+  { value: "Africa/Lagos", label: "West Africa (WAT)" },
+  { value: "UTC", label: "UTC" },
+];
+
+function formatTime12h(time24: string, timezone?: string): string {
+  if (!time24) return "";
+  const [hours, minutes] = time24.split(":").map(Number);
+  if (isNaN(hours) || isNaN(minutes)) return time24;
+  const period = hours >= 12 ? "PM" : "AM";
+  const h12 = hours === 0 ? 12 : hours > 12 ? hours - 12 : hours;
+  const tzLabel = timezone ? ` ${new Date().toLocaleString("en-US", { timeZone: timezone, timeZoneName: "short" }).split(" ").pop()}` : "";
+  return `${h12}:${String(minutes).padStart(2, "0")} ${period}${tzLabel}`;
+}
+
 export default function SalesCalendarPage() {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -37,6 +58,7 @@ export default function SalesCalendarPage() {
   const [editTarget, setEditTarget] = useState<SalesBooking | null>(null);
   const [detailBooking, setDetailBooking] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SalesBooking | null>(null);
+  const [timezone, setTimezone] = useState(() => localStorage.getItem("mirodata-timezone") || "America/New_York");
 
   const { data: bookings, isLoading } = useQuery<SalesBooking[]>({ queryKey: ["/api/sales/bookings"] });
 
@@ -114,10 +136,23 @@ export default function SalesCalendarPage() {
           </h1>
           <p className="text-muted-foreground text-sm mt-1">Booked meetings and walkthroughs</p>
         </div>
-        <Button onClick={() => openAdd()} data-testid="button-add-booking">
-          <Plus className="w-4 h-4 mr-2" />
-          Book Meeting
-        </Button>
+        <div className="flex items-center gap-3">
+          <Select value={timezone} onValueChange={(v) => { setTimezone(v); localStorage.setItem("mirodata-timezone", v); }}>
+            <SelectTrigger className="w-44" data-testid="select-timezone">
+              <Clock className="w-3 h-3 mr-1 text-muted-foreground" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {TIMEZONE_OPTIONS.map(tz => (
+                <SelectItem key={tz.value} value={tz.value}>{tz.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button onClick={() => openAdd()} data-testid="button-add-booking">
+            <Plus className="w-4 h-4 mr-2" />
+            Book Meeting
+          </Button>
+        </div>
       </div>
 
       <Card data-testid="card-calendar">
@@ -160,7 +195,7 @@ export default function SalesCalendarPage() {
                         onClick={e => { e.stopPropagation(); setDetailBooking(b.id); }}
                         data-testid={`booking-chip-${b.id}`}
                       >
-                        {b.walkthroughTime && <span className="font-medium">{b.walkthroughTime} </span>}
+                        {b.walkthroughTime && <span className="font-medium">{formatTime12h(b.walkthroughTime)} </span>}
                         {b.facilityName}
                       </div>
                     ))}
@@ -188,6 +223,7 @@ export default function SalesCalendarPage() {
         <BookingDetailDialog
           bookingId={detailBooking}
           isAdmin={!!isAdmin}
+          timezone={timezone}
           onClose={() => setDetailBooking(null)}
           onEdit={b => { setDetailBooking(null); openEdit(b); }}
           onDelete={b => { setDetailBooking(null); setDeleteTarget(b); }}
@@ -495,9 +531,10 @@ function BookingFormDialog({ booking, defaultDate, userName, onClose }: {
 
 type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
 
-function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: {
+function BookingDetailDialog({ bookingId, isAdmin, timezone, onClose, onEdit, onDelete }: {
   bookingId: number;
   isAdmin: boolean;
+  timezone: string;
   onClose: () => void;
   onEdit: (b: SalesBooking) => void;
   onDelete: (b: SalesBooking) => void;
@@ -628,7 +665,7 @@ function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <InfoRow icon={User} label="App Setter" value={booking.appSetterName} testId="text-detail-setter" />
                 <InfoRow icon={Calendar} label="Walkthrough Date" value={booking.walkthroughDate} testId="text-detail-date" />
-                {booking.walkthroughTime && <InfoRow icon={Clock} label="Time" value={booking.walkthroughTime} testId="text-detail-time" />}
+                {booking.walkthroughTime && <InfoRow icon={Clock} label="Time" value={formatTime12h(booking.walkthroughTime, timezone)} testId="text-detail-time" />}
                 {booking.facilityType && <InfoRow icon={Building2} label="Facility Type" value={booking.facilityType} testId="text-detail-type" />}
                 {booking.facilityPhone && <InfoRow icon={Phone} label="Phone" value={booking.facilityPhone} testId="text-detail-phone" />}
                 {booking.facilityEmail && <InfoRow icon={Mail} label="Email" value={booking.facilityEmail} testId="text-detail-email" />}

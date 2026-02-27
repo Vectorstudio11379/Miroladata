@@ -4088,6 +4088,52 @@ ${signature}`;
     }
   }
 
+  async function serveAudioFromStorage(req: Request, res: Response, filename: string, originalName: string): Promise<boolean> {
+    try {
+      const range = req.headers.range;
+      if (range) {
+        const fullStream = await videoStorage.getRecordingStream(filename);
+        if (!fullStream) return false;
+        const fileSize = fullStream.size;
+        (fullStream.stream as any).destroy?.();
+        const parts = range.replace(/bytes=/, "").split("-");
+        const start = parseInt(parts[0], 10);
+        const end = parts[1] ? Math.min(parseInt(parts[1], 10), fileSize - 1) : fileSize - 1;
+        if (isNaN(start) || start < 0 || start >= fileSize || end < start) {
+          res.writeHead(416, { "Content-Range": `bytes */${fileSize}` });
+          res.end();
+          return true;
+        }
+        const chunkSize = end - start + 1;
+        const rangeResult = await videoStorage.getRecordingRangeStream(filename, start, end);
+        if (!rangeResult) return false;
+        res.writeHead(206, {
+          "Content-Range": `bytes ${start}-${end}/${fileSize}`,
+          "Accept-Ranges": "bytes",
+          "Content-Length": chunkSize,
+          "Content-Type": rangeResult.contentType,
+          "Content-Disposition": `inline; filename="${originalName}"`,
+        });
+        (rangeResult.stream as any).pipe(res);
+        return true;
+      } else {
+        const result = await videoStorage.getRecordingStream(filename);
+        if (!result) return false;
+        res.writeHead(200, {
+          "Content-Length": result.size,
+          "Content-Type": result.contentType,
+          "Accept-Ranges": "bytes",
+          "Content-Disposition": `inline; filename="${originalName}"`,
+        });
+        (result.stream as any).pipe(res);
+        return true;
+      }
+    } catch (err: any) {
+      console.error(`[AudioStorage] Error serving ${filename}:`, err.message);
+      return false;
+    }
+  }
+
   app.get("/api/sales/bookings", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSalesAccess(req.session.userId!, "VIEW", "sales_calendar"))) return res.status(403).json({ message: "No access" });
     const bookings = await storage.getSalesBookings();
@@ -4139,6 +4185,7 @@ ${signature}`;
     for (const rec of recordings) {
       const fp = path.join(recordingsDir, rec.filename);
       if (fs.existsSync(fp)) fs.unlinkSync(fp);
+      try { await videoStorage.deleteRecording(rec.filename); } catch {}
     }
     await storage.deleteSalesBooking(Number(req.params.id));
     res.json({ success: true });
@@ -4151,6 +4198,7 @@ ${signature}`;
     if (!booking) return res.status(404).json({ message: "Booking not found" });
     const filename = `recording_${booking.id}_${Date.now()}_${req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
     fs.writeFileSync(path.join(recordingsDir, filename), req.file.buffer);
+    try { await videoStorage.saveRecording(filename, req.file.buffer); } catch (err: any) { console.error("[AudioStorage] Failed to save to object storage:", err.message); }
     const recording = await storage.createSalesBookingRecording(booking.id, filename, req.file.originalname);
     res.status(201).json(recording);
   });
@@ -4160,6 +4208,8 @@ ${signature}`;
     const recording = await storage.getSalesBookingRecordings(Number(req.params.bookingId));
     const rec = recording.find(r => r.id === Number(req.params.recId));
     if (!rec) return res.status(404).json({ message: "Recording not found" });
+    const served = await serveAudioFromStorage(req, res, rec.filename, rec.originalName);
+    if (served) return;
     const filePath = path.join(recordingsDir, rec.filename);
     if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
     serveAudioFile(req, res, filePath, rec.originalName);
@@ -4171,6 +4221,7 @@ ${signature}`;
     if (deleted) {
       const fp = path.join(recordingsDir, deleted.filename);
       if (fs.existsSync(fp)) fs.unlinkSync(fp);
+      try { await videoStorage.deleteRecording(deleted.filename); } catch {}
     }
     res.json({ success: true });
   });
@@ -5850,6 +5901,7 @@ ${signature}`;
       for (const rec of recordings) {
         const fp = path.join(recordingsDir, rec.filename);
         if (fs.existsSync(fp)) fs.unlinkSync(fp);
+        try { await videoStorage.deleteRecording(rec.filename); } catch {}
       }
       await storage.deleteSalesFollowUpCall(Number(req.params.id));
       res.json({ success: true });
@@ -5867,6 +5919,7 @@ ${signature}`;
       const filename = `followup_${call.id}_${Date.now()}_${req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
       const savedPath = path.join(recordingsDir, filename);
       fs.writeFileSync(savedPath, req.file.buffer);
+      try { await videoStorage.saveRecording(filename, req.file.buffer); } catch (err: any) { console.error("[AudioStorage] Failed to save follow-up recording:", err.message); }
       const recording = await storage.createSalesFollowUpRecording({ callId: call.id, filename, originalName: req.file.originalname });
       res.status(201).json(recording);
       processFollowUpRecordingTranscription(call.id, recording.id, savedPath);
@@ -5880,6 +5933,8 @@ ${signature}`;
     try {
       const rec = await storage.getSalesFollowUpRecording(Number(req.params.recId));
       if (!rec || rec.callId !== Number(req.params.callId)) return res.status(404).json({ message: "Recording not found" });
+      const served = await serveAudioFromStorage(req, res, rec.filename, rec.originalName);
+      if (served) return;
       const filePath = path.join(recordingsDir, rec.filename);
       if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
       serveAudioFile(req, res, filePath, rec.originalName);
@@ -5895,6 +5950,7 @@ ${signature}`;
       if (!rec) return res.status(404).json({ message: "Not found" });
       const fp = path.join(recordingsDir, rec.filename);
       if (fs.existsSync(fp)) fs.unlinkSync(fp);
+      try { await videoStorage.deleteRecording(rec.filename); } catch {}
       await storage.deleteSalesFollowUpRecording(rec.id);
       res.json({ success: true });
     } catch (err: any) {
@@ -6090,6 +6146,7 @@ ${signature}`;
       const filename = `ng_followup_${call.id}_${Date.now()}_${file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
       const savedPath = path.join(nigerianRecordingsDir, filename);
       fs.writeFileSync(savedPath, file.buffer);
+      try { await videoStorage.saveRecording(filename, file.buffer); } catch (err: any) { console.error("[AudioStorage] Failed to save NG follow-up recording:", err.message); }
       const recording = await storage.createNigerianFollowUpRecording({ callId: call.id, filename, originalName: file.originalname });
       processNigerianFollowUpTranscription(call.id, recording.id, savedPath);
       res.status(201).json(recording);
@@ -6113,6 +6170,8 @@ ${signature}`;
     try {
       const recording = await storage.getNigerianFollowUpRecording(Number(req.params.recordingId));
       if (!recording) return res.status(404).json({ message: "Recording not found" });
+      const served = await serveAudioFromStorage(req, res, recording.filename, recording.originalName);
+      if (served) return;
       const filePath = path.join(nigerianRecordingsDir, recording.filename);
       if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
       serveAudioFile(req, res, filePath, recording.originalName);
@@ -6408,6 +6467,7 @@ ${signature}`;
       const filename = `ops_${log.id}_${Date.now()}_${req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
       const savedPath = path.join(recordingsDir, filename);
       fs.writeFileSync(savedPath, req.file.buffer);
+      try { await videoStorage.saveRecording(filename, req.file.buffer); } catch (err: any) { console.error("[AudioStorage] Failed to save ops recording:", err.message); }
       const recording = await storage.createOpsCallRecording({ callLogId: log.id, filename, originalName: req.file.originalname });
       res.status(201).json(recording);
       processOpsRecordingTranscription(log.id, recording.id, savedPath);
@@ -6421,6 +6481,8 @@ ${signature}`;
     try {
       const rec = await storage.getOpsCallRecording(Number(req.params.recId));
       if (!rec || rec.callLogId !== Number(req.params.logId)) return res.status(404).json({ message: "Recording not found" });
+      const served = await serveAudioFromStorage(req, res, rec.filename, rec.originalName);
+      if (served) return;
       const filePath = path.join(recordingsDir, rec.filename);
       if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
       serveAudioFile(req, res, filePath, rec.originalName);
@@ -6436,6 +6498,7 @@ ${signature}`;
       if (!rec) return res.status(404).json({ message: "Not found" });
       const fp = path.join(recordingsDir, rec.filename);
       if (fs.existsSync(fp)) fs.unlinkSync(fp);
+      try { await videoStorage.deleteRecording(rec.filename); } catch {}
       await storage.deleteOpsCallRecording(rec.id);
       res.json({ success: true });
     } catch (err: any) {

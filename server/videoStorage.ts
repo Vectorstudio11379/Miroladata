@@ -177,3 +177,89 @@ export async function deleteHrVideo(filename: string): Promise<void> {
     await file.delete();
   }
 }
+
+const RECORDING_PREFIX = ".private/recordings";
+
+function getRecordingObjectKey(filename: string): string {
+  return `${RECORDING_PREFIX}/${filename}`;
+}
+
+function getAudioContentType(filename: string): string {
+  const ext = path.extname(filename).toLowerCase();
+  if (ext === ".wav") return "audio/wav";
+  if (ext === ".m4a" || ext === ".aac") return "audio/aac";
+  if (ext === ".ogg") return "audio/ogg";
+  if (ext === ".webm") return "audio/webm";
+  return "audio/mpeg";
+}
+
+export async function saveRecording(filename: string, buffer: Buffer): Promise<void> {
+  const key = getRecordingObjectKey(filename);
+  const maxRetries = 2;
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      const file = getBucket().file(key);
+      await file.save(buffer, {
+        resumable: false,
+        validation: false,
+        contentType: getAudioContentType(filename),
+      });
+      console.log(`[AudioStorage] Saved ${filename} (${(buffer.length / 1024 / 1024).toFixed(1)} MB) on attempt ${attempt}`);
+      return;
+    } catch (err: any) {
+      console.error(`[AudioStorage] Error saving ${filename} (attempt ${attempt}/${maxRetries}):`, err.message);
+      if (attempt === maxRetries) throw new Error(`Failed to save recording after ${maxRetries} attempts: ${err.message}`);
+      await new Promise(r => setTimeout(r, 2000));
+    }
+  }
+}
+
+export async function recordingExists(filename: string): Promise<boolean> {
+  try {
+    const file = getBucket().file(getRecordingObjectKey(filename));
+    const [exists] = await file.exists();
+    return exists;
+  } catch {
+    return false;
+  }
+}
+
+export async function getRecordingStream(filename: string): Promise<{ stream: NodeJS.ReadableStream; size: number; contentType: string } | null> {
+  try {
+    const file = getBucket().file(getRecordingObjectKey(filename));
+    const [exists] = await file.exists();
+    if (!exists) return null;
+    const [metadata] = await file.getMetadata();
+    const size = Number(metadata.size || 0);
+    const stream = file.createReadStream();
+    return { stream, size, contentType: getAudioContentType(filename) };
+  } catch {
+    return null;
+  }
+}
+
+export async function getRecordingRangeStream(filename: string, start: number, end: number): Promise<{ stream: NodeJS.ReadableStream; size: number; contentType: string } | null> {
+  try {
+    const file = getBucket().file(getRecordingObjectKey(filename));
+    const [exists] = await file.exists();
+    if (!exists) return null;
+    const [metadata] = await file.getMetadata();
+    const size = Number(metadata.size || 0);
+    const stream = file.createReadStream({ start, end });
+    return { stream, size, contentType: getAudioContentType(filename) };
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteRecording(filename: string): Promise<void> {
+  try {
+    const file = getBucket().file(getRecordingObjectKey(filename));
+    const [exists] = await file.exists();
+    if (exists) {
+      await file.delete();
+    }
+  } catch (err: any) {
+    console.error(`[AudioStorage] Error deleting ${filename}:`, err.message);
+  }
+}

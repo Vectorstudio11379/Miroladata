@@ -702,6 +702,7 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
   });
 
   const [discardPartnerConfirmId, setDiscardPartnerConfirmId] = useState<number | null>(null);
+  const [reverseDeclineConfirmId, setReverseDeclineConfirmId] = useState<number | null>(null);
 
   const discardPartnerMutation = useMutation({
     mutationFn: async (id: number) => {
@@ -1065,6 +1066,9 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
                               <Badge variant="destructive">Declined</Badge>
                               {app && (
                                 <>
+                                  <Button variant="ghost" size="sm" className="text-green-500 hover:text-green-400 hover:bg-green-500/10" onClick={() => setReverseDeclineConfirmId(app.id)} data-testid={`button-reverse-decline-${app.id}`}>
+                                    <Check className="h-4 w-4" />
+                                  </Button>
                                   <Button variant="ghost" size="sm" onClick={() => setViewingPartnerApp(app)} data-testid={`button-view-partner-${app.id}`}>
                                     <Eye className="h-4 w-4" />
                                   </Button>
@@ -1524,6 +1528,44 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
             >
               <Trash2 className="w-4 h-4 mr-2" />
               {discardPartnerMutation.isPending ? "Discarding..." : "Discard Application"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!reverseDeclineConfirmId} onOpenChange={(v) => { if (!v) setReverseDeclineConfirmId(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-green-500">
+              <Check className="w-5 h-5" />
+              Reverse Decline
+            </DialogTitle>
+            <DialogDescription>
+              This questionnaire was previously declined. Are you sure you want to approve it? This will create a partner account and give the user full partner access.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex gap-3">
+            <Button
+              variant="outline"
+              className="flex-1"
+              onClick={() => setReverseDeclineConfirmId(null)}
+              data-testid="button-cancel-reverse-decline"
+            >
+              Cancel
+            </Button>
+            <Button
+              className="flex-1 bg-green-600 hover:bg-green-700"
+              onClick={() => {
+                if (reverseDeclineConfirmId) {
+                  approvePartnerMutation.mutate(reverseDeclineConfirmId);
+                  setReverseDeclineConfirmId(null);
+                }
+              }}
+              disabled={approvePartnerMutation.isPending}
+              data-testid="button-confirm-reverse-decline"
+            >
+              <Check className="w-4 h-4 mr-2" />
+              {approvePartnerMutation.isPending ? "Approving..." : "Approve Partner"}
             </Button>
           </div>
         </DialogContent>
