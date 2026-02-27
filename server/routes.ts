@@ -19,6 +19,7 @@ import { createStripeCustomer, attachPaymentMethod, getPaymentMethods, removePay
 import { billingSchedules, billingHistory } from "@shared/schema";
 import { addSSEClient, broadcastTyping, broadcastNewMessage, broadcastMessageRead, broadcastNotification, broadcastUnreadCount } from "./sse";
 import * as rcModule from "./ringcentral";
+import * as videoStorage from "./videoStorage";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
 const chunkUpload = multer({
@@ -4265,56 +4266,78 @@ ${signature}`;
     return path.join(parsed.dir, `${parsed.name}_transcoded.mp4`);
   }
 
-  function serveVideoFile(req: Request, res: Response, filePath: string, originalName: string) {
-    const ext = path.extname(filePath).toLowerCase();
+  async function serveVideoFromStorage(req: Request, res: Response, filename: string, originalName: string) {
     const origExt = path.extname(originalName).toLowerCase();
+    const fileExt = path.extname(filename).toLowerCase();
 
-    if ((ext === ".mov" || origExt === ".mov") && ext !== ".mp4") {
-      const transcodedPath = getTranscodedPath(filePath);
-      if (!fs.existsSync(transcodedPath)) {
+    let serveFilename = filename;
+    if ((fileExt === ".mov" || origExt === ".mov") && fileExt !== ".mp4") {
+      const transcodedFilename = filename.replace(/\.[^.]+$/, "_transcoded.mp4");
+      const transcodedExists = await videoStorage.videoExists(transcodedFilename);
+
+      if (!transcodedExists) {
         try {
+          const videoBuffer = await videoStorage.getVideoBuffer(filename);
+          if (!videoBuffer) return res.status(404).json({ message: "File not found" });
+
+          const tmpDir = path.join(process.cwd(), "uploads", "tmp_transcode");
+          if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+          const tmpInput = path.join(tmpDir, `input_${Date.now()}${fileExt}`);
+          const tmpOutput = path.join(tmpDir, `output_${Date.now()}.mp4`);
+          fs.writeFileSync(tmpInput, videoBuffer);
+
           const { execFileSync } = require("child_process");
-          execFileSync("ffmpeg", ["-i", filePath, "-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart", transcodedPath, "-y"], { timeout: 600000 });
+          execFileSync("ffmpeg", ["-i", tmpInput, "-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart", tmpOutput, "-y"], { timeout: 600000 });
+
+          await videoStorage.saveVideoFromPath(transcodedFilename, tmpOutput);
+          try { fs.unlinkSync(tmpInput); } catch {}
+          try { fs.unlinkSync(tmpOutput); } catch {}
         } catch (ffErr: any) {
           console.error("[VIDEO] Transcoding failed:", ffErr.message);
-          return serveRawVideo(req, res, filePath, originalName);
         }
       }
-      return serveRawVideo(req, res, transcodedPath, originalName.replace(/\.mov$/i, ".mp4"));
+
+      const tcExists = await videoStorage.videoExists(transcodedFilename);
+      if (tcExists) serveFilename = transcodedFilename;
     }
 
-    serveRawVideo(req, res, filePath, originalName);
-  }
-
-  function serveRawVideo(req: Request, res: Response, filePath: string, originalName: string) {
-    const stat = fs.statSync(filePath);
-    const fileSize = stat.size;
     const range = req.headers.range;
-    const ext = path.extname(filePath).toLowerCase();
+    const ext = path.extname(serveFilename).toLowerCase();
     const contentType = ext === ".webm" ? "video/webm" : "video/mp4";
 
     if (range) {
+      const info = await videoStorage.getVideoStream(serveFilename);
+      if (!info) return res.status(404).json({ message: "File not found" });
+      const fileSize = info.size;
+      info.stream.destroy();
+
       const parts = range.replace(/bytes=/, "").split("-");
       const start = parseInt(parts[0], 10);
       const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
       const chunkSize = end - start + 1;
-      const stream = fs.createReadStream(filePath, { start, end });
+
+      const rangeResult = await videoStorage.getVideoRangeStream(serveFilename, start, end);
+      if (!rangeResult) return res.status(404).json({ message: "File not found" });
+
       res.writeHead(206, {
         "Content-Range": `bytes ${start}-${end}/${fileSize}`,
         "Accept-Ranges": "bytes",
         "Content-Length": chunkSize,
         "Content-Type": contentType,
-        "Content-Disposition": `inline; filename="${originalName}"`,
+        "Content-Disposition": `inline; filename="${originalName.replace(/\.mov$/i, ".mp4")}"`,
       });
-      stream.pipe(res);
+      (rangeResult.stream as any).pipe(res);
     } else {
+      const info = await videoStorage.getVideoStream(serveFilename);
+      if (!info) return res.status(404).json({ message: "File not found" });
+
       res.writeHead(200, {
-        "Content-Length": fileSize,
+        "Content-Length": info.size,
         "Content-Type": contentType,
         "Accept-Ranges": "bytes",
-        "Content-Disposition": `inline; filename="${originalName}"`,
+        "Content-Disposition": `inline; filename="${originalName.replace(/\.mov$/i, ".mp4")}"`,
       });
-      fs.createReadStream(filePath).pipe(res);
+      (info.stream as any).pipe(res);
     }
   }
 
@@ -4382,9 +4405,29 @@ ${signature}`;
       } else if (user.role !== "admin" && !(await checkSubsectionAccess(user.id, "CLEANING_OPS", "final_walkthroughs", "VIEW"))) {
         return res.status(403).json({ message: "No access" });
       }
-      const filePath = path.join(walkthroughsDir, fw.filename);
-      if (!fs.existsSync(filePath)) return res.status(404).json({ message: "File not found" });
-      serveVideoFile(req, res, filePath, fw.originalName);
+      let existsInStorage = false;
+      try {
+        existsInStorage = await videoStorage.videoExists(fw.filename);
+      } catch (storageCheckErr: any) {
+        console.error(`[VIDEO] Object storage check failed for ${fw.filename}:`, storageCheckErr.message);
+      }
+      if (!existsInStorage) {
+        const localPath = path.join(walkthroughsDir, fw.filename);
+        if (fs.existsSync(localPath)) {
+          console.log(`[VIDEO] Migrating ${fw.filename} from disk to object storage (${fs.statSync(localPath).size} bytes)...`);
+          try {
+            await videoStorage.saveVideoFromPath(fw.filename, localPath);
+            existsInStorage = true;
+            console.log(`[VIDEO] Migration complete for ${fw.filename}`);
+          } catch (migErr: any) {
+            console.error(`[VIDEO] Migration failed for ${fw.filename}:`, migErr.message);
+          }
+        }
+        if (!existsInStorage) {
+          return res.status(404).json({ message: "File not found" });
+        }
+      }
+      await serveVideoFromStorage(req, res, fw.filename, fw.originalName);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -4425,8 +4468,8 @@ ${signature}`;
 
       if (files.length === 1) {
         finalFilename = `walkthrough_${idPrefix}_${accountId}_${ts}_${files[0].originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-        const destPath = path.join(walkthroughsDir, finalFilename);
-        fs.renameSync(files[0].path, destPath);
+        await videoStorage.saveVideoFromPath(finalFilename, files[0].path);
+        try { fs.unlinkSync(files[0].path); } catch {}
         originalName = files[0].originalname;
       } else {
         const tempFiles: string[] = files.map(f => f.path);
@@ -4441,6 +4484,8 @@ ${signature}`;
         } catch (ffErr: any) {
           execFileSync("ffmpeg", ["-f", "concat", "-safe", "0", "-i", listFile, "-c:v", "libx264", "-c:a", "aac", outputPath, "-y"], { timeout: 300000 });
         }
+        await videoStorage.saveVideoFromPath(finalFilename, outputPath);
+        try { fs.unlinkSync(outputPath); } catch {}
         for (const tf of tempFiles) { try { fs.unlinkSync(tf); } catch {} }
         try { fs.unlinkSync(listFile); } catch {}
         originalName = `combined_${files.length}_clips.mp4`;
@@ -4562,12 +4607,15 @@ ${signature}`;
       const finalFilename = `walkthrough_${idPrefix}_${session.accountId}_${ts}_${safeName}`;
       const finalPath = path.join(walkthroughsDir, finalFilename);
 
-      const writeStream = fs.createWriteStream(finalPath);
+      const tmpDir = path.join(process.cwd(), "uploads", "tmp_chunks");
+      if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+      const tmpFinalPath = path.join(tmpDir, finalFilename);
+      const writeStream = fs.createWriteStream(tmpFinalPath);
       for (let i = 0; i < session.totalChunks; i++) {
         const chunkPath = session.receivedChunks.get(i);
         if (!chunkPath) {
           writeStream.destroy();
-          try { fs.unlinkSync(finalPath); } catch {}
+          try { fs.unlinkSync(tmpFinalPath); } catch {}
           completingUploads.delete(uploadId);
           return res.status(400).json({ message: `Missing chunk ${i}` });
         }
@@ -4585,6 +4633,8 @@ ${signature}`;
         writeStream.end();
       });
 
+      await videoStorage.saveVideoFromPath(finalFilename, tmpFinalPath);
+      try { fs.unlinkSync(tmpFinalPath); } catch {}
       for (const chunkPath of session.receivedChunks.values()) {
         try { fs.unlinkSync(chunkPath); } catch {}
       }
@@ -4610,8 +4660,9 @@ ${signature}`;
     try {
       const fw = await storage.getFinalWalkthrough(Number(req.params.id));
       if (!fw) return res.status(404).json({ message: "Not found" });
-      const filePath = path.join(walkthroughsDir, fw.filename);
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      await videoStorage.deleteVideo(fw.filename);
+      const transcodedFilename = fw.filename.replace(/\.[^.]+$/, "_transcoded.mp4");
+      await videoStorage.deleteVideo(transcodedFilename);
       await storage.deleteFinalWalkthrough(fw.id);
       res.json({ success: true });
     } catch (err: any) {
@@ -4766,27 +4817,31 @@ ${signature}`;
 
       if (files.length === 1) {
         finalFilename = `walkthrough_${partner.id}_${accountId}_${ts}_${files[0].originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-        fs.writeFileSync(path.join(walkthroughsDir, finalFilename), files[0].buffer);
+        await videoStorage.saveVideoFromBuffer(finalFilename, files[0].buffer);
         originalName = files[0].originalname;
       } else {
+        const tmpDir = path.join(process.cwd(), "uploads", "tmp_partner");
+        if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
         const tempFiles: string[] = [];
         for (let i = 0; i < files.length; i++) {
           const tempName = `temp_${partner.id}_${ts}_${i}${path.extname(files[i].originalname) || ".mp4"}`;
-          const tempPath = path.join(walkthroughsDir, tempName);
+          const tempPath = path.join(tmpDir, tempName);
           fs.writeFileSync(tempPath, files[i].buffer);
           tempFiles.push(tempPath);
         }
-        const listFile = path.join(walkthroughsDir, `concat_${partner.id}_${ts}.txt`);
+        const listFile = path.join(tmpDir, `concat_${partner.id}_${ts}.txt`);
         const listContent = tempFiles.map(f => `file '${f}'`).join("\n");
         fs.writeFileSync(listFile, listContent);
         finalFilename = `walkthrough_${partner.id}_${accountId}_${ts}_combined.mp4`;
-        const outputPath = path.join(walkthroughsDir, finalFilename);
+        const outputPath = path.join(tmpDir, finalFilename);
         const { execSync } = require("child_process");
         try {
           execSync(`ffmpeg -f concat -safe 0 -i "${listFile}" -c copy "${outputPath}" -y`, { timeout: 120000 });
         } catch (ffErr: any) {
           execSync(`ffmpeg -f concat -safe 0 -i "${listFile}" -c:v libx264 -c:a aac "${outputPath}" -y`, { timeout: 300000 });
         }
+        await videoStorage.saveVideoFromPath(finalFilename, outputPath);
+        try { fs.unlinkSync(outputPath); } catch {}
         for (const tf of tempFiles) { try { fs.unlinkSync(tf); } catch {} }
         try { fs.unlinkSync(listFile); } catch {}
         originalName = `combined_${files.length}_clips.mp4`;
@@ -4824,8 +4879,9 @@ ${signature}`;
       const fw = await storage.getFinalWalkthrough(Number(req.params.id));
       if (!fw) return res.status(404).json({ message: "Not found" });
       if (fw.partnerId !== partner.id) return res.status(403).json({ message: "Not your walkthrough" });
-      const filePath = path.join(walkthroughsDir, fw.filename);
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      await videoStorage.deleteVideo(fw.filename);
+      const transcodedFilename = fw.filename.replace(/\.[^.]+$/, "_transcoded.mp4");
+      await videoStorage.deleteVideo(transcodedFilename);
       await storage.deleteFinalWalkthrough(fw.id);
       res.json({ success: true });
     } catch (err: any) {
