@@ -282,6 +282,25 @@ export async function getRecordingRangeStream(filename: string, start: number, e
   }
 }
 
+export async function downloadRecordingToLocal(filename: string, localPath: string): Promise<boolean> {
+  try {
+    const file = getBucket().file(getRecordingObjectKey(filename));
+    const [exists] = await file.exists();
+    if (!exists) return false;
+    await new Promise<void>((resolve, reject) => {
+      const ws = fs.createWriteStream(localPath);
+      const rs = file.createReadStream();
+      rs.on("error", reject);
+      ws.on("error", reject);
+      ws.on("finish", resolve);
+      rs.pipe(ws);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function deleteRecording(filename: string): Promise<void> {
   try {
     const file = getBucket().file(getRecordingObjectKey(filename));

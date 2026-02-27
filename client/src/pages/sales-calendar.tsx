@@ -935,6 +935,7 @@ function BookingDetailDialog({ bookingId, isAdmin, onClose, onEdit, onDelete }: 
                         </div>
                         <audio
                           controls
+                          preload="metadata"
                           className="w-full h-8"
                           src={`/api/sales/bookings/${bookingId}/recordings/${rec.id}/download`}
                           data-testid={`audio-recording-${rec.id}`}

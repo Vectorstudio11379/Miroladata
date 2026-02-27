@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -419,50 +419,98 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
   const { toast } = useToast();
   const isEdit = !!editData;
 
-  const [form, setForm] = useState({
-    facilityName: editData?.facilityName || "",
-    facilityAddress: editData?.facilityAddress || "",
-    facilityCity: editData?.facilityCity || "",
-    facilityState: editData?.facilityState || "",
-    facilityZip: editData?.facilityZip || "",
-    pocName: editData?.pocName || "",
-    pocTitle: editData?.pocTitle || "",
-    pocPhone: editData?.pocPhone || "",
-    pocEmail: editData?.pocEmail || "",
-    facilitySchedule: editData?.facilitySchedule || "",
-    cleaningSchedule: (editData?.cleaningSchedule as CleaningScheduleEntry[] | null) || [] as CleaningScheduleEntry[],
-    customSchedule: editData?.customSchedule || "",
-    useCustomSchedule: !!(editData?.customSchedule),
-    pcaSummary: editData?.pcaSummary || "",
-    priceQuote: editData?.priceQuote?.toString() || "",
-    quoteDetails: editData?.quoteDetails || "",
-    quotes: (editData?.quotes as {label: string, amount: number}[] | null) || [{label: "", amount: 0}],
-    meetingDate: editData?.meetingDate || "",
-    internalNotes: editData?.internalNotes || "",
-    status: editData?.status || "draft",
-    salespersonUserId: editData?.salespersonUserId?.toString() || (userId?.toString() || ""),
+  const DRAFT_KEY = "mirodata_proposal_draft";
+  const savedDraft = useMemo(() => {
+    if (isEdit) return null;
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  }, []);
+  const [hasDraft, setHasDraft] = useState(!!savedDraft);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [draftEnabled, setDraftEnabled] = useState(true);
+
+  const [form, setForm] = useState(() => {
+    const defaults = {
+      facilityName: editData?.facilityName || "",
+      facilityAddress: editData?.facilityAddress || "",
+      facilityCity: editData?.facilityCity || "",
+      facilityState: editData?.facilityState || "",
+      facilityZip: editData?.facilityZip || "",
+      pocName: editData?.pocName || "",
+      pocTitle: editData?.pocTitle || "",
+      pocPhone: editData?.pocPhone || "",
+      pocEmail: editData?.pocEmail || "",
+      facilitySchedule: editData?.facilitySchedule || "",
+      cleaningSchedule: (editData?.cleaningSchedule as CleaningScheduleEntry[] | null) || [] as CleaningScheduleEntry[],
+      customSchedule: editData?.customSchedule || "",
+      useCustomSchedule: !!(editData?.customSchedule),
+      pcaSummary: editData?.pcaSummary || "",
+      priceQuote: editData?.priceQuote?.toString() || "",
+      quoteDetails: editData?.quoteDetails || "",
+      quotes: (editData?.quotes as {label: string, amount: number}[] | null) || [{label: "", amount: 0}],
+      meetingDate: editData?.meetingDate || "",
+      internalNotes: editData?.internalNotes || "",
+      status: editData?.status || "draft",
+      salespersonUserId: editData?.salespersonUserId?.toString() || (userId?.toString() || ""),
+    };
+    if (savedDraft?.form) return { ...defaults, ...savedDraft.form };
+    return defaults;
   });
 
-  const [areas, setAreas] = useState<AreaInput[]>(
-    editData?.areas?.map(a => ({
+  const [areas, setAreas] = useState<AreaInput[]>(() => {
+    if (savedDraft?.areas?.length) return savedDraft.areas;
+    return editData?.areas?.map(a => ({
       areaName: a.areaName,
       tasks: a.tasks.map(t => t.taskText),
-    })) || [{ areaName: "", tasks: [""] }]
-  );
+    })) || [{ areaName: "", tasks: [""] }];
+  });
+
+  useEffect(() => {
+    if (hasDraft && !isEdit && !draftRestored) {
+      setDraftRestored(true);
+      toast({ title: "Draft restored", description: "Your previous proposal draft has been loaded." });
+    }
+  }, [hasDraft, isEdit, draftRestored]);
+
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (isEdit || !draftEnabled) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      const hasContent = form.facilityName || form.facilityAddress || form.pocName || form.pocEmail || areas.some(a => a.areaName.trim());
+      if (!hasContent) return;
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ form, areas, savedAt: Date.now() }));
+      } catch {}
+    }, 500);
+    return () => { if (saveTimerRef.current) clearTimeout(saveTimerRef.current); };
+  }, [form, areas, isEdit, draftEnabled]);
+
+  const clearDraft = useCallback(() => {
+    setDraftEnabled(false);
+    setHasDraft(false);
+    try { localStorage.removeItem(DRAFT_KEY); } catch {}
+  }, []);
 
   const { data: allProfiles } = useQuery<SalespersonProfile[]>({
     queryKey: ["/api/sales/profiles"],
     enabled: isAdmin,
   });
 
-  const updateForm = (key: string, value: string) => setForm(prev => ({ ...prev, [key]: value }));
+  const updateForm = (key: string, value: string) => {
+    if (!draftEnabled && !isEdit) setDraftEnabled(true);
+    setForm(prev => ({ ...prev, [key]: value }));
+  };
 
-  const addArea = () => setAreas(prev => [...prev, { areaName: "", tasks: [""] }]);
-  const removeArea = (idx: number) => setAreas(prev => prev.filter((_, i) => i !== idx));
-  const updateAreaName = (idx: number, name: string) => setAreas(prev => prev.map((a, i) => i === idx ? { ...a, areaName: name } : a));
-  const addTask = (areaIdx: number) => setAreas(prev => prev.map((a, i) => i === areaIdx ? { ...a, tasks: [...a.tasks, ""] } : a));
-  const removeTask = (areaIdx: number, taskIdx: number) => setAreas(prev => prev.map((a, i) => i === areaIdx ? { ...a, tasks: a.tasks.filter((_, j) => j !== taskIdx) } : a));
-  const updateTask = (areaIdx: number, taskIdx: number, text: string) => setAreas(prev => prev.map((a, i) => i === areaIdx ? { ...a, tasks: a.tasks.map((t, j) => j === taskIdx ? text : t) } : a));
+  const reEnableDraft = () => { if (!draftEnabled && !isEdit) setDraftEnabled(true); };
+  const addArea = () => { reEnableDraft(); setAreas(prev => [...prev, { areaName: "", tasks: [""] }]); };
+  const removeArea = (idx: number) => { reEnableDraft(); setAreas(prev => prev.filter((_, i) => i !== idx)); };
+  const updateAreaName = (idx: number, name: string) => { reEnableDraft(); setAreas(prev => prev.map((a, i) => i === idx ? { ...a, areaName: name } : a)); };
+  const addTask = (areaIdx: number) => { reEnableDraft(); setAreas(prev => prev.map((a, i) => i === areaIdx ? { ...a, tasks: [...a.tasks, ""] } : a)); };
+  const removeTask = (areaIdx: number, taskIdx: number) => { reEnableDraft(); setAreas(prev => prev.map((a, i) => i === areaIdx ? { ...a, tasks: a.tasks.filter((_, j) => j !== taskIdx) } : a)); };
+  const updateTask = (areaIdx: number, taskIdx: number, text: string) => { reEnableDraft(); setAreas(prev => prev.map((a, i) => i === areaIdx ? { ...a, tasks: a.tasks.map((t, j) => j === taskIdx ? text : t) } : a)); };
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -491,6 +539,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
       return res.json();
     },
     onSuccess: () => {
+      clearDraft();
       queryClient.invalidateQueries({ queryKey: ["/api/sales/walkthroughs"] });
       toast({ title: isEdit ? "Walkthrough updated" : "Walkthrough created" });
       onBack();
@@ -500,13 +549,48 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
     },
   });
 
+  const handleBack = () => {
+    if (!isEdit && hasDraft) {
+      onBack();
+    } else if (!isEdit) {
+      const hasContent = form.facilityName || form.facilityAddress || form.pocName || form.pocEmail || areas.some(a => a.areaName.trim());
+      if (!hasContent) clearDraft();
+      onBack();
+    } else {
+      onBack();
+    }
+  };
+
   return (
     <div className="p-3 sm:p-4 md:p-6 space-y-6">
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="sm" onClick={onBack} data-testid="button-back">
+        <Button variant="ghost" size="sm" onClick={handleBack} data-testid="button-back">
           <ArrowLeft className="w-4 h-4 mr-1" /> Back
         </Button>
         <h1 className="text-2xl font-bold">{isEdit ? "Edit Proposal" : "New Proposal"}</h1>
+        {!isEdit && hasDraft && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="ml-auto text-xs"
+            onClick={() => {
+              clearDraft();
+              setForm({
+                facilityName: "", facilityAddress: "", facilityCity: "", facilityState: "", facilityZip: "",
+                pocName: "", pocTitle: "", pocPhone: "", pocEmail: "",
+                facilitySchedule: "", cleaningSchedule: [] as CleaningScheduleEntry[], customSchedule: "", useCustomSchedule: false,
+                pcaSummary: "", priceQuote: "", quoteDetails: "", quotes: [{label: "", amount: 0}],
+                meetingDate: "", internalNotes: "", status: "draft",
+                salespersonUserId: userId?.toString() || "",
+              });
+              setAreas([{ areaName: "", tasks: [""] }]);
+              toast({ title: "Draft cleared" });
+            }}
+            data-testid="button-clear-draft"
+          >
+            <Trash2 className="w-3 h-3 mr-1" /> Clear Draft
+          </Button>
+        )}
       </div>
 
       <form onSubmit={e => { e.preventDefault(); saveMutation.mutate(); }} className="space-y-6 max-w-4xl">

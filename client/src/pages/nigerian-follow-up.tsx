@@ -919,6 +919,7 @@ function TrackedAudioPlayer({ callId, recording, isLeader }: {
       <audio
         src={`/api/nigerian-follow-ups/${callId}/recordings/${recording.id}/audio`}
         controls
+        preload="metadata"
         className="h-8 max-w-[200px]"
         data-testid={`ng-audio-player-${recording.id}`}
       />
@@ -930,6 +931,7 @@ function TrackedAudioPlayer({ callId, recording, isLeader }: {
       ref={audioRef}
       src={`/api/nigerian-follow-ups/${callId}/recordings/${recording.id}/audio`}
       controls
+      preload="metadata"
       className="h-8 max-w-[200px]"
       onPlay={handlePlay}
       onPause={handlePause}

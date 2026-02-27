@@ -823,6 +823,7 @@ function CallDetailDialog({ call, onClose, onEdit, onDelete }: {
                     </div>
                     <audio
                       controls
+                      preload="metadata"
                       className="w-full"
                       src={`/api/sales/follow-up-calls/${call.id}/recordings/${rec.id}/download`}
                       data-testid={`audio-player-${rec.id}`}

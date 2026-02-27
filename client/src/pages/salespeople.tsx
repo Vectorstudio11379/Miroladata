@@ -479,7 +479,7 @@ function SetterCallsDialog({ setter, open, onOpenChange }: {
                       {call.recordingUrl && (
                         <div>
                           <Label className="text-xs text-muted-foreground mb-1 block">Recording</Label>
-                          <audio controls preload="none" className="w-full h-8" data-testid={`audio-call-${call.id}`}>
+                          <audio controls preload="metadata" className="w-full h-8" data-testid={`audio-call-${call.id}`}>
                             <source src={`/api/ringcentral/recordings/${call.id}/audio`} />
                           </audio>
                         </div>

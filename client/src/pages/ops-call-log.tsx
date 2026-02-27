@@ -966,6 +966,7 @@ function CallLogDetailDialog({ logId, onClose, onEdit, onDelete }: {
                         </div>
                         <audio
                           controls
+                          preload="metadata"
                           className="w-full h-8"
                           src={`/api/ops/call-logs/${logId}/recordings/${rec.id}/download`}
                           data-testid={`audio-recording-${rec.id}`}

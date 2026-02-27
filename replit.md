@@ -20,12 +20,12 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Activity Monitoring:** Mirowatch provides comprehensive logging and a real-time feed of user actions.
 -   **Partner Onboarding:** Features a questionnaire system with document uploads, a Partner Package System with e-signature, and an admin approval workflow.
 -   **Geospatial Visualization (Miromap):** Displays operational points on Google Maps with color-coded markers and server-side geocoding with caching.
--   **Proposal PDF Generation:** Utilizes `pdf-lib` for generating shareable PDF proposals with a defined status flow, custom scheduling, and multiple price quotes. It integrates a wizard-based UI for generation and sending.
+-   **Proposal PDF Generation:** Utilizes `pdf-lib` for generating shareable PDF proposals with a defined status flow, custom scheduling, and multiple price quotes. It integrates a wizard-based UI for generation and sending, with auto-save/resume via localStorage so users can refresh or close and continue where they left off.
 -   **Meeting Outcome Tracking:** Allows tracking of meeting outcomes ("Held"/"Not Held") with notes, visible on the Sales Calendar and a dedicated "Not Held" tab.
 -   **Duplicate Account Prevention:** Prevents duplicate cleaning accounts upon winning a walkthrough via facility name and address checks, offering options for new, previous, or inactive wins.
 -   **Address Autocomplete:** Integrates Google Places API for address and business name autocomplete.
 -   **Communication & AI Integration:**
-    -   **Call Logging:** Modules for Sales, Nigerian, and Ops call logs with MP3 attachments, outcome tracking, and AI transcription/summarization. Recordings are stored in Object Storage.
+    -   **Call Logging:** Modules for Sales, Nigerian, and Ops call logs with MP3 attachments, outcome tracking, and AI transcription/summarization. Recordings are stored in Object Storage and served via local disk caching with full byte-range support.
     -   **AI Transcription & Summarization:** Automatic transcription and AI-generated summaries for call recordings.
     -   **MiroBrain (AI Business Advisor):** A multi-model AI council chat interface (GPT-5.2, Claude Sonnet 4.6, DeepSeek) providing synthesized, permission-aware insights from a shared knowledge base.
     -   **Miroscrape (AI Lead Scraper):** AI-powered lead scraping with keyword expansion, validation, enrichment, quality scoring, and DM name extraction, running as optimized background jobs.

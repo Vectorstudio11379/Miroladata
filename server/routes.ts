@@ -3269,11 +3269,17 @@ export async function registerRoutes(
       if (!callLog) return res.status(404).json({ message: "Call log not found" });
       if (!callLog.recordingUrl) return res.status(404).json({ message: "No recording available" });
 
-      const { downloadRecording } = await import("./ringcentral");
-      const audioBuffer = await downloadRecording(callLog.userId, callLog.recordingUrl);
-      res.setHeader("Content-Type", "audio/mpeg");
-      res.setHeader("Content-Length", audioBuffer.length.toString());
-      res.send(audioBuffer);
+      const cacheFilename = `rc_${callLogId}.mp3`;
+      const cachePath = path.join(audioCacheDir, cacheFilename);
+      if (!fs.existsSync(cachePath)) {
+        const { downloadRecording } = await import("./ringcentral");
+        const audioBuffer = await downloadRecording(callLog.userId, callLog.recordingUrl);
+        const tmpPath = cachePath + `.tmp_${Date.now()}`;
+        fs.writeFileSync(tmpPath, audioBuffer);
+        fs.renameSync(tmpPath, cachePath);
+        console.log(`[AUDIO] Cached RingCentral recording ${cacheFilename} (${(audioBuffer.length / 1024 / 1024).toFixed(1)} MB)`);
+      }
+      serveAudioFile(req, res, cachePath, cacheFilename);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -4032,6 +4038,8 @@ ${signature}`;
   if (!fs.existsSync(walkthroughsDir)) fs.mkdirSync(walkthroughsDir, { recursive: true });
   const videoCacheDir = path.join(process.cwd(), "uploads", "video_cache");
   if (!fs.existsSync(videoCacheDir)) fs.mkdirSync(videoCacheDir, { recursive: true });
+  const audioCacheDir = path.join(process.cwd(), "uploads", "audio_cache");
+  if (!fs.existsSync(audioCacheDir)) fs.mkdirSync(audioCacheDir, { recursive: true });
 
   function serveVideoFile(req: Request, res: Response, filePath: string, originalName?: string) {
     const stat = fs.statSync(filePath);
@@ -4162,44 +4170,22 @@ ${signature}`;
 
   async function serveAudioFromStorage(req: Request, res: Response, filename: string, originalName: string): Promise<boolean> {
     try {
-      const range = req.headers.range;
-      if (range) {
-        const fullStream = await videoStorage.getRecordingStream(filename);
-        if (!fullStream) return false;
-        const fileSize = fullStream.size;
-        (fullStream.stream as any).destroy?.();
-        const parts = range.replace(/bytes=/, "").split("-");
-        const start = parseInt(parts[0], 10);
-        const end = parts[1] ? Math.min(parseInt(parts[1], 10), fileSize - 1) : fileSize - 1;
-        if (isNaN(start) || start < 0 || start >= fileSize || end < start) {
-          res.writeHead(416, { "Content-Range": `bytes */${fileSize}` });
-          res.end();
-          return true;
+      const cachePath = path.join(audioCacheDir, filename);
+      if (!fs.existsSync(cachePath)) {
+        const tmpPath = cachePath + `.tmp_${Date.now()}`;
+        console.log(`[AUDIO] Downloading ${filename} from Object Storage to local cache...`);
+        try {
+          const downloaded = await videoStorage.downloadRecordingToLocal(filename, tmpPath);
+          if (!downloaded) return false;
+          fs.renameSync(tmpPath, cachePath);
+          console.log(`[AUDIO] Cached ${filename} (${(fs.statSync(cachePath).size / 1024 / 1024).toFixed(1)} MB)`);
+        } catch (dlErr: any) {
+          try { fs.unlinkSync(tmpPath); } catch {}
+          throw dlErr;
         }
-        const chunkSize = end - start + 1;
-        const rangeResult = await videoStorage.getRecordingRangeStream(filename, start, end);
-        if (!rangeResult) return false;
-        res.writeHead(206, {
-          "Content-Range": `bytes ${start}-${end}/${fileSize}`,
-          "Accept-Ranges": "bytes",
-          "Content-Length": chunkSize,
-          "Content-Type": rangeResult.contentType,
-          "Content-Disposition": `inline; filename="${originalName}"`,
-        });
-        (rangeResult.stream as any).pipe(res);
-        return true;
-      } else {
-        const result = await videoStorage.getRecordingStream(filename);
-        if (!result) return false;
-        res.writeHead(200, {
-          "Content-Length": result.size,
-          "Content-Type": result.contentType,
-          "Accept-Ranges": "bytes",
-          "Content-Disposition": `inline; filename="${originalName}"`,
-        });
-        (result.stream as any).pipe(res);
-        return true;
       }
+      serveAudioFile(req, res, cachePath, originalName);
+      return true;
     } catch (err: any) {
       console.error(`[AudioStorage] Error serving ${filename}:`, err.message);
       return false;
