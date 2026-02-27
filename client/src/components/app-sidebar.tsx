@@ -60,6 +60,11 @@ export function AppSidebar() {
   const [newSheetName, setNewSheetName] = useState("");
   const [newSheetState, setNewSheetState] = useState<string>("");
   const [newSheetBusinessType, setNewSheetBusinessType] = useState<string>("");
+  const [addedStateGroups, setAddedStateGroups] = useState<string[]>([]);
+  const [addedBizGroups, setAddedBizGroups] = useState<string[]>([]);
+  const [addingState, setAddingState] = useState(false);
+  const [addingBiz, setAddingBiz] = useState(false);
+  const [addGroupValue, setAddGroupValue] = useState("");
 
   const { data: sections } = useQuery<Section[]>({
     queryKey: ["/api/sections"],
@@ -132,27 +137,28 @@ export function AppSidebar() {
   const sheetsByBusiness: Record<string, TableType[]> = {};
   (allSheets || []).forEach((sheet) => {
     const stKey = normalizeStateKey(sheet.state);
-    const groupKey = stKey || "Other";
-    if (!sheetsByState[groupKey]) sheetsByState[groupKey] = [];
-    sheetsByState[groupKey].push(sheet);
+    if (stKey) {
+      if (!sheetsByState[stKey]) sheetsByState[stKey] = [];
+      sheetsByState[stKey].push(sheet);
+    }
 
     const bt = sheet.businessType?.trim();
-    const bizKey = bt ? bt.charAt(0).toUpperCase() + bt.slice(1).toLowerCase() : "Other";
-    if (!sheetsByBusiness[bizKey]) sheetsByBusiness[bizKey] = [];
-    sheetsByBusiness[bizKey].push(sheet);
+    if (bt) {
+      const bizKey = bt.charAt(0).toUpperCase() + bt.slice(1).toLowerCase();
+      if (!sheetsByBusiness[bizKey]) sheetsByBusiness[bizKey] = [];
+      sheetsByBusiness[bizKey].push(sheet);
+    }
   });
 
-  const sortedStateKeys = Object.keys(sheetsByState).sort((a, b) => {
-    if (a === "Other") return 1;
-    if (b === "Other") return -1;
-    return a.localeCompare(b);
-  });
+  for (const g of addedStateGroups) {
+    if (!sheetsByState[g]) sheetsByState[g] = [];
+  }
+  for (const g of addedBizGroups) {
+    if (!sheetsByBusiness[g]) sheetsByBusiness[g] = [];
+  }
 
-  const sortedBizKeys = Object.keys(sheetsByBusiness).sort((a, b) => {
-    if (a === "Other") return 1;
-    if (b === "Other") return -1;
-    return a.localeCompare(b);
-  });
+  const sortedStateKeys = Object.keys(sheetsByState).sort((a, b) => a.localeCompare(b));
+  const sortedBizKeys = Object.keys(sheetsByBusiness).sort((a, b) => a.localeCompare(b));
 
   const dataSectionId = sections?.find(s => s.sectionType === "DATA_SHEETS")?.id;
 
@@ -421,7 +427,9 @@ export function AppSidebar() {
                             <CollapsibleTrigger asChild>
                               <SidebarMenuSubButton className="cursor-pointer" data-testid={`button-state-${stateKey.toLowerCase()}`}>
                                 <span className="font-medium">{stateKey}</span>
-                                <Badge variant="outline" className="ml-auto text-[10px] px-1.5 py-0">{sheetsByState[stateKey].length}</Badge>
+                                {sheetsByState[stateKey].length > 0 && (
+                                  <Badge variant="outline" className="ml-auto text-[10px] px-1.5 py-0">{sheetsByState[stateKey].length}</Badge>
+                                )}
                                 <ChevronRight className="w-3 h-3 ml-1 transition-transform group-data-[state=open]:rotate-90" />
                               </SidebarMenuSubButton>
                             </CollapsibleTrigger>
@@ -440,7 +448,7 @@ export function AppSidebar() {
                                 {canSee("DATA_SHEETS", "create_sheets") && (
                                   <SidebarMenuSubItem>
                                     <SidebarMenuSubButton
-                                      onClick={() => handleNewSheet("STATE_SHEET", stateKey !== "Other" ? stateKey : "")}
+                                      onClick={() => handleNewSheet("STATE_SHEET", stateKey)}
                                       data-testid={`button-new-sheet-state-${stateKey.toLowerCase()}`}
                                       className="text-muted-foreground hover:text-foreground cursor-pointer"
                                     >
@@ -449,25 +457,55 @@ export function AppSidebar() {
                                     </SidebarMenuSubButton>
                                   </SidebarMenuSubItem>
                                 )}
+                                {sheetsByState[stateKey].length === 0 && !canSee("DATA_SHEETS", "create_sheets") && (
+                                  <p className="text-xs text-muted-foreground px-3 py-1">No sheets yet</p>
+                                )}
                               </SidebarMenuSub>
                             </CollapsibleContent>
                           </SidebarMenuSubItem>
                         </Collapsible>
                       ))}
-                      {canSee("DATA_SHEETS", "create_sheets") && sortedStateKeys.length === 0 && (
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton
-                            onClick={() => handleNewSheet("STATE_SHEET")}
-                            data-testid="button-new-state-sheet"
-                            className="text-muted-foreground hover:text-foreground cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>New Sheet</span>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
+                      {canSee("DATA_SHEETS", "create_sheets") && (
+                        <>
+                          {addingState ? (
+                            <SidebarMenuSubItem>
+                              <form className="flex items-center gap-1 px-2 py-1" onSubmit={(e) => {
+                                e.preventDefault();
+                                const val = normalizeStateKey(addGroupValue);
+                                if (val && !sheetsByState[val]) {
+                                  setAddedStateGroups(prev => [...prev, val]);
+                                }
+                                setAddGroupValue("");
+                                setAddingState(false);
+                              }}>
+                                <Input
+                                  autoFocus
+                                  value={addGroupValue}
+                                  onChange={(e) => setAddGroupValue(e.target.value)}
+                                  placeholder="e.g. NJ"
+                                  className="h-6 text-xs w-20"
+                                  data-testid="input-add-state"
+                                  onBlur={() => { setAddingState(false); setAddGroupValue(""); }}
+                                  onKeyDown={(e) => { if (e.key === "Escape") { setAddingState(false); setAddGroupValue(""); } }}
+                                />
+                              </form>
+                            </SidebarMenuSubItem>
+                          ) : (
+                            <SidebarMenuSubItem>
+                              <SidebarMenuSubButton
+                                onClick={() => { setAddingState(true); setAddGroupValue(""); }}
+                                data-testid="button-add-state"
+                                className="text-muted-foreground hover:text-foreground cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Add State</span>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          )}
+                        </>
                       )}
                       {sortedStateKeys.length === 0 && !canSee("DATA_SHEETS", "create_sheets") && (
-                        <p className="text-xs text-muted-foreground px-3 py-1.5">No sheets</p>
+                        <p className="text-xs text-muted-foreground px-3 py-1.5">No states added</p>
                       )}
                     </SidebarMenuSub>
                   </CollapsibleContent>
@@ -491,7 +529,9 @@ export function AppSidebar() {
                             <CollapsibleTrigger asChild>
                               <SidebarMenuSubButton className="cursor-pointer" data-testid={`button-biz-${bizKey.toLowerCase().replace(/\s+/g, "-")}`}>
                                 <span className="font-medium truncate">{bizKey}</span>
-                                <Badge variant="outline" className="ml-auto text-[10px] px-1.5 py-0 shrink-0">{sheetsByBusiness[bizKey].length}</Badge>
+                                {sheetsByBusiness[bizKey].length > 0 && (
+                                  <Badge variant="outline" className="ml-auto text-[10px] px-1.5 py-0 shrink-0">{sheetsByBusiness[bizKey].length}</Badge>
+                                )}
                                 <ChevronRight className="w-3 h-3 ml-1 transition-transform group-data-[state=open]:rotate-90 shrink-0" />
                               </SidebarMenuSubButton>
                             </CollapsibleTrigger>
@@ -510,7 +550,7 @@ export function AppSidebar() {
                                 {canSee("DATA_SHEETS", "create_sheets") && (
                                   <SidebarMenuSubItem>
                                     <SidebarMenuSubButton
-                                      onClick={() => handleNewSheet("BUSINESS_SHEET", undefined, bizKey !== "Other" ? bizKey.toLowerCase() : "")}
+                                      onClick={() => handleNewSheet("BUSINESS_SHEET", undefined, bizKey.toLowerCase())}
                                       data-testid={`button-new-sheet-biz-${bizKey.toLowerCase().replace(/\s+/g, "-")}`}
                                       className="text-muted-foreground hover:text-foreground cursor-pointer"
                                     >
@@ -519,25 +559,58 @@ export function AppSidebar() {
                                     </SidebarMenuSubButton>
                                   </SidebarMenuSubItem>
                                 )}
+                                {sheetsByBusiness[bizKey].length === 0 && !canSee("DATA_SHEETS", "create_sheets") && (
+                                  <p className="text-xs text-muted-foreground px-3 py-1">No sheets yet</p>
+                                )}
                               </SidebarMenuSub>
                             </CollapsibleContent>
                           </SidebarMenuSubItem>
                         </Collapsible>
                       ))}
-                      {canSee("DATA_SHEETS", "create_sheets") && sortedBizKeys.length === 0 && (
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton
-                            onClick={() => handleNewSheet("BUSINESS_SHEET")}
-                            data-testid="button-new-business-sheet"
-                            className="text-muted-foreground hover:text-foreground cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>New Sheet</span>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
+                      {canSee("DATA_SHEETS", "create_sheets") && (
+                        <>
+                          {addingBiz ? (
+                            <SidebarMenuSubItem>
+                              <form className="flex items-center gap-1 px-2 py-1" onSubmit={(e) => {
+                                e.preventDefault();
+                                const val = addGroupValue.trim();
+                                if (val) {
+                                  const displayKey = val.charAt(0).toUpperCase() + val.slice(1).toLowerCase();
+                                  if (!sheetsByBusiness[displayKey]) {
+                                    setAddedBizGroups(prev => [...prev, displayKey]);
+                                  }
+                                }
+                                setAddGroupValue("");
+                                setAddingBiz(false);
+                              }}>
+                                <Input
+                                  autoFocus
+                                  value={addGroupValue}
+                                  onChange={(e) => setAddGroupValue(e.target.value)}
+                                  placeholder="e.g. Daycare"
+                                  className="h-6 text-xs w-24"
+                                  data-testid="input-add-business"
+                                  onBlur={() => { setAddingBiz(false); setAddGroupValue(""); }}
+                                  onKeyDown={(e) => { if (e.key === "Escape") { setAddingBiz(false); setAddGroupValue(""); } }}
+                                />
+                              </form>
+                            </SidebarMenuSubItem>
+                          ) : (
+                            <SidebarMenuSubItem>
+                              <SidebarMenuSubButton
+                                onClick={() => { setAddingBiz(true); setAddGroupValue(""); }}
+                                data-testid="button-add-business"
+                                className="text-muted-foreground hover:text-foreground cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Add Business Type</span>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          )}
+                        </>
                       )}
                       {sortedBizKeys.length === 0 && !canSee("DATA_SHEETS", "create_sheets") && (
-                        <p className="text-xs text-muted-foreground px-3 py-1.5">No sheets</p>
+                        <p className="text-xs text-muted-foreground px-3 py-1.5">No business types added</p>
                       )}
                     </SidebarMenuSub>
                   </CollapsibleContent>
