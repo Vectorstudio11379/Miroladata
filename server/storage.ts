@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { eq, and, sql, desc, count, or } from "drizzle-orm";
+import { eq, and, sql, desc, asc, count, or } from "drizzle-orm";
 import {
   users, sections, tables, rows, screeningRules, columnMappings, permissions, accountRequests,
   collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords, cleaningAccounts,
@@ -323,6 +323,7 @@ export interface IStorage {
     search?: string;
     page: number;
     limit: number;
+    sort?: "asc" | "desc";
   }): Promise<{ logs: ActivityLog[]; total: number }>;
   getActivityLogStats(dateFrom?: string, dateTo?: string): Promise<any>;
 
@@ -1461,6 +1462,7 @@ export class DatabaseStorage implements IStorage {
     search?: string;
     page: number;
     limit: number;
+    sort?: "asc" | "desc";
   }): Promise<{ logs: ActivityLog[]; total: number }> {
     const conditions: any[] = [];
     if (filters.userId) conditions.push(eq(activityLogs.userId, filters.userId));
@@ -1478,9 +1480,10 @@ export class DatabaseStorage implements IStorage {
 
     const where = conditions.length > 0 ? and(...conditions) : undefined;
     const offset = (filters.page - 1) * filters.limit;
+    const orderFn = filters.sort === "asc" ? asc : desc;
 
     const [totalResult] = await db.select({ count: count() }).from(activityLogs).where(where);
-    const logs = await db.select().from(activityLogs).where(where).orderBy(desc(activityLogs.createdAt)).limit(filters.limit).offset(offset);
+    const logs = await db.select().from(activityLogs).where(where).orderBy(orderFn(activityLogs.createdAt)).limit(filters.limit).offset(offset);
 
     return { logs, total: totalResult?.count || 0 };
   }

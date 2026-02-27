@@ -18,7 +18,7 @@ import {
 import {
   PhoneForwarded, Plus, Phone, PhoneIncoming, PhoneOutgoing,
   Building2, Users, FileAudio, Upload, Trash2, Download, X, Pencil,
-  Calendar, Hash, TrendingUp, Sparkles, RefreshCw, Loader2, ClipboardList, ArrowRight,
+  Calendar, Hash, TrendingUp, Sparkles, RefreshCw, Loader2, ClipboardList, ArrowRight, ArrowUpDown,
 } from "lucide-react";
 import type { OpsCallLog, OpsCallRecording, CleaningAccount, Partner } from "@shared/schema";
 
@@ -59,6 +59,7 @@ export default function OpsCallLogPage() {
   const { toast } = useToast();
   const [filterContactType, setFilterContactType] = useState("all");
   const [filterDirection, setFilterDirection] = useState("all");
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const [showLogForm, setShowLogForm] = useState(false);
   const [editTarget, setEditTarget] = useState<CallLogEnriched | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
@@ -78,6 +79,15 @@ export default function OpsCallLogPage() {
   const { data: stats, isLoading: statsLoading } = useQuery<CallStats>({
     queryKey: ["/api/ops/call-stats"],
   });
+
+  const sortedCallLogs = useMemo(() => {
+    if (!callLogs) return [];
+    return [...callLogs].sort((a, b) => {
+      const dateA = new Date(a.callDate || "").getTime();
+      const dateB = new Date(b.callDate || "").getTime();
+      return sortDirection === "asc" ? dateA - dateB : dateB - dateA;
+    });
+  }, [callLogs, sortDirection]);
 
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
@@ -268,6 +278,16 @@ export default function OpsCallLogPage() {
                   <SelectItem value="outbound">Outbound</SelectItem>
                 </SelectContent>
               </Select>
+              <Select value={sortDirection} onValueChange={(val) => setSortDirection(val as "asc" | "desc")}>
+                <SelectTrigger className="w-[150px]" data-testid="select-sort-order">
+                  <ArrowUpDown className="w-4 h-4 mr-1 shrink-0" />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="asc">Oldest First</SelectItem>
+                  <SelectItem value="desc">Newest First</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           </div>
         </CardHeader>
@@ -276,7 +296,7 @@ export default function OpsCallLogPage() {
             <div className="space-y-2">
               {[1, 2, 3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
             </div>
-          ) : !callLogs?.length ? (
+          ) : !sortedCallLogs.length ? (
             <div className="text-center py-12">
               <Phone className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
               <p className="text-muted-foreground">No call logs found</p>
@@ -301,7 +321,7 @@ export default function OpsCallLogPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {callLogs.map(log => (
+                  {sortedCallLogs.map(log => (
                     <TableRow
                       key={log.id}
                       className="cursor-pointer"

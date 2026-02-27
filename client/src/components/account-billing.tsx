@@ -24,6 +24,7 @@ type PaymentMethod = {
   last4: string;
   expMonth: number;
   expYear: number;
+  postalCode?: string;
 };
 
 type BillingSchedule = {
@@ -76,10 +77,15 @@ function AddCardForm({ accountId, onSuccess }: { accountId: number; onSuccess: (
   const elements = useElements();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
+  const [zipCode, setZipCode] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!stripe || !elements) return;
+    if (!zipCode.trim()) {
+      toast({ title: "Zip code is required", variant: "destructive" });
+      return;
+    }
     setLoading(true);
 
     try {
@@ -90,7 +96,14 @@ function AddCardForm({ accountId, onSuccess }: { accountId: number; onSuccess: (
       if (!cardNumberElement) throw new Error("Card element not found");
 
       const result = await stripe.confirmCardSetup(clientSecret, {
-        payment_method: { card: cardNumberElement },
+        payment_method: {
+          card: cardNumberElement,
+          billing_details: {
+            address: {
+              postal_code: zipCode.trim(),
+            },
+          },
+        },
       });
 
       if (result.error) {
@@ -157,6 +170,17 @@ function AddCardForm({ accountId, onSuccess }: { accountId: number; onSuccess: (
                 }}
               />
             </div>
+          </div>
+          <div className="flex-1 space-y-1.5">
+            <Label className="text-sm">Zip Code</Label>
+            <Input
+              value={zipCode}
+              onChange={e => setZipCode(e.target.value)}
+              placeholder="10001"
+              maxLength={10}
+              className="bg-zinc-900 border-zinc-700"
+              data-testid="input-card-zip"
+            />
           </div>
         </div>
       </div>
@@ -354,7 +378,7 @@ export default function AccountBilling({ accountId, canEdit }: { accountId: numb
                     <CreditCard className="w-5 h-5 text-muted-foreground" />
                     <div>
                       <p className="text-sm font-medium capitalize">{pm.brand} •••• {pm.last4}</p>
-                      <p className="text-xs text-muted-foreground">Expires {pm.expMonth}/{pm.expYear}</p>
+                      <p className="text-xs text-muted-foreground">Expires {pm.expMonth}/{pm.expYear}{pm.postalCode ? ` · Zip ${pm.postalCode}` : ""}</p>
                     </div>
                   </div>
                   {canEdit && (

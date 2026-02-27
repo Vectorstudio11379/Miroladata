@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import {
-  AlertTriangle, Plus, Trash2, Users, Calendar, Filter, UserX, Shield,
+  AlertTriangle, Plus, Trash2, Users, Calendar, Filter, UserX, Shield, ArrowUpDown,
 } from "lucide-react";
 import type { MisconductLog, NigerianTeamMember } from "@shared/schema";
 
@@ -51,6 +51,7 @@ export default function MisconductTrackerPage() {
   const { toast } = useToast();
   const [filterMember, setFilterMember] = useState<string>("all");
   const [filterType, setFilterType] = useState<string>("all");
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<EnrichedMisconductLog | null>(null);
 
@@ -123,6 +124,13 @@ export default function MisconductTrackerPage() {
     if (filterType !== "all" && l.type !== filterType) return false;
     return true;
   });
+
+  const sortedLogs = useMemo(() => {
+    return [...filteredLogs].sort((a, b) => {
+      const cmp = new Date(a.date || 0).getTime() - new Date(b.date || 0).getTime();
+      return sortDirection === "asc" ? cmp : -cmp;
+    });
+  }, [filteredLogs, sortDirection]);
 
   const memberStats = (logs || []).reduce((acc, log) => {
     acc[log.memberName] = (acc[log.memberName] || 0) + 1;
@@ -271,6 +279,16 @@ export default function MisconductTrackerPage() {
             ))}
           </SelectContent>
         </Select>
+        <Select value={sortDirection} onValueChange={(v) => setSortDirection(v as "asc" | "desc")}>
+          <SelectTrigger className="w-[160px]" data-testid="select-sort-direction">
+            <ArrowUpDown className="w-4 h-4 mr-2 text-muted-foreground" />
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="asc">Oldest First</SelectItem>
+            <SelectItem value="desc">Newest First</SelectItem>
+          </SelectContent>
+        </Select>
         {(filterMember !== "all" || filterType !== "all") && (
           <Button variant="ghost" size="sm" onClick={() => { setFilterMember("all"); setFilterType("all"); }} data-testid="button-clear-filters">
             Clear
@@ -282,7 +300,7 @@ export default function MisconductTrackerPage() {
         <div className="space-y-3">
           {[1, 2, 3].map(i => <Skeleton key={i} className="h-24" />)}
         </div>
-      ) : filteredLogs.length === 0 ? (
+      ) : sortedLogs.length === 0 ? (
         <Card>
           <CardContent className="p-12 text-center">
             <AlertTriangle className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
@@ -296,7 +314,7 @@ export default function MisconductTrackerPage() {
         </Card>
       ) : (
         <div className="space-y-3">
-          {filteredLogs.map(log => (
+          {sortedLogs.map(log => (
             <Card key={log.id} data-testid={`card-misconduct-${log.id}`}>
               <CardContent className="p-4">
                 <div className="flex items-start justify-between gap-3">

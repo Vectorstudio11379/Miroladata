@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -19,7 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import {
   PhoneCall, Plus, Pencil, Trash2, Upload, FileAudio, X,
   Sparkles, Loader2, Check, Clock, MessageSquare, Eye, Headphones,
-  BarChart3, Send,
+  BarChart3, Send, ArrowUpDown,
 } from "lucide-react";
 import type { NigerianFollowUpCall, NigerianFollowUpRecording, LeaderCallReview } from "@shared/schema";
 
@@ -89,6 +89,7 @@ export default function NigerianFollowUpPage() {
   const [editTarget, setEditTarget] = useState<EnrichedCall | null>(null);
   const [detailCall, setDetailCall] = useState<EnrichedCall | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EnrichedCall | null>(null);
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
 
   const { data: stats, isLoading: statsLoading } = useQuery<FollowUpStats>({
     queryKey: ["/api/nigerian-follow-ups/stats"],
@@ -97,6 +98,14 @@ export default function NigerianFollowUpPage() {
   const { data: calls, isLoading: callsLoading } = useQuery<EnrichedCall[]>({
     queryKey: ["/api/nigerian-follow-ups"],
   });
+
+  const sortedCalls = useMemo(() => {
+    if (!calls) return [];
+    return [...calls].sort((a, b) => {
+      const cmp = new Date(a.callDate || 0).getTime() - new Date(b.callDate || 0).getTime();
+      return sortDirection === "asc" ? cmp : -cmp;
+    });
+  }, [calls, sortDirection]);
 
   const { data: leaderStats, isLoading: leaderStatsLoading } = useQuery<LeaderStats>({
     queryKey: ["/api/nigerian-follow-ups/leader-stats"],
@@ -134,10 +143,22 @@ export default function NigerianFollowUpPage() {
           <PhoneCall className="w-6 h-6 text-emerald-500" />
           <h1 className="text-2xl font-bold" data-testid="text-ng-followup-title">NG Follow-Up Log</h1>
         </div>
-        <Button className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={openAdd} data-testid="button-add-ng-call">
-          <Plus className="w-4 h-4 mr-2" />
-          Log Call
-        </Button>
+        <div className="flex items-center gap-2">
+          <ArrowUpDown className="w-4 h-4 text-muted-foreground" />
+          <Select value={sortDirection} onValueChange={(v) => setSortDirection(v as "asc" | "desc")}>
+            <SelectTrigger className="w-[160px]" data-testid="select-sort-direction">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="asc">Oldest First</SelectItem>
+              <SelectItem value="desc">Newest First</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={openAdd} data-testid="button-add-ng-call">
+            <Plus className="w-4 h-4 mr-2" />
+            Log Call
+          </Button>
+        </div>
       </div>
 
       {isLeader ? (
@@ -187,7 +208,7 @@ export default function NigerianFollowUpPage() {
                   <div className="p-4 space-y-3">
                     {[1, 2, 3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
                   </div>
-                ) : !calls || calls.length === 0 ? (
+                ) : !sortedCalls || sortedCalls.length === 0 ? (
                   <div className="py-12 text-center">
                     <PhoneCall className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
                     <h3 className="text-lg font-medium mb-2">No Follow-Up Calls Yet</h3>
@@ -214,7 +235,7 @@ export default function NigerianFollowUpPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {calls.map(call => (
+                        {sortedCalls.map(call => (
                           <TableRow
                             key={call.id}
                             className="cursor-pointer"
@@ -324,7 +345,7 @@ export default function NigerianFollowUpPage() {
                 <div className="p-4 space-y-3">
                   {[1, 2, 3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
                 </div>
-              ) : !calls || calls.length === 0 ? (
+              ) : !sortedCalls || sortedCalls.length === 0 ? (
                 <div className="py-12 text-center">
                   <PhoneCall className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
                   <h3 className="text-lg font-medium mb-2">No Follow-Up Calls Yet</h3>
@@ -350,7 +371,7 @@ export default function NigerianFollowUpPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {calls.map(call => (
+                      {sortedCalls.map(call => (
                         <TableRow
                           key={call.id}
                           className="cursor-pointer"

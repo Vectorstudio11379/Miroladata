@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -19,7 +19,7 @@ import {
   PhoneCall, Plus, Pencil, Trash2, Download, Upload, FileAudio, X,
   Calendar, Building2, MapPin, User, Trophy, DollarSign, Clock,
   Sparkles, RefreshCw, Loader2, ClipboardList, ArrowRight,
-  PhoneMissed, Image, Eye, ChevronDown, ChevronRight,
+  PhoneMissed, Image, Eye, ChevronDown, ChevronRight, ArrowUpDown,
 } from "lucide-react";
 import type { SalesFollowUpCall, SalesFollowUpRecording, Walkthrough, SalesCallAttempt } from "@shared/schema";
 
@@ -151,6 +151,7 @@ function FollowUpCallsTab() {
   const [editTarget, setEditTarget] = useState<EnrichedCall | null>(null);
   const [detailCall, setDetailCall] = useState<EnrichedCall | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EnrichedCall | null>(null);
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
 
   const { data: stats, isLoading: statsLoading } = useQuery<FollowUpStats>({
     queryKey: ["/api/sales/follow-up-stats"],
@@ -159,6 +160,14 @@ function FollowUpCallsTab() {
   const { data: calls, isLoading: callsLoading } = useQuery<EnrichedCall[]>({
     queryKey: ["/api/sales/follow-up-calls"],
   });
+
+  const sortedCalls = useMemo(() => {
+    if (!calls) return [];
+    return [...calls].sort((a, b) => {
+      const cmp = new Date(a.callDate || 0).getTime() - new Date(b.callDate || 0).getTime();
+      return sortDirection === "asc" ? cmp : -cmp;
+    });
+  }, [calls, sortDirection]);
 
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
@@ -219,7 +228,19 @@ function FollowUpCallsTab() {
         )}
       </div>
 
-      <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2">
+          <ArrowUpDown className="w-4 h-4 text-muted-foreground" />
+          <Select value={sortDirection} onValueChange={(v) => setSortDirection(v as "asc" | "desc")}>
+            <SelectTrigger className="w-[160px]" data-testid="select-sort-direction">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="asc">Oldest First</SelectItem>
+              <SelectItem value="desc">Newest First</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         <Button onClick={openAdd} data-testid="button-add-call">
           <Plus className="w-4 h-4 mr-2" />
           Add Call
@@ -232,7 +253,7 @@ function FollowUpCallsTab() {
             <div className="p-4 space-y-3">
               {[1, 2, 3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
             </div>
-          ) : !calls || calls.length === 0 ? (
+          ) : !sortedCalls || sortedCalls.length === 0 ? (
             <div className="py-12 text-center">
               <PhoneCall className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
               <h3 className="text-lg font-medium mb-2">No Follow-Up Calls</h3>
@@ -257,7 +278,7 @@ function FollowUpCallsTab() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {calls.map(call => (
+                  {sortedCalls.map(call => (
                     <TableRow
                       key={call.id}
                       className="cursor-pointer"

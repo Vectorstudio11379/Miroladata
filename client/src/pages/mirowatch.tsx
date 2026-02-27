@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Eye, Activity, Users, Search, ChevronLeft, ChevronRight, Clock, RefreshCw, Shield, BarChart3, Filter, Brain, MessageSquare, Paperclip, ChevronDown, ChevronUp } from "lucide-react";
+import { Eye, Activity, Users, Search, ChevronLeft, ChevronRight, Clock, RefreshCw, Shield, BarChart3, Filter, Brain, MessageSquare, Paperclip, ChevronDown, ChevronUp, ArrowUpDown } from "lucide-react";
 
 type ActivityLog = {
   id: number;
@@ -166,6 +166,7 @@ export default function MirowatchPage() {
   const [filterCategory, setFilterCategory] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const limit = 50;
 
   useEffect(() => {
@@ -180,9 +181,10 @@ export default function MirowatchPage() {
   if (filterAction !== "all") queryParams.set("action", filterAction);
   if (filterCategory !== "all") queryParams.set("category", filterCategory);
   if (search) queryParams.set("search", search);
+  queryParams.set("sort", sortDirection);
 
   const { data: logsData, isLoading: loadingLogs } = useQuery<{ logs: ActivityLog[]; total: number }>({
-    queryKey: ["/api/mirowatch/logs", filterUser, filterAction, filterCategory, search, page],
+    queryKey: ["/api/mirowatch/logs", filterUser, filterAction, filterCategory, search, page, sortDirection],
     queryFn: async () => {
       const res = await fetch(`/api/mirowatch/logs?${queryParams.toString()}`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch logs");
@@ -206,6 +208,8 @@ export default function MirowatchPage() {
   });
 
   const totalPages = Math.ceil((logsData?.total || 0) / limit);
+
+  const sortedLogs = logsData?.logs || [];
 
   const uniqueActions = stats?.byAction?.map(a => a.action) || [];
 
@@ -356,6 +360,18 @@ export default function MirowatchPage() {
                     />
                   </div>
                 </div>
+                <div className="w-full sm:w-44">
+                  <Select value={sortDirection} onValueChange={(v) => setSortDirection(v as "asc" | "desc")}>
+                    <SelectTrigger data-testid="select-sort-direction">
+                      <ArrowUpDown className="w-4 h-4 mr-2 text-muted-foreground" />
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="asc">Oldest First</SelectItem>
+                      <SelectItem value="desc">Newest First</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
                 {(filterUser !== "all" || filterAction !== "all" || filterCategory !== "all" || search) && (
                   <Button variant="ghost" size="sm" onClick={() => {
                     setFilterUser("all");
@@ -386,7 +402,7 @@ export default function MirowatchPage() {
                     </div>
                   ))}
                 </div>
-              ) : logsData?.logs.length === 0 ? (
+              ) : sortedLogs.length === 0 ? (
                 <div className="p-12 text-center text-muted-foreground">
                   <Eye className="w-12 h-12 mx-auto mb-3 opacity-30" />
                   <p className="text-lg font-medium">No activity recorded yet</p>
@@ -394,7 +410,7 @@ export default function MirowatchPage() {
                 </div>
               ) : (
                 <div className="divide-y">
-                  {logsData?.logs.map((log) => (
+                  {sortedLogs.map((log) => (
                     <LogEntry key={log.id} log={log} />
                   ))}
                 </div>

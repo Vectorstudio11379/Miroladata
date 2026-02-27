@@ -2891,12 +2891,13 @@ export async function registerRoutes(
   }
 
   app.get("/api/stripe/config", requireAuth, async (req: Request, res: Response) => {
-    if (!(await requireAdminRole(req, res))) return;
+    const hasView = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW");
+    const hasEdit = await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT");
+    if (!hasView && !hasEdit) return res.status(403).json({ message: "No access" });
     res.json({ publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || "" });
   });
 
   app.post("/api/cleaning-accounts/:id/stripe-customer", requireAuth, async (req: Request, res: Response) => {
-    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const account = await storage.getCleaningAccount(Number(req.params.id));
@@ -2910,7 +2911,6 @@ export async function registerRoutes(
   });
 
   app.get("/api/cleaning-accounts/:id/setup-intent", requireAuth, async (req: Request, res: Response) => {
-    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const account = await storage.getCleaningAccount(Number(req.params.id));
@@ -2927,7 +2927,6 @@ export async function registerRoutes(
   });
 
   app.get("/api/cleaning-accounts/:id/payment-methods", requireAuth, async (req: Request, res: Response) => {
-    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW"))) return res.status(403).json({ message: "No access" });
     try {
       const account = await storage.getCleaningAccount(Number(req.params.id));
@@ -2939,6 +2938,7 @@ export async function registerRoutes(
         last4: m.card?.last4,
         expMonth: m.card?.exp_month,
         expYear: m.card?.exp_year,
+        postalCode: m.billing_details?.address?.postal_code || null,
       })));
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -2946,7 +2946,6 @@ export async function registerRoutes(
   });
 
   app.post("/api/cleaning-accounts/:id/payment-methods", requireAuth, async (req: Request, res: Response) => {
-    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const account = await storage.getCleaningAccount(Number(req.params.id));
@@ -2971,7 +2970,6 @@ export async function registerRoutes(
   });
 
   app.delete("/api/payment-methods/:pmId", requireAuth, async (req: Request, res: Response) => {
-    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       await removePaymentMethod(req.params.pmId);
@@ -2982,7 +2980,6 @@ export async function registerRoutes(
   });
 
   app.get("/api/cleaning-accounts/:id/billing-schedule", requireAuth, async (req: Request, res: Response) => {
-    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW"))) return res.status(403).json({ message: "No access" });
     try {
       const accountId = Number(req.params.id);
@@ -2994,7 +2991,6 @@ export async function registerRoutes(
   });
 
   app.post("/api/cleaning-accounts/:id/billing-schedule", requireAuth, async (req: Request, res: Response) => {
-    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const accountId = Number(req.params.id);
@@ -3020,7 +3016,6 @@ export async function registerRoutes(
   });
 
   app.patch("/api/billing-schedules/:id", requireAuth, async (req: Request, res: Response) => {
-    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const scheduleId = Number(req.params.id);
@@ -3044,7 +3039,6 @@ export async function registerRoutes(
   });
 
   app.delete("/api/billing-schedules/:id", requireAuth, async (req: Request, res: Response) => {
-    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const [deleted] = await db.delete(billingSchedules).where(eq(billingSchedules.id, Number(req.params.id))).returning();
@@ -3056,7 +3050,6 @@ export async function registerRoutes(
   });
 
   app.get("/api/cleaning-accounts/:id/billing-history", requireAuth, async (req: Request, res: Response) => {
-    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "VIEW"))) return res.status(403).json({ message: "No access" });
     try {
       const accountId = Number(req.params.id);
@@ -3068,7 +3061,6 @@ export async function registerRoutes(
   });
 
   app.post("/api/cleaning-accounts/:id/charge", requireAuth, async (req: Request, res: Response) => {
-    if (!(await requireAdminRole(req, res))) return;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "sensitive_details", "EDIT"))) return res.status(403).json({ message: "No access" });
     try {
       const accountId = Number(req.params.id);
@@ -4355,6 +4347,7 @@ ${signature}`;
 
   app.get("/api/mirowatch/logs", requireVirtualAccess("TOOLS", "mirowatch", "VIEW"), async (req: Request, res: Response) => {
     try {
+      const sortParam = req.query.sort === "asc" ? "asc" : "desc";
       const result = await storage.getActivityLogs({
         userId: req.query.userId ? Number(req.query.userId) : undefined,
         action: req.query.action as string | undefined,
@@ -4365,6 +4358,7 @@ ${signature}`;
         search: req.query.search as string | undefined,
         page: Number(req.query.page) || 1,
         limit: Number(req.query.limit) || 50,
+        sort: sortParam,
       });
       res.json(result);
     } catch (err: any) {

@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useToast } from "@/hooks/use-toast";
 import {
   AlertTriangle, Plus, ArrowLeft, Pencil, Trash2, Calendar, Building2,
-  User, FileText, CheckCircle, Clock, XCircle, Search
+  User, FileText, CheckCircle, Clock, XCircle, Search, ArrowUpDown
 } from "lucide-react";
 import type { Complaint, CleaningAccount, Partner } from "@shared/schema";
 
@@ -37,10 +37,19 @@ export default function ComplaintsPage() {
 
 function ComplaintListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id: number) => void }) {
   const { data: complaintsList, isLoading } = useQuery<Complaint[]>({ queryKey: ["/api/complaints"] });
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
 
   const openCount = (complaintsList || []).filter(c => c.status === "open").length;
   const resolvedCount = (complaintsList || []).filter(c => c.status === "resolved").length;
   const totalCount = (complaintsList || []).length;
+
+  const sortedComplaints = useMemo(() => {
+    if (!complaintsList) return [];
+    return [...complaintsList].sort((a, b) => {
+      const cmp = new Date(a.dateOfComplaint || 0).getTime() - new Date(b.dateOfComplaint || 0).getTime();
+      return sortDirection === "asc" ? cmp : -cmp;
+    });
+  }, [complaintsList, sortDirection]);
 
   const severityColor = (severity: string) => {
     switch (severity) {
@@ -71,10 +80,22 @@ function ComplaintListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (
           </h1>
           <p className="text-muted-foreground mt-1">Track and manage complaints across accounts</p>
         </div>
-        <Button onClick={onAdd} data-testid="button-new-complaint">
-          <Plus className="w-4 h-4 mr-2" />
-          New Complaint
-        </Button>
+        <div className="flex items-center gap-2">
+          <ArrowUpDown className="w-4 h-4 text-muted-foreground" />
+          <Select value={sortDirection} onValueChange={(v) => setSortDirection(v as "asc" | "desc")}>
+            <SelectTrigger className="w-[160px]" data-testid="select-sort-direction">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="asc">Oldest First</SelectItem>
+              <SelectItem value="desc">Newest First</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button onClick={onAdd} data-testid="button-new-complaint">
+            <Plus className="w-4 h-4 mr-2" />
+            New Complaint
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -111,7 +132,7 @@ function ComplaintListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (
         <div className="space-y-3">
           {[1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full" />)}
         </div>
-      ) : !complaintsList?.length ? (
+      ) : !sortedComplaints?.length ? (
         <Card>
           <CardContent className="p-12 text-center">
             <AlertTriangle className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
@@ -125,7 +146,7 @@ function ComplaintListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (
         </Card>
       ) : (
         <div className="space-y-2">
-          {complaintsList.map(complaint => (
+          {sortedComplaints.map(complaint => (
             <Card
               key={complaint.id}
               className="cursor-pointer hover:border-primary/50 transition-colors"

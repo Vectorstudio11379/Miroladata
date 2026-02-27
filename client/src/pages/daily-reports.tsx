@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import {
-  FileText, Calendar, Clock, User, Search, Settings, CheckCircle, AlertCircle, Users,
+  FileText, Calendar, Clock, User, Search, Settings, CheckCircle, AlertCircle, Users, ArrowUpDown,
 } from "lucide-react";
 import type { DailyReport, DailyReportAssignment, NigerianTeamMember } from "@shared/schema";
 
@@ -55,6 +55,7 @@ function AdminView({ readOnly }: { readOnly?: boolean } = {}) {
   const [filterYear, setFilterYear] = useState(String(new Date().getFullYear()));
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedReport, setExpandedReport] = useState<number | null>(null);
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
 
   const queryParams = new URLSearchParams();
   if (filterMember !== "all") queryParams.set("memberId", filterMember);
@@ -116,6 +117,13 @@ function AdminView({ readOnly }: { readOnly?: boolean } = {}) {
         r.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
         r.memberName.toLowerCase().includes(searchQuery.toLowerCase()))
     : reports || [];
+
+  const sortedReports = useMemo(() => {
+    return [...filteredReports].sort((a, b) => {
+      const cmp = new Date(a.reportDate || 0).getTime() - new Date(b.reportDate || 0).getTime();
+      return sortDirection === "asc" ? cmp : -cmp;
+    });
+  }, [filteredReports, sortDirection]);
 
   const currentYear = new Date().getFullYear();
   const years = Array.from({ length: 3 }, (_, i) => String(currentYear - i));
@@ -219,6 +227,16 @@ function AdminView({ readOnly }: { readOnly?: boolean } = {}) {
             ))}
           </SelectContent>
         </Select>
+        <Select value={sortDirection} onValueChange={(v) => setSortDirection(v as "asc" | "desc")}>
+          <SelectTrigger className="w-[160px]" data-testid="select-sort-direction">
+            <ArrowUpDown className="w-4 h-4 mr-2 text-muted-foreground" />
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="asc">Oldest First</SelectItem>
+            <SelectItem value="desc">Newest First</SelectItem>
+          </SelectContent>
+        </Select>
         {(filterMember !== "all" || filterMonth !== "all" || searchQuery) && (
           <Button variant="ghost" size="sm" onClick={() => { setFilterMember("all"); setFilterMonth("all"); setSearchQuery(""); }} data-testid="button-clear-filters">
             Clear
@@ -230,7 +248,7 @@ function AdminView({ readOnly }: { readOnly?: boolean } = {}) {
         <div className="space-y-3">
           {[1, 2, 3].map(i => <Skeleton key={i} className="h-32" />)}
         </div>
-      ) : filteredReports.length === 0 ? (
+      ) : sortedReports.length === 0 ? (
         <Card>
           <CardContent className="p-12 text-center">
             <FileText className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
@@ -242,7 +260,7 @@ function AdminView({ readOnly }: { readOnly?: boolean } = {}) {
         </Card>
       ) : (
         <div className="space-y-3">
-          {filteredReports.map(report => (
+          {sortedReports.map(report => (
             <Card key={report.id} className="cursor-pointer hover:border-primary/30 transition-colors" onClick={() => setExpandedReport(expandedReport === report.id ? null : report.id)} data-testid={`card-report-${report.id}`}>
               <CardContent className="p-4">
                 <div className="flex items-start justify-between gap-3">

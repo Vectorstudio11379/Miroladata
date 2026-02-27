@@ -237,7 +237,7 @@ function PermissionEditor({ permMap, setPermMap, sections, myPerms }: {
     { type: "admin", label: "Admin", description: "Administration" },
   ];
 
-  const filteredSections = sections?.filter(s => hasMyAccess(s.sectionType));
+  const filteredSections = sections?.filter(s => hasMyAccess(s.sectionType) && s.sectionType !== "ADMIN");
 
   return (
     <div className="space-y-2">
