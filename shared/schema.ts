@@ -6,7 +6,7 @@ import { z } from "zod";
 export const roleEnum = pgEnum("role", ["admin", "team_member", "partner"]);
 export const rowStatusEnum = pgEnum("row_status", ["clean", "flagged"]);
 export const duplicateModeEnum = pgEnum("duplicate_mode", ["STRICT", "STANDARD"]);
-export const sectionTypeEnum = pgEnum("section_type", ["DATA_SHEETS", "CLEANING_OPS", "SALES"]);
+export const sectionTypeEnum = pgEnum("section_type", ["DATA_SHEETS", "CLEANING_OPS", "SALES", "ADMIN"]);
 export const sheetCategoryEnum = pgEnum("sheet_category", ["STATE_SHEET", "BUSINESS_SHEET"]);
 export const accessLevelEnum = pgEnum("access_level", ["NONE", "VIEW", "EDIT"]);
 export const requestStatusEnum = pgEnum("request_status", ["pending", "approved", "declined"]);

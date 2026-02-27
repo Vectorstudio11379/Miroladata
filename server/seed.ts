@@ -1,6 +1,21 @@
 import { storage } from "./storage";
 import { DEFAULT_LEAD_COLUMNS, CLEANERS_COLUMNS, COMPLAINTS_COLUMNS, ACCOUNTS_COLUMNS } from "@shared/schema";
 
+export async function ensureAdminSection() {
+  const sections = await storage.getSections();
+  const adminSection = sections.find(s => s.sectionType === "ADMIN");
+  if (!adminSection) {
+    const admin = await storage.getUser(1);
+    await storage.createSection({
+      name: "Admin",
+      description: "Administrative tools and modules",
+      sectionType: "ADMIN",
+      createdById: admin?.id ?? null,
+    });
+    console.log("Created ADMIN section for HR Interviews permissions");
+  }
+}
+
 export async function seedDatabase() {
   const existingUsers = await storage.getAllUsers();
   if (existingUsers.length > 0) return;

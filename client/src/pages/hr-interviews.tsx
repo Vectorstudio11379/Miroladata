@@ -73,9 +73,16 @@ export default function HrInterviewsPage() {
   if (filterPosition) queryParams.set("position", filterPosition);
   const queryString = queryParams.toString();
 
-  const { data: interviews, isLoading } = useQuery<HrInterview[]>({
+  const { data: interviews, isLoading, error } = useQuery<HrInterview[]>({
     queryKey: ["/api/hr-interviews", queryString],
-    queryFn: () => fetch(`/api/hr-interviews${queryString ? `?${queryString}` : ""}`, { credentials: "include" }).then(r => r.json()),
+    queryFn: async () => {
+      const r = await fetch(`/api/hr-interviews${queryString ? `?${queryString}` : ""}`, { credentials: "include" });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({ message: "Failed to load interviews" }));
+        throw new Error(err.message || "Failed to load interviews");
+      }
+      return r.json();
+    },
     refetchInterval: 10000,
   });
 
@@ -190,6 +197,14 @@ export default function HrInterviewsPage() {
         <div className="space-y-3">
           {[1,2,3].map(i => <Skeleton key={i} className="h-24 w-full" />)}
         </div>
+      ) : error ? (
+        <Card className="bg-card border-border">
+          <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+            <AlertCircle className="w-12 h-12 text-red-400 mb-3" />
+            <p className="text-lg font-medium" data-testid="text-access-denied">Access Denied</p>
+            <p className="text-sm text-muted-foreground mt-1">{(error as Error).message || "You do not have permission to view HR Interviews."}</p>
+          </CardContent>
+        </Card>
       ) : !interviews?.length ? (
         <Card className="bg-card border-border">
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">

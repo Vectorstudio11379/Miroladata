@@ -9677,7 +9677,7 @@ ${signature}`;
 
   app.get("/api/hr-interviews", requireAuth, async (req: Request, res: Response) => {
     try {
-      if (!(await checkSubsectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "VIEW"))) {
+      if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "VIEW"))) {
         return res.status(403).json({ message: "No access to HR Interviews" });
       }
       let interviews = await storage.getHrInterviews();
@@ -9712,7 +9712,7 @@ ${signature}`;
 
   app.get("/api/hr-interviews/:id", requireAuth, async (req: Request, res: Response) => {
     try {
-      if (!(await checkSubsectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "VIEW"))) {
+      if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "VIEW"))) {
         return res.status(403).json({ message: "No access to HR Interviews" });
       }
       const interview = await storage.getHrInterview(parseInt(req.params.id));
@@ -9726,7 +9726,7 @@ ${signature}`;
 
   app.post("/api/hr-interviews", requireAuth, hrVideoUpload.single("video"), async (req: Request, res: Response) => {
     try {
-      if (!(await checkSubsectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
+      if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
         return res.status(403).json({ message: "No access to HR Interviews" });
       }
       const file = req.file;
@@ -9842,7 +9842,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
 
   app.get("/api/hr-interviews/:id/video", requireAuth, async (req: Request, res: Response) => {
     try {
-      if (!(await checkSubsectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "VIEW"))) {
+      if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "VIEW"))) {
         return res.status(403).json({ message: "No access" });
       }
       const interview = await storage.getHrInterview(parseInt(req.params.id));
@@ -9890,7 +9890,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
 
   app.patch("/api/hr-interviews/:id", requireAuth, async (req: Request, res: Response) => {
     try {
-      if (!(await checkSubsectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
+      if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
         return res.status(403).json({ message: "No access to HR Interviews" });
       }
       const id = parseInt(req.params.id);
@@ -9919,7 +9919,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
 
   app.delete("/api/hr-interviews/:id", requireAuth, async (req: Request, res: Response) => {
     try {
-      if (!(await checkSubsectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
+      if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
         return res.status(403).json({ message: "No access to HR Interviews" });
       }
       const id = parseInt(req.params.id);
