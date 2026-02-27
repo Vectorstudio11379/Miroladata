@@ -19,7 +19,7 @@ import {
   ShoppingBag, Plus, ArrowLeft, Pencil, Trash2, Phone, Mail, MapPin,
   Calendar, User, FileText, Download, Copy, Search, Building2, ClipboardList,
   Send, CheckCircle, XCircle, Clock, DollarSign, History, Trophy, ExternalLink,
-  Paperclip, Upload, Lock, Undo2, Info
+  Paperclip, Upload, Lock, Undo2, Info, Archive
 } from "lucide-react";
 import type { Walkthrough, SalespersonProfile, SowArea, SowTask, CleaningScheduleEntry, WalkthroughHistoryEntry } from "@shared/schema";
 import { X, MessageCircle } from "lucide-react";
@@ -279,8 +279,8 @@ export default function PhysicalSalesPage() {
         onBack={goBack}
         onEdit={() => openEdit(selectedId)}
         onDelete={() => detail && setDeleteTarget(detail)}
-        onGenerateProposal={() => generateProposalMutation.mutate(selectedId)}
-        onGenerateEmail={() => generateEmailMutation.mutate(selectedId)}
+        onGenerateProposal={() => generateProposalMutation.mutateAsync(selectedId)}
+        onGenerateEmail={() => generateEmailMutation.mutateAsync(selectedId)}
         onFinish={() => finishMutation.mutate(selectedId)}
         onUnfinish={() => unfinishMutation.mutate(selectedId)}
         proposalPending={generateProposalMutation.isPending}
@@ -822,8 +822,8 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
   onBack: () => void;
   onEdit: () => void;
   onDelete: () => void;
-  onGenerateProposal: () => void;
-  onGenerateEmail: () => void;
+  onGenerateProposal: () => Promise<any>;
+  onGenerateEmail: () => Promise<any>;
   onFinish: () => void;
   onUnfinish: () => void;
   proposalPending: boolean;
@@ -835,11 +835,26 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const [showTransferDialog, setShowTransferDialog] = useState(false);
-  const [winType, setWinType] = useState<"new" | "previous" | null>(null);
+  const [winType, setWinType] = useState<"new" | "previous" | "held" | null>(null);
   const [showWhatsAppDialog, setShowWhatsAppDialog] = useState(false);
   const [editedSubject, setEditedSubject] = useState(data?.emailSubject || "");
   const [editedBody, setEditedBody] = useState(data?.emailBody || "");
   const [emailEdited, setEmailEdited] = useState(false);
+  const [generateStep, setGenerateStep] = useState<"idle" | "pdf" | "email">("idle");
+
+  const handleGenerateAll = async () => {
+    try {
+      setGenerateStep("pdf");
+      await onGenerateProposal();
+      setGenerateStep("email");
+      await onGenerateEmail();
+      setGenerateStep("idle");
+    } catch {
+      setGenerateStep("idle");
+    }
+  };
+
+  const isGenerating = generateStep !== "idle";
 
   useEffect(() => {
     if (!emailEdited && data) {
@@ -889,7 +904,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
   const existingAccountCheck = useQuery<{ exists: boolean; account?: { id: number; name: string; address: string } }>({
     queryKey: ['/api/sales/walkthroughs', data?.id, 'check-existing-account'],
     queryFn: () => fetch(`/api/sales/walkthroughs/${data?.id}/check-existing-account`).then(r => r.json()),
-    enabled: !!data?.id && showTransferDialog,
+    enabled: !!data?.id && showTransferDialog && winType === "new",
   });
 
   const historyQuery = useQuery<WalkthroughHistoryEntry[]>({
@@ -899,8 +914,8 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
   });
 
   const transferMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", `/api/sales/walkthroughs/${data!.id}/transfer-to-account`);
+    mutationFn: async (opts?: { previouslyHeld?: boolean }) => {
+      const res = await apiRequest("POST", `/api/sales/walkthroughs/${data!.id}/transfer-to-account`, opts || {});
       return res.json();
     },
     onSuccess: (result: any) => {
@@ -908,7 +923,11 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
       queryClient.invalidateQueries({ queryKey: ['/api/sales/walkthroughs', data!.id] });
       queryClient.invalidateQueries({ queryKey: ['/api/sales/walkthroughs', data!.id, 'history'] });
       queryClient.invalidateQueries({ queryKey: ['/api/cleaning-accounts'] });
-      toast({ title: result.linkedExisting ? "Deal won! Linked to existing account." : "Deal won! Account created successfully." });
+      if (result.previouslyHeld) {
+        toast({ title: "Previously held account recorded", description: "Inactive account created for historical tracking." });
+      } else {
+        toast({ title: result.linkedExisting ? "Deal won! Linked to existing account." : "Deal won! Account created successfully." });
+      }
       setShowTransferDialog(false);
       setWinType(null);
     },
@@ -1125,23 +1144,13 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
                 <p className="text-xs text-muted-foreground">You need Edit access to finish proposals.</p>
               )}
               {canEdit && isFinished ? (
-                <Button variant="outline" className="w-full justify-start" onClick={onGenerateProposal} disabled={proposalPending} data-testid="button-generate-proposal">
+                <Button className="w-full justify-start" onClick={handleGenerateAll} disabled={isGenerating} data-testid="button-generate-proposal">
                   <FileText className="w-4 h-4 mr-2" />
-                  {proposalPending ? "Generating..." : "Generate Proposal PDF"}
+                  {generateStep === "pdf" ? "Generating PDF..." : generateStep === "email" ? "Generating Email..." : "Generate Proposal"}
                 </Button>
               ) : !isFinished && canEdit && data.status !== "won" && data.status !== "lost" ? (
                 <Button variant="outline" className="w-full justify-start opacity-50 cursor-not-allowed" disabled data-testid="button-generate-proposal-locked">
-                  <Lock className="w-4 h-4 mr-2" /> Generate Proposal PDF
-                </Button>
-              ) : null}
-              {canEdit && isFinished ? (
-                <Button variant="outline" className="w-full justify-start" onClick={onGenerateEmail} disabled={emailPending} data-testid="button-generate-email">
-                  <Send className="w-4 h-4 mr-2" />
-                  {emailPending ? "Generating..." : "Generate Email Draft"}
-                </Button>
-              ) : !isFinished && canEdit && data.status !== "won" && data.status !== "lost" ? (
-                <Button variant="outline" className="w-full justify-start opacity-50 cursor-not-allowed" disabled data-testid="button-generate-email-locked">
-                  <Lock className="w-4 h-4 mr-2" /> Generate Email Draft
+                  <Lock className="w-4 h-4 mr-2" /> Generate Proposal
                 </Button>
               ) : null}
               {data.emailBody && isFinished && (
@@ -1232,6 +1241,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
                       <div className="flex flex-col items-center">
                         <div className={`w-2 h-2 rounded-full mt-1.5 ${
                           entry.action === "won" || entry.action === "transferred_to_account" ? "bg-green-500" :
+                          entry.action === "previously_held" ? "bg-muted-foreground" :
                           entry.action === "proposal_generated" ? "bg-blue-500" :
                           entry.action === "email_drafted" ? "bg-purple-500" :
                           entry.action === "status_changed" ? "bg-yellow-500" :
@@ -1262,14 +1272,14 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
               <div className="space-y-3">
                 {!winType ? (
                   <div className="space-y-3">
-                    <p className="text-sm text-muted-foreground">Is this a new win or a previously won account?</p>
+                    <p className="text-sm text-muted-foreground">How would you like to record this deal?</p>
                     <div
                       className="rounded-md border border-green-500/30 bg-green-950/10 p-4 cursor-pointer hover:border-green-500/60 transition-colors"
                       onClick={() => setWinType("new")}
                       data-testid="option-new-win"
                     >
                       <p className="text-sm font-medium text-green-400 flex items-center gap-2"><Building2 className="w-4 h-4" /> New Win</p>
-                      <p className="text-sm text-muted-foreground mt-1">This is a brand new deal we just won. A new cleaning account will be created with the walkthrough details.</p>
+                      <p className="text-sm text-muted-foreground mt-1">A brand new deal we just won. Creates an active cleaning account with the walkthrough details.</p>
                     </div>
                     <div
                       className="rounded-md border border-yellow-500/30 bg-yellow-950/10 p-4 cursor-pointer hover:border-yellow-500/60 transition-colors"
@@ -1277,13 +1287,26 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
                       data-testid="option-previous-win"
                     >
                       <p className="text-sm font-medium text-yellow-400 flex items-center gap-2"><Clock className="w-4 h-4" /> Previous Win</p>
-                      <p className="text-sm text-muted-foreground mt-1">This account was already won before. Just mark it as won without creating a new account.</p>
+                      <p className="text-sm text-muted-foreground mt-1">Already won before the app. Marks as won without creating a new account.</p>
+                    </div>
+                    <div
+                      className="rounded-md border border-muted-foreground/30 bg-muted/10 p-4 cursor-pointer hover:border-muted-foreground/60 transition-colors"
+                      onClick={() => setWinType("held")}
+                      data-testid="option-previously-held"
+                    >
+                      <p className="text-sm font-medium text-muted-foreground flex items-center gap-2"><Archive className="w-4 h-4" /> Previously Held Account</p>
+                      <p className="text-sm text-muted-foreground mt-1">An account we had before but lost. Creates an inactive account for historical tracking — won't affect revenue or KPIs.</p>
                     </div>
                   </div>
                 ) : winType === "previous" ? (
                   <div className="rounded-md border border-yellow-500/30 bg-yellow-950/10 p-3">
                     <p className="text-sm text-yellow-400 font-medium flex items-center gap-2"><Clock className="w-4 h-4" /> Previous Win</p>
                     <p className="text-sm text-muted-foreground mt-1">This will mark "{data.facilityName}" as won without creating a new cleaning account. Use this for deals that were already won before the app.</p>
+                  </div>
+                ) : winType === "held" ? (
+                  <div className="rounded-md border border-muted-foreground/30 bg-muted/10 p-3">
+                    <p className="text-sm text-muted-foreground font-medium flex items-center gap-2"><Archive className="w-4 h-4" /> Previously Held Account</p>
+                    <p className="text-sm text-muted-foreground mt-1">This will create an <strong>inactive</strong> cleaning account for "{data.facilityName}" with the walkthrough details and mark the walkthrough as lost. The account will appear greyed out and won't count toward revenue or KPIs.</p>
                   </div>
                 ) : existingAccountCheck.isLoading ? (
                   <p className="text-sm text-muted-foreground">Checking for existing account...</p>
@@ -1324,11 +1347,21 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
             {winType === "new" && (
               <AlertDialogAction
                 className="bg-green-600 hover:bg-green-700 text-white"
-                onClick={() => transferMutation.mutate()}
+                onClick={() => transferMutation.mutate({})}
                 disabled={transferMutation.isPending}
                 data-testid="button-confirm-transfer"
               >
                 {transferMutation.isPending ? "Transferring..." : existingAccountCheck.data?.exists ? "Link to Existing Account" : "Confirm & Create Account"}
+              </AlertDialogAction>
+            )}
+            {winType === "held" && (
+              <AlertDialogAction
+                className="bg-muted-foreground hover:bg-muted-foreground/80 text-white"
+                onClick={() => transferMutation.mutate({ previouslyHeld: true })}
+                disabled={transferMutation.isPending}
+                data-testid="button-confirm-previously-held"
+              >
+                {transferMutation.isPending ? "Creating..." : "Record as Previously Held"}
               </AlertDialogAction>
             )}
           </AlertDialogFooter>

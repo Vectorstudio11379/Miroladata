@@ -3802,10 +3802,13 @@ ${signature}`;
       if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
       if (walkthrough.accountId) return res.status(400).json({ message: "Already transferred to an account" });
 
+      const previouslyHeld = req.body?.previouslyHeld === true;
+      if (!walkthrough.facilityName) return res.status(400).json({ message: "Walkthrough must have a facility name to create an account" });
+
       let account;
       let linkedExisting = false;
 
-      if (walkthrough.facilityName && walkthrough.facilityAddress) {
+      if (!previouslyHeld && walkthrough.facilityName && walkthrough.facilityAddress) {
         const existing = await storage.findCleaningAccountByNameAndAddress(walkthrough.facilityName, walkthrough.facilityAddress);
         if (existing) {
           account = existing;
@@ -3826,25 +3829,30 @@ ${signature}`;
           cleaningSchedule: walkthrough.cleaningSchedule as any || undefined,
           grossRevenue: walkthrough.priceQuote ? String(walkthrough.priceQuote) : "0",
           laborCost: "0",
-          status: "active",
+          status: previouslyHeld ? "inactive" : "active",
           createdById: req.session.userId!,
         });
       }
 
+      const walkthroughStatus = previouslyHeld ? "lost" : "won";
       await storage.updateWalkthrough(Number(req.params.id), {
-        status: "won",
+        status: walkthroughStatus,
         accountId: account.id,
         updatedAt: new Date(),
       });
 
-      await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "won", details: "Deal marked as won" });
-      if (linkedExisting) {
-        await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "linked_to_account", details: `Linked to existing account: ${account.name} (ID: ${account.id})` });
+      if (previouslyHeld) {
+        await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "previously_held", details: `Recorded as previously held account: ${account.name} (ID: ${account.id}) — created as inactive` });
       } else {
-        await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "transferred_to_account", details: `Transferred to account: ${account.name} (ID: ${account.id})` });
+        await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "won", details: "Deal marked as won" });
+        if (linkedExisting) {
+          await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "linked_to_account", details: `Linked to existing account: ${account.name} (ID: ${account.id})` });
+        } else {
+          await storage.createWalkthroughHistory({ walkthroughId: walkthrough.id, action: "transferred_to_account", details: `Transferred to account: ${account.name} (ID: ${account.id})` });
+        }
       }
 
-      res.json({ account, walkthrough: await storage.getWalkthrough(Number(req.params.id)), linkedExisting });
+      res.json({ account, walkthrough: await storage.getWalkthrough(Number(req.params.id)), linkedExisting, previouslyHeld });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
