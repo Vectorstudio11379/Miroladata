@@ -10716,7 +10716,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
       if (!dataLines.length) return res.status(400).json({ message: "No data rows found (only header)" });
 
       const schema = job.questionsSchema;
-      const normalFieldKeys = ["name", "email", "phone", "location", "gender", "age", "city", "state"];
+      const normalFieldKeys = ["name", "email", "phone", "location", "gender", "age", "city", "state", "timestamp"];
 
       const applicants: any[] = [];
       const duplicates: any[] = [];

@@ -338,7 +338,9 @@ function FormSetupView({ jobId }: { jobId: number }) {
       const qLower = question.toLowerCase();
       let fieldType: string | undefined;
       const fileKeywords = ["upload", "video", "mp4", "image", "photo", "picture", "resume", "cv", "screenshot", "attachment", "file", "recording", "document", "portfolio"];
+      const timestampKeywords = ["timestamp", "date", "time", "submitted", "created"];
       if (fileKeywords.some(kw => qLower.includes(kw))) fieldType = "file_url";
+      else if (timestampKeywords.some(kw => qLower.includes(kw))) fieldType = "timestamp";
       else if (qLower.includes("name") && !qLower.includes("user")) fieldType = "name";
       else if (qLower.includes("email")) fieldType = "email";
       else if (qLower.includes("phone") || qLower.includes("mobile") || qLower.includes("whatsapp")) fieldType = "phone";
@@ -430,6 +432,7 @@ function FormSetupView({ jobId }: { jobId: number }) {
                           <SelectItem value="city">City</SelectItem>
                           <SelectItem value="state">State</SelectItem>
                           <SelectItem value="location">Location</SelectItem>
+                          <SelectItem value="timestamp">Timestamp</SelectItem>
                           <SelectItem value="file_url">File / URL</SelectItem>
                         </SelectContent>
                       </Select>
@@ -1141,6 +1144,7 @@ function ApplicantDetailDialog({
             <div><Label className="text-xs text-muted-foreground">Location</Label><div>{nf?.location || nf?.city || nf?.state || "—"}</div></div>
             <div><Label className="text-xs text-muted-foreground">Gender</Label><div>{nf?.gender || "—"}</div></div>
             <div><Label className="text-xs text-muted-foreground">Age</Label><div>{nf?.age || "—"}</div></div>
+            {nf?.timestamp && <div><Label className="text-xs text-muted-foreground">Submitted</Label><div>{nf.timestamp}</div></div>}
             <div>
               <Label className="text-xs text-muted-foreground">Rating</Label>
               <div className={`font-bold text-lg ${getRatingColor(a.ratingOverall)}`}>
