@@ -1,0 +1,157 @@
+We have an app-wide production bug: the Call Log recordings (mp3) are present/listed but none of them play (audio player won’t start / stuck / fails). This must be fixed for ALL mp3 playback everywhere in the app, not just this one table.
+
+IMPORTANT: We already have many recordings uploaded before the fix. We must NOT require users/admins to manually re-upload old files. If old files are stored with wrong metadata/headers, implement an automatic backfill/repair process so legacy mp3s start working (self-refresh, self-migrate, or self-rewrite) with minimal user impact.
+
+You are not allowed to say “fixed” until the verification checklist is completed with evidence.
+
+1) Reproduce + Identify root cause with proof
+
+Pick 2 different call log rows with recordings and attempt playback.
+
+Open DevTools:
+
+Console: capture any errors
+
+Network: click the request for the mp3 file and record:
+
+Status code (200/206/403/404/etc)
+
+Response headers (especially Content-Type, Content-Length, Accept-Ranges, Content-Disposition)
+
+Request headers (especially Range)
+
+CORS headers if cross-domain
+
+State the root cause using the evidence (headers/status/errors). Do not guess.
+
+Common root causes you must check for:
+
+Wrong Content-Type (e.g., application/octet-stream instead of audio/mpeg)
+
+Missing/incorrect Range request handling (seeking + streaming)
+
+CORS blocking audio fetch
+
+Signed URL forcing download or expiring instantly
+
+Auth/cookie issues causing 302/401 behind the audio element
+
+MP3s stored with incorrect metadata or served via a JSON/proxy route that doesn’t stream
+
+2) Fix requirements (non-negotiable)
+
+All mp3 recordings must:
+
+Play in Chrome/Edge/Safari using HTML5 <audio controls>
+
+Support seeking (scrubbing) smoothly
+
+Load quickly (metadata should load without downloading entire file)
+
+Backend/storage must:
+
+Serve mp3s with correct MIME type: Content-Type: audio/mpeg
+
+Support byte range streaming
+
+When client sends Range: bytes=..., respond 206 Partial Content
+
+Include Accept-Ranges: bytes, correct Content-Range, correct Content-Length
+
+Avoid forced download:
+
+No Content-Disposition: attachment (should be inline/playable)
+
+If cross-domain storage (S3/R2/Supabase/etc), configure CORS properly for audio playback
+
+Frontend must:
+
+Use a real playable URL for the mp3 (not a route that returns JSON or redirects)
+
+<audio src="..."> must be accessible without auth flows that break the media element
+
+Use preload="metadata" and controls
+
+3) Legacy recordings MUST be fixed automatically (NO manual re-upload)
+
+If recordings from before the fix are broken because of bad headers/metadata, implement one of these automatic backfill strategies (choose the correct one for our stack/storage):
+
+Option A (preferred): Metadata repair in storage (server-side)
+
+Write a one-time migration / background job / admin endpoint that:
+
+Iterates through all existing recording objects/rows
+
+Detects bad or missing Content-Type / Content-Disposition
+
+Updates object metadata to Content-Type: audio/mpeg and playable disposition
+
+Confirms range requests are supported
+
+Mark each recording as “repaired” so the job is idempotent and safe to re-run.
+
+Option B: Proxy streaming endpoint that fixes playback regardless of stored metadata
+
+Implement GET /api/recordings/:id/stream
+
+Server fetches the underlying file and streams it with correct headers + range support
+
+Update ALL <audio> tags to use this endpoint (single source of truth)
+
+This automatically “fixes” old files without rewriting them in storage.
+
+Option C: Self-heal on access (lazy backfill)
+
+When a user attempts to play an old recording:
+
+Backend detects bad metadata and triggers a repair/migration for that file
+
+Then returns a playable stream URL
+
+Still must be seamless; user should not manually re-upload.
+
+Do not choose a solution that requires manual re-upload.
+
+4) Verification checklist (you cannot say “done” until all pass with proof)
+
+Provide screenshots/logs for each:
+
+Click play on multiple call log rows → audio plays ✅
+
+Scrub/seek works (move timeline) ✅
+
+DevTools Network shows:
+
+Correct Content-Type: audio/mpeg ✅
+
+Accept-Ranges: bytes ✅
+
+206 responses when Range requested (preferred) ✅
+
+No console errors (CORS/auth/mime) ✅
+
+Confirm at least 3 legacy recordings uploaded BEFORE the change now play without re-upload ✅
+
+Add a minimal automated test or script:
+
+Request stream endpoint with Range: bytes=0-1 → assert 206
+
+Assert Content-Type starts with audio/
+
+Deliverables:
+
+Code changes
+
+Root cause explanation
+
+Proof (network headers/status + legacy playback confirmation)
+
+5) Guardrails
+
+Do NOT change unrelated features or UI
+
+Do NOT break permissions (recordings should stay access-controlled)
+
+Do NOT buffer entire audio files in memory; must stream
+
+Start by reproducing and showing the Network + Console evidence, then implement the correct fix + legacy backfill, then complete the verification checklist with proof.
