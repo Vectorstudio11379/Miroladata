@@ -195,8 +195,16 @@ export async function generateProposalPdf(
       overviewItems.push(["MAIN POINT OF CONTACT PHONE NO:", walkthrough.pocPhone]);
     }
 
-    if (walkthrough.clientEmail) {
-      overviewItems.push(["CLIENT EMAIL:", walkthrough.clientEmail]);
+    if (walkthrough.poc2Name) {
+      overviewItems.push(["SECONDARY CONTACT NAME:", walkthrough.poc2Name]);
+    }
+
+    if (walkthrough.poc2Email) {
+      overviewItems.push(["SECONDARY CONTACT EMAIL:", walkthrough.poc2Email]);
+    }
+
+    if (walkthrough.poc2Phone) {
+      overviewItems.push(["SECONDARY CONTACT PHONE NO:", walkthrough.poc2Phone]);
     }
 
     for (const [label, value] of overviewItems) {

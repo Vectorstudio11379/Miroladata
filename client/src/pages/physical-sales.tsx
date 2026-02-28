@@ -442,7 +442,10 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
       pocTitle: editData?.pocTitle || "",
       pocPhone: editData?.pocPhone || "",
       pocEmail: editData?.pocEmail || "",
-      clientEmail: editData?.clientEmail || "",
+      poc2Name: editData?.poc2Name || "",
+      poc2Title: editData?.poc2Title || "",
+      poc2Phone: editData?.poc2Phone || "",
+      poc2Email: editData?.poc2Email || "",
       facilitySchedule: editData?.facilitySchedule || "",
       cleaningSchedule: (editData?.cleaningSchedule as CleaningScheduleEntry[] | null) || [] as CleaningScheduleEntry[],
       customSchedule: editData?.customSchedule || "",
@@ -459,6 +462,8 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
     if (savedDraft?.form) return { ...defaults, ...savedDraft.form };
     return defaults;
   });
+
+  const [showPoc2, setShowPoc2] = useState(() => !!(editData?.poc2Name || editData?.poc2Title || editData?.poc2Phone || editData?.poc2Email));
 
   const [areas, setAreas] = useState<AreaInput[]>(() => {
     if (savedDraft?.areas?.length) return savedDraft.areas;
@@ -582,7 +587,8 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
               clearDraft();
               setForm({
                 facilityName: "", facilityAddress: "", facilityCity: "", facilityState: "", facilityZip: "",
-                pocName: "", pocTitle: "", pocPhone: "", pocEmail: "", clientEmail: "",
+                pocName: "", pocTitle: "", pocPhone: "", pocEmail: "",
+                poc2Name: "", poc2Title: "", poc2Phone: "", poc2Email: "",
                 facilitySchedule: "", cleaningSchedule: [] as CleaningScheduleEntry[], customSchedule: "", useCustomSchedule: false,
                 pcaSummary: "", priceQuote: "", quoteDetails: "", quotes: [{label: "", amount: 0}],
                 meetingDate: "", internalNotes: "", status: "draft",
@@ -686,10 +692,40 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
                 <Input value={form.pocEmail} onChange={e => updateForm("pocEmail", e.target.value)} data-testid="input-poc-email" />
               </div>
             </div>
-            <div className="space-y-2 pt-2 border-t border-border/50">
-              <Label>Client Email (for sending proposal)</Label>
-              <Input type="email" value={form.clientEmail} onChange={e => updateForm("clientEmail", e.target.value)} placeholder="Email address to send the proposal to" data-testid="input-client-email" />
-            </div>
+            {showPoc2 ? (
+              <div className="pt-3 border-t border-border/50 space-y-4">
+                <div className="flex items-center justify-between">
+                  <Label className="text-sm font-semibold">Second Point of Contact</Label>
+                  <Button type="button" variant="destructive" size="sm" onClick={() => { setShowPoc2(false); updateForm("poc2Name", ""); updateForm("poc2Title", ""); updateForm("poc2Phone", ""); updateForm("poc2Email", ""); }} data-testid="button-remove-poc2">
+                    <X className="w-3 h-3 mr-1" /> Remove
+                  </Button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label>Name</Label>
+                    <Input value={form.poc2Name} onChange={e => updateForm("poc2Name", e.target.value)} data-testid="input-poc2-name" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Role/Title</Label>
+                    <Input value={form.poc2Title} onChange={e => updateForm("poc2Title", e.target.value)} data-testid="input-poc2-title" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Phone</Label>
+                    <Input value={form.poc2Phone} onChange={e => updateForm("poc2Phone", e.target.value)} data-testid="input-poc2-phone" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Email</Label>
+                    <Input type="email" value={form.poc2Email} onChange={e => updateForm("poc2Email", e.target.value)} data-testid="input-poc2-email" />
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="pt-3 border-t border-border/50">
+                <Button type="button" variant="outline" size="sm" onClick={() => setShowPoc2(true)} data-testid="button-add-poc2">
+                  <Plus className="w-3 h-3 mr-1" /> Add Second Point of Contact
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
 
