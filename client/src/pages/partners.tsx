@@ -16,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Users, Plus, ArrowLeft, Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText, Building2, Bell
 } from "lucide-react";
+import { CallHistoryCard } from "@/components/call-history-card";
 import type { Partner, CleaningAccount } from "@shared/schema";
 
 type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
@@ -322,9 +323,14 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
       await apiRequest("DELETE", `/api/partners/${id}`);
     },
     onSuccess: () => {
+      setShowDelete(false);
       queryClient.invalidateQueries({ queryKey: ["/api/partners"] });
       toast({ title: "Partner deleted" });
       onBack();
+    },
+    onError: (err: Error) => {
+      setShowDelete(false);
+      toast({ title: "Delete failed", description: err.message, variant: "destructive" });
     },
   });
 
@@ -476,6 +482,8 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
           )}
         </CardContent>
       </Card>
+
+      <CallHistoryCard entityType="partner" entityId={id} />
 
       <Dialog open={editing} onOpenChange={setEditing}>
         <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">

@@ -143,6 +143,7 @@ export default function SalesCalendarPage() {
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => { await apiRequest("DELETE", `/api/sales/bookings/${id}`); },
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["/api/sales/bookings"] }); toast({ title: "Booking deleted" }); setDeleteTarget(null); },
+    onError: (err: Error) => { setDeleteTarget(null); toast({ title: "Delete failed", description: err.message, variant: "destructive" }); },
   });
 
   const openAdd = (date?: string) => {

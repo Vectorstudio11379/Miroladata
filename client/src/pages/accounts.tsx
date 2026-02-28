@@ -21,6 +21,7 @@ import {
 import { Package, Video, Image } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { GeoDenialDialog } from "@/components/geo-denial";
+import { CallHistoryCard } from "@/components/call-history-card";
 import type { CleaningAccount, CleaningScheduleEntry, Partner, PartnerPackage, ActiveClean } from "@shared/schema";
 import AccountBilling from "@/components/account-billing";
 
@@ -1567,6 +1568,8 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
         </Dialog>
       )}
 
+      <CallHistoryCard entityType="account" entityId={id} />
+
       <GeoDenialDialog
         open={geoDenied}
         onClose={() => setGeoDenied(false)}
@@ -1575,3 +1578,4 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
     </div>
   );
 }
+

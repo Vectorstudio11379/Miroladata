@@ -2823,6 +2823,15 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/cleaning-accounts/:id/call-logs", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "VIEW"))) return res.status(403).json({ message: "No access" });
+    const accountId = Number(req.params.id);
+    const calls = await db.select().from(ringcentralCallLogs)
+      .where(eq(ringcentralCallLogs.linkedAccountId, accountId))
+      .orderBy(sql`${ringcentralCallLogs.startTime} DESC NULLS LAST`);
+    res.json(calls);
+  });
+
   app.delete("/api/cleaning-accounts/:id", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "accounts", "EDIT"))) return res.status(403).json({ message: "No access" });
     await storage.deleteCleaningAccount(Number(req.params.id));
@@ -3118,6 +3127,15 @@ export async function registerRoutes(
     const partner = await storage.updatePartner(Number(req.params.id), updates);
     if (!partner) return res.status(404).json({ message: "Partner not found" });
     res.json(partner);
+  });
+
+  app.get("/api/partners/:id/call-logs", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "partners", "VIEW"))) return res.status(403).json({ message: "No access" });
+    const partnerId = Number(req.params.id);
+    const calls = await db.select().from(ringcentralCallLogs)
+      .where(eq(ringcentralCallLogs.linkedPartnerId, partnerId))
+      .orderBy(sql`${ringcentralCallLogs.startTime} DESC NULLS LAST`);
+    res.json(calls);
   });
 
   app.delete("/api/partners/:id", requireAuth, async (req: Request, res: Response) => {
