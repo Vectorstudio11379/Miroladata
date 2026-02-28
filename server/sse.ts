@@ -77,6 +77,10 @@ export function broadcastUnreadCount(userId: number, count: number) {
   sendToUser(userId, "unread_count", { count });
 }
 
+export function broadcastRcUpdate(userId: number, data: { type: string; synced?: number }) {
+  sendToUser(userId, "rc_update", data);
+}
+
 setInterval(() => {
   const now = Date.now();
   for (const [key, entry] of typingState.entries()) {

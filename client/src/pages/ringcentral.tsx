@@ -1,7 +1,8 @@
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useSSE } from "@/hooks/use-sse";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -59,6 +60,21 @@ type AnalyticsData = {
 export default function RingCentralPage() {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState("dialer");
+
+  const handleRcUpdate = useCallback((data: any) => {
+    const typeToKeys: Record<string, string[]> = {
+      calls: ["/api/ringcentral/call-logs", "/api/ringcentral/analytics"],
+      sms: ["/api/ringcentral/sms-logs"],
+      voicemail: ["/api/ringcentral/voicemails"],
+      fax: ["/api/ringcentral/fax-logs"],
+    };
+    const keys = typeToKeys[data.type] || [];
+    for (const key of keys) {
+      queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  }, []);
+
+  useSSE({ rc_update: handleRcUpdate });
 
   const { data: status, isLoading: statusLoading } = useQuery<RCStatus>({
     queryKey: ["/api/ringcentral/status"],
@@ -494,16 +510,88 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
   const { toast } = useToast();
   const [fromNumber, setFromNumber] = useState(defaultNumber);
   const [toNumber, setToNumber] = useState("");
+  const [callStatus, setCallStatus] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+  }, []);
+
+  const pollCallStatus = (sid: string) => {
+    if (pollRef.current) clearInterval(pollRef.current);
+    let pollCount = 0;
+    pollRef.current = setInterval(async () => {
+      pollCount++;
+      if (pollCount > 90) {
+        clearInterval(pollRef.current!);
+        setCallStatus(null);
+        setSessionId(null);
+        return;
+      }
+      try {
+        const res = await fetch(`/api/ringcentral/ring-out/${sid}/status`, { credentials: "include" });
+        if (!res.ok) { clearInterval(pollRef.current!); setCallStatus(null); return; }
+        const data = await res.json();
+        const callerStatus = data?.status?.callerStatus;
+        const calleeStatus = data?.status?.calleeStatus;
+        if (callerStatus === "InProgress" && calleeStatus === "InProgress") {
+          setCallStatus("Connected");
+        } else if (callerStatus === "InProgress") {
+          setCallStatus("Dialing destination...");
+        } else if (callerStatus === "Success" || calleeStatus === "Success") {
+          setCallStatus("Call completed");
+          clearInterval(pollRef.current!);
+          setTimeout(() => { setCallStatus(null); setSessionId(null); }, 3000);
+        } else if (callerStatus === "NoAnswer" || calleeStatus === "NoAnswer") {
+          setCallStatus("No answer");
+          clearInterval(pollRef.current!);
+          setTimeout(() => { setCallStatus(null); setSessionId(null); }, 3000);
+        } else if (callerStatus === "Finished" || calleeStatus === "Finished") {
+          setCallStatus("Call ended");
+          clearInterval(pollRef.current!);
+          setTimeout(() => { setCallStatus(null); setSessionId(null); }, 3000);
+        } else if (callerStatus === "Invalid" || calleeStatus === "Invalid") {
+          setCallStatus("Call failed");
+          clearInterval(pollRef.current!);
+          setTimeout(() => { setCallStatus(null); setSessionId(null); }, 3000);
+        }
+      } catch {
+        clearInterval(pollRef.current!);
+        setCallStatus(null);
+      }
+    }, 2000);
+  };
 
   const callMutation = useMutation({
     mutationFn: async () => {
-      await apiRequest("POST", "/api/ringcentral/call", { fromNumber, toNumber });
+      const res = await apiRequest("POST", "/api/ringcentral/call", { fromNumber, toNumber });
+      return res.json();
     },
-    onSuccess: () => {
-      toast({ title: "Call initiated" });
+    onSuccess: (data: any) => {
+      setCallStatus("Ringing your phone...");
+      if (data?.id) {
+        setSessionId(data.id);
+        pollCallStatus(data.id);
+      }
+      toast({
+        title: "Calling your phone now",
+        description: `Answer your RingCentral phone to connect to ${toNumber}`,
+      });
     },
     onError: (err: Error) => toast({ title: "Call failed", description: err.message, variant: "destructive" }),
   });
+
+  const cancelCall = async () => {
+    if (sessionId) {
+      try {
+        await apiRequest("DELETE", `/api/ringcentral/ring-out/${sessionId}`);
+      } catch {}
+    }
+    if (pollRef.current) clearInterval(pollRef.current);
+    setCallStatus(null);
+    setSessionId(null);
+  };
 
   return (
     <Card data-testid="card-dialer">
@@ -514,6 +602,13 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
+        <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
+          <p className="font-medium text-foreground mb-1">How RingOut works:</p>
+          <p>1. Click Call — RingCentral rings your phone (From Number) first</p>
+          <p>2. Answer your phone — it will automatically connect to the destination</p>
+          <p>3. The call is recorded if your RingCentral account has recording enabled</p>
+        </div>
+
         <div>
           <Label>From Number</Label>
           {phoneNumbers.length > 0 ? (
@@ -547,10 +642,31 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
             data-testid="input-dialer-to"
           />
         </div>
+
+        {callStatus && (
+          <div className="flex items-center justify-between p-3 rounded-lg border bg-muted/30" data-testid="text-call-status">
+            <div className="flex items-center gap-2">
+              {callStatus === "Connected" ? (
+                <Phone className="w-4 h-4 text-green-500 animate-pulse" />
+              ) : callStatus.includes("failed") || callStatus.includes("No answer") ? (
+                <PhoneOff className="w-4 h-4 text-red-500" />
+              ) : (
+                <Loader2 className="w-4 h-4 animate-spin text-primary" />
+              )}
+              <span className="text-sm font-medium">{callStatus}</span>
+            </div>
+            {sessionId && !callStatus.includes("ended") && !callStatus.includes("completed") && !callStatus.includes("failed") && (
+              <Button variant="destructive" size="sm" onClick={cancelCall} data-testid="button-cancel-call">
+                <PhoneOff className="w-3 h-3 mr-1" /> End
+              </Button>
+            )}
+          </div>
+        )}
+
         <Button
           className="w-full"
           onClick={() => callMutation.mutate()}
-          disabled={!toNumber || callMutation.isPending}
+          disabled={!toNumber || callMutation.isPending || !!callStatus}
           data-testid="button-make-call"
         >
           {callMutation.isPending ? (
@@ -558,7 +674,7 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
           ) : (
             <Phone className="w-4 h-4 mr-2" />
           )}
-          Call
+          {callMutation.isPending ? "Initiating..." : "Call"}
         </Button>
       </CardContent>
     </Card>
@@ -571,6 +687,7 @@ function CallLogsTab() {
 
   const { data: callLogs, isLoading } = useQuery<RingcentralCallLog[]>({
     queryKey: ["/api/ringcentral/call-logs"],
+    refetchInterval: 30000,
   });
 
   const syncMutation = useMutation({
@@ -737,6 +854,7 @@ function SmsTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneN
 
   const { data: smsLogs, isLoading } = useQuery<RingcentralSmsLog[]>({
     queryKey: ["/api/ringcentral/sms-logs"],
+    refetchInterval: 30000,
   });
 
   const sendMutation = useMutation({
@@ -1029,6 +1147,7 @@ function FaxTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneN
 
   const { data: faxLogs, isLoading } = useQuery<RingcentralFaxLog[]>({
     queryKey: ["/api/ringcentral/fax-logs"],
+    refetchInterval: 30000,
   });
 
   const sendMutation = useMutation({
@@ -1229,6 +1348,7 @@ function VoicemailTab() {
 
   const { data: voicemails, isLoading } = useQuery<RingcentralVoicemail[]>({
     queryKey: ["/api/ringcentral/voicemails"],
+    refetchInterval: 30000,
   });
 
   const syncMutation = useMutation({

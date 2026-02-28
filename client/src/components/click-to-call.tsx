@@ -41,7 +41,10 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
       await apiRequest("POST", "/api/ringcentral/call", { fromNumber: from, toNumber: phoneNumber });
     },
     onSuccess: () => {
-      toast({ title: "Call initiated", description: `Calling ${contactName || phoneNumber}...` });
+      toast({
+        title: "Calling your phone now",
+        description: `Answer your RingCentral phone to connect to ${contactName || phoneNumber}`,
+      });
       setOpen(false);
     },
     onError: (err: Error) => toast({ title: "Call failed", description: err.message, variant: "destructive" }),
@@ -101,6 +104,9 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
             <TabsContent value="call" className="space-y-4 mt-4">
               <div className="text-sm text-muted-foreground">
                 Calling: <span className="font-mono font-medium text-foreground">{phoneNumber}</span>
+              </div>
+              <div className="text-xs text-muted-foreground bg-muted/50 rounded p-2">
+                Your RingCentral phone will ring first. Answer it to connect to the destination.
               </div>
               {phoneNumbers && phoneNumbers.length > 1 && (
                 <div>

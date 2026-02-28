@@ -237,11 +237,26 @@ export async function makeCall(
   fromNumber: string,
   toNumber: string
 ): Promise<any> {
-  return makeApiCall(userId, "POST", "/account/~/extension/~/ring-out", {
+  const result = await makeApiCall(userId, "POST", "/account/~/extension/~/ring-out", {
     from: { phoneNumber: fromNumber },
     to: { phoneNumber: toNumber },
-    playPrompt: true,
+    playPrompt: false,
   });
+  return result;
+}
+
+export async function getRingOutStatus(
+  userId: number,
+  sessionId: string
+): Promise<any> {
+  return makeApiCall(userId, "GET", `/account/~/extension/~/ring-out/${sessionId}`);
+}
+
+export async function cancelRingOut(
+  userId: number,
+  sessionId: string
+): Promise<void> {
+  await makeApiCall(userId, "DELETE", `/account/~/extension/~/ring-out/${sessionId}`);
 }
 
 export async function sendSms(

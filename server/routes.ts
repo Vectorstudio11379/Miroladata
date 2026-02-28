@@ -19,7 +19,7 @@ import { openai } from "./replit_integrations/audio/client";
 import { body, validationResult } from "express-validator";
 import { createStripeCustomer, attachPaymentMethod, getPaymentMethods, removePaymentMethod, chargeAccount, getNextBillingDate, createSetupIntent } from "./billing";
 import { billingSchedules, billingHistory } from "@shared/schema";
-import { addSSEClient, broadcastTyping, broadcastNewMessage, broadcastMessageRead, broadcastNotification, broadcastUnreadCount } from "./sse";
+import { addSSEClient, broadcastTyping, broadcastNewMessage, broadcastMessageRead, broadcastNotification, broadcastUnreadCount, broadcastRcUpdate } from "./sse";
 import * as rcModule from "./ringcentral";
 import * as videoStorage from "./videoStorage";
 
@@ -9633,6 +9633,24 @@ ${signature}`;
     }
   });
 
+  app.get("/api/ringcentral/ring-out/:sessionId/status", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const result = await rcModule.getRingOutStatus(req.session.userId!, req.params.sessionId);
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/ringcentral/ring-out/:sessionId", requireAuth, async (req: Request, res: Response) => {
+    try {
+      await rcModule.cancelRingOut(req.session.userId!, req.params.sessionId);
+      res.json({ status: "cancelled" });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.post("/api/ringcentral/sms", requireAuth, async (req: Request, res: Response) => {
     try {
       const { fromNumber, toNumber, text } = req.body;
@@ -9657,7 +9675,7 @@ ${signature}`;
 
   app.post("/api/ringcentral/sync-calls", requireAuth, async (req: Request, res: Response) => {
     try {
-      const daysBack = req.body.daysBack ? Number(req.body.daysBack) : 7;
+      const daysBack = req.body?.daysBack ? Number(req.body.daysBack) : 7;
       const synced = await rcModule.syncCallLogs(req.session.userId!, daysBack);
       res.json({ synced });
     } catch (err: any) {
@@ -9667,7 +9685,7 @@ ${signature}`;
 
   app.post("/api/ringcentral/sync-sms", requireAuth, async (req: Request, res: Response) => {
     try {
-      const daysBack = req.body.daysBack ? Number(req.body.daysBack) : 7;
+      const daysBack = req.body?.daysBack ? Number(req.body.daysBack) : 7;
       const synced = await rcModule.syncSmsMessages(req.session.userId!, daysBack);
       res.json({ synced });
     } catch (err: any) {
@@ -9699,7 +9717,7 @@ ${signature}`;
 
   app.post("/api/ringcentral/sync-voicemails", requireAuth, async (req: Request, res: Response) => {
     try {
-      const daysBack = req.body.daysBack ? Number(req.body.daysBack) : 7;
+      const daysBack = req.body?.daysBack ? Number(req.body.daysBack) : 7;
       const synced = await rcModule.syncVoicemails(req.session.userId!, daysBack);
       res.json({ synced });
     } catch (err: any) {
@@ -9740,7 +9758,7 @@ ${signature}`;
 
   app.post("/api/ringcentral/sync-fax", requireAuth, async (req: Request, res: Response) => {
     try {
-      const daysBack = req.body.daysBack ? Number(req.body.daysBack) : 7;
+      const daysBack = req.body?.daysBack ? Number(req.body.daysBack) : 7;
       const synced = await rcModule.syncFaxLogs(req.session.userId!, daysBack);
       res.json({ synced });
     } catch (err: any) {
@@ -9812,14 +9830,20 @@ ${signature}`;
         webhookSyncTimestamps.set(uid, now);
 
         if (eventPath.includes("/telephony/sessions") || eventPath.includes("/call-log")) {
-          rcModule.syncCallLogs(uid, 1).catch((err: any) =>
+          rcModule.syncCallLogs(uid, 1).then((synced) => {
+            broadcastRcUpdate(uid, { type: "calls", synced });
+          }).catch((err: any) =>
             console.error(`[RC WEBHOOK] Call sync failed for user ${uid}:`, err.message)
           );
         } else if (eventPath.includes("/message-store")) {
-          rcModule.syncSmsMessages(uid, 1).catch((err: any) =>
+          rcModule.syncSmsMessages(uid, 1).then((synced) => {
+            broadcastRcUpdate(uid, { type: "sms", synced });
+          }).catch((err: any) =>
             console.error(`[RC WEBHOOK] SMS sync failed for user ${uid}:`, err.message)
           );
-          rcModule.syncVoicemails(uid, 1).catch((err: any) =>
+          rcModule.syncVoicemails(uid, 1).then((synced) => {
+            broadcastRcUpdate(uid, { type: "voicemail", synced });
+          }).catch((err: any) =>
             console.error(`[RC WEBHOOK] Voicemail sync failed for user ${uid}:`, err.message)
           );
         }

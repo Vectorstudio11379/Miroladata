@@ -17,6 +17,7 @@ export function useSSE(handlers: Record<string, SSEEventHandler>) {
       "messages_read",
       "notification",
       "unread_count",
+      "rc_update",
     ];
 
     function connect() {
