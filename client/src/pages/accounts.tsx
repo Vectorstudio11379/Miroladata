@@ -938,9 +938,14 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
       await apiRequest("DELETE", `/api/cleaning-accounts/${id}`);
     },
     onSuccess: () => {
+      setShowDelete(false);
       queryClient.invalidateQueries({ queryKey: ["/api/cleaning-accounts"] });
       toast({ title: "Account deleted" });
       onBack();
+    },
+    onError: (err: Error) => {
+      setShowDelete(false);
+      toast({ title: "Delete failed", description: err.message, variant: "destructive" });
     },
   });
 
