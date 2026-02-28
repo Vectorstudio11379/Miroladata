@@ -17,6 +17,10 @@ export async function ensureAdminSection() {
 }
 
 export async function seedDatabase() {
+  if (process.env.NODE_ENV === "production") {
+    console.log("[SEED] Skipped — seed is disabled in production");
+    return;
+  }
   const existingUsers = await storage.getAllUsers();
   if (existingUsers.length > 0) return;
 

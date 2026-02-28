@@ -118,51 +118,22 @@ app.use((req, res, next) => {
     await db.execute(sql`ALTER TABLE hr_interviews ADD COLUMN IF NOT EXISTS ai_error TEXT`);
 
     await db.execute(sql`
-      CREATE TABLE IF NOT EXISTS _migrations (
-        name TEXT PRIMARY KEY,
-        applied_at TIMESTAMPTZ DEFAULT NOW()
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_nigerian_payments_no_duplicates 
+      ON nigerian_payments (
+        payment_region,
+        recipient_type, 
+        COALESCE(team_member_id, 0), 
+        COALESCE(user_id, 0), 
+        COALESCE(partner_id, 0), 
+        COALESCE(former_team_member_id, 0), 
+        COALESCE(outsider_name, ''), 
+        amount, date
       )
     `);
 
-    const applied = await db.execute(sql`SELECT name FROM _migrations WHERE name = 'payment_dedup_v2'`);
-    if ((applied as any).rows?.length === 0 || (Array.isArray(applied) && applied.length === 0)) {
-      await db.execute(sql`DROP INDEX IF EXISTS idx_nigerian_payments_no_duplicates`);
-
-      await db.execute(sql`
-        DELETE FROM nigerian_payments 
-        WHERE id NOT IN (
-          SELECT MIN(id) 
-          FROM nigerian_payments 
-          GROUP BY payment_region,
-            recipient_type, 
-            COALESCE(team_member_id, 0), 
-            COALESCE(user_id, 0), 
-            COALESCE(partner_id, 0), 
-            COALESCE(former_team_member_id, 0), 
-            COALESCE(outsider_name, ''), 
-            amount, date
-        )
-      `);
-
-      await db.execute(sql`
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_nigerian_payments_no_duplicates 
-        ON nigerian_payments (
-          payment_region,
-          recipient_type, 
-          COALESCE(team_member_id, 0), 
-          COALESCE(user_id, 0), 
-          COALESCE(partner_id, 0), 
-          COALESCE(former_team_member_id, 0), 
-          COALESCE(outsider_name, ''), 
-          amount, date
-        )
-      `);
-
-      await db.execute(sql`INSERT INTO _migrations (name) VALUES ('payment_dedup_v2') ON CONFLICT DO NOTHING`);
-      console.log("[MIGRATION] Payment dedup v2 migration complete (one-time)");
-    }
+    console.log("[STARTUP] Database checks complete — no destructive operations");
   } catch (err: any) {
-    console.error("[MIGRATION] Error:", err.message);
+    console.error("[STARTUP] DB check error:", err.message);
   }
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
