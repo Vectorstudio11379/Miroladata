@@ -111,31 +111,6 @@ app.use((req, res, next) => {
   await seedDatabase().catch(err => console.error("Seed error:", err));
   await ensureAdminSection().catch(err => console.error("Ensure admin section error:", err));
 
-  try {
-    const { db } = await import("./db");
-    const { sql } = await import("drizzle-orm");
-
-    await db.execute(sql`ALTER TABLE hr_interviews ADD COLUMN IF NOT EXISTS ai_error TEXT`);
-
-    await db.execute(sql`
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_nigerian_payments_no_duplicates 
-      ON nigerian_payments (
-        payment_region,
-        recipient_type, 
-        COALESCE(team_member_id, 0), 
-        COALESCE(user_id, 0), 
-        COALESCE(partner_id, 0), 
-        COALESCE(former_team_member_id, 0), 
-        COALESCE(outsider_name, ''), 
-        amount, date
-      )
-    `);
-
-    console.log("[STARTUP] Database checks complete — no destructive operations");
-  } catch (err: any) {
-    console.error("[STARTUP] DB check error:", err.message);
-  }
-
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";

@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { eq, and, sql, desc, asc, count, or, inArray } from "drizzle-orm";
+import { eq, and, sql, desc, asc, count, or } from "drizzle-orm";
 import {
   users, sections, tables, rows, screeningRules, columnMappings, permissions, accountRequests,
   collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords, cleaningAccounts,
@@ -96,8 +96,6 @@ import {
   type ScreenerRubric, type InsertScreenerRubric,
   type ScreenerBatch, type InsertScreenerBatch,
   type ScreenerApplicant, type InsertScreenerApplicant,
-  breakInSessions,
-  type BreakInSession, type InsertBreakInSession,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -463,7 +461,6 @@ export interface IStorage {
   createHrInterview(data: InsertHrInterview): Promise<HrInterview>;
   getHrInterviews(): Promise<HrInterview[]>;
   getHrInterview(id: number): Promise<HrInterview | undefined>;
-  getHrInterviewsByStatus(statuses: string[]): Promise<HrInterview[]>;
   updateHrInterview(id: number, data: Partial<HrInterview>): Promise<HrInterview | undefined>;
   deleteHrInterview(id: number): Promise<void>;
 
@@ -474,7 +471,6 @@ export interface IStorage {
   getScreenerJob(id: number): Promise<ScreenerJob | undefined>;
   createScreenerJob(data: InsertScreenerJob): Promise<ScreenerJob>;
   updateScreenerJob(id: number, data: Partial<ScreenerJob>): Promise<ScreenerJob | undefined>;
-  deleteScreenerJob(id: number): Promise<void>;
   getScreenerRubrics(jobId: number): Promise<ScreenerRubric[]>;
   getLatestRubric(jobId: number): Promise<ScreenerRubric | undefined>;
   createScreenerRubric(data: InsertScreenerRubric): Promise<ScreenerRubric>;
@@ -487,12 +483,6 @@ export interface IStorage {
   getAllScreenerApplicants(filters?: Record<string, any>): Promise<(ScreenerApplicant & { jobTitle?: string })[]>;
   findDuplicateApplicants(jobId: number, email?: string, phone?: string): Promise<ScreenerApplicant[]>;
   getScreenerJobApplicantCount(jobId: number): Promise<number>;
-
-  getBreakInSessions(filters?: Record<string, any>): Promise<BreakInSession[]>;
-  getBreakInSession(id: number): Promise<BreakInSession | undefined>;
-  createBreakInSession(data: InsertBreakInSession): Promise<BreakInSession>;
-  updateBreakInSession(id: number, data: Partial<BreakInSession>): Promise<BreakInSession | undefined>;
-  deleteBreakInSession(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2451,10 +2441,6 @@ export class DatabaseStorage implements IStorage {
     return interview;
   }
 
-  async getHrInterviewsByStatus(statuses: string[]): Promise<HrInterview[]> {
-    return db.select().from(hrInterviews).where(inArray(hrInterviews.aiStatus, statuses)).orderBy(desc(hrInterviews.createdAt));
-  }
-
   async updateHrInterview(id: number, data: Partial<HrInterview>): Promise<HrInterview | undefined> {
     const [updated] = await db.update(hrInterviews).set(data).where(eq(hrInterviews.id, id)).returning();
     return updated;
@@ -2503,10 +2489,6 @@ export class DatabaseStorage implements IStorage {
     return job;
   }
 
-  async deleteScreenerJob(id: number): Promise<void> {
-    await db.delete(screenerJobs).where(eq(screenerJobs.id, id));
-  }
-
   async getScreenerRubrics(jobId: number): Promise<ScreenerRubric[]> {
     return db.select().from(screenerRubrics).where(eq(screenerRubrics.jobId, jobId)).orderBy(desc(screenerRubrics.rubricVersion));
   }
@@ -2536,17 +2518,8 @@ export class DatabaseStorage implements IStorage {
     if (filters?.batchId) conditions.push(eq(screenerApplicants.batchId, filters.batchId));
     if (filters?.minRating) conditions.push(sql`${screenerApplicants.ratingOverall} >= ${filters.minRating}`);
     if (filters?.maxRating) conditions.push(sql`${screenerApplicants.ratingOverall} <= ${filters.maxRating}`);
-    if (filters?.location) {
-      conditions.push(sql`(
-        ${screenerApplicants.normalizedFields}->>'location' ILIKE ${'%' + filters.location + '%'}
-        OR ${screenerApplicants.normalizedFields}->>'state' ILIKE ${'%' + filters.location + '%'}
-        OR ${screenerApplicants.normalizedFields}->>'city' ILIKE ${'%' + filters.location + '%'}
-      )`);
-    }
-    if (filters?.state) conditions.push(sql`${screenerApplicants.normalizedFields}->>'state' ILIKE ${'%' + filters.state + '%'}`);
+    if (filters?.location) conditions.push(sql`${screenerApplicants.normalizedFields}->>'location' ILIKE ${'%' + filters.location + '%'}`);
     if (filters?.gender) conditions.push(sql`${screenerApplicants.normalizedFields}->>'gender' ILIKE ${filters.gender}`);
-    if (filters?.ageMin) conditions.push(sql`CAST(NULLIF(${screenerApplicants.normalizedFields}->>'age', '') AS INTEGER) >= ${Number(filters.ageMin)}`);
-    if (filters?.ageMax) conditions.push(sql`CAST(NULLIF(${screenerApplicants.normalizedFields}->>'age', '') AS INTEGER) <= ${Number(filters.ageMax)}`);
     if (filters?.search) {
       conditions.push(sql`(
         ${screenerApplicants.normalizedFields}->>'name' ILIKE ${'%' + filters.search + '%'}
@@ -2578,17 +2551,8 @@ export class DatabaseStorage implements IStorage {
     if (filters?.status) conditions.push(eq(screenerApplicants.status, filters.status));
     if (filters?.minRating) conditions.push(sql`${screenerApplicants.ratingOverall} >= ${filters.minRating}`);
     if (filters?.maxRating) conditions.push(sql`${screenerApplicants.ratingOverall} <= ${filters.maxRating}`);
-    if (filters?.location) {
-      conditions.push(sql`(
-        ${screenerApplicants.normalizedFields}->>'location' ILIKE ${'%' + filters.location + '%'}
-        OR ${screenerApplicants.normalizedFields}->>'state' ILIKE ${'%' + filters.location + '%'}
-        OR ${screenerApplicants.normalizedFields}->>'city' ILIKE ${'%' + filters.location + '%'}
-      )`);
-    }
-    if (filters?.state) conditions.push(sql`${screenerApplicants.normalizedFields}->>'state' ILIKE ${'%' + filters.state + '%'}`);
+    if (filters?.location) conditions.push(sql`${screenerApplicants.normalizedFields}->>'location' ILIKE ${'%' + filters.location + '%'}`);
     if (filters?.gender) conditions.push(sql`${screenerApplicants.normalizedFields}->>'gender' ILIKE ${filters.gender}`);
-    if (filters?.ageMin) conditions.push(sql`CAST(NULLIF(${screenerApplicants.normalizedFields}->>'age', '') AS INTEGER) >= ${Number(filters.ageMin)}`);
-    if (filters?.ageMax) conditions.push(sql`CAST(NULLIF(${screenerApplicants.normalizedFields}->>'age', '') AS INTEGER) <= ${Number(filters.ageMax)}`);
     if (filters?.search) {
       conditions.push(sql`(
         ${screenerApplicants.normalizedFields}->>'name' ILIKE ${'%' + filters.search + '%'}
@@ -2630,38 +2594,6 @@ export class DatabaseStorage implements IStorage {
   async getScreenerJobApplicantCount(jobId: number): Promise<number> {
     const [result] = await db.select({ count: count() }).from(screenerApplicants).where(eq(screenerApplicants.jobId, jobId));
     return result?.count || 0;
-  }
-
-  async getBreakInSessions(filters?: Record<string, any>): Promise<BreakInSession[]> {
-    const conditions: any[] = [];
-    if (filters?.trainerId) conditions.push(eq(breakInSessions.trainerUserId, filters.trainerId));
-    if (filters?.partnerId) conditions.push(eq(breakInSessions.partnerId, filters.partnerId));
-    if (filters?.accountId) conditions.push(eq(breakInSessions.accountId, filters.accountId));
-    if (filters?.status) conditions.push(eq(breakInSessions.status, filters.status));
-    if (filters?.overallResult) conditions.push(eq(breakInSessions.overallResult, filters.overallResult));
-    if (filters?.approvedForSolo !== undefined) conditions.push(eq(breakInSessions.approvedForSolo, filters.approvedForSolo === 'true' || filters.approvedForSolo === true));
-    if (filters?.dateFrom) conditions.push(sql`${breakInSessions.dateStarted} >= ${filters.dateFrom}`);
-    if (filters?.dateTo) conditions.push(sql`${breakInSessions.dateStarted} <= ${filters.dateTo}`);
-    return db.select().from(breakInSessions).where(conditions.length ? and(...conditions) : undefined).orderBy(desc(breakInSessions.createdAt));
-  }
-
-  async getBreakInSession(id: number): Promise<BreakInSession | undefined> {
-    const [session] = await db.select().from(breakInSessions).where(eq(breakInSessions.id, id));
-    return session;
-  }
-
-  async createBreakInSession(data: InsertBreakInSession): Promise<BreakInSession> {
-    const [session] = await db.insert(breakInSessions).values(data).returning();
-    return session;
-  }
-
-  async updateBreakInSession(id: number, data: Partial<BreakInSession>): Promise<BreakInSession | undefined> {
-    const [session] = await db.update(breakInSessions).set({ ...data, updatedAt: new Date() }).where(eq(breakInSessions.id, id)).returning();
-    return session;
-  }
-
-  async deleteBreakInSession(id: number): Promise<void> {
-    await db.delete(breakInSessions).where(eq(breakInSessions.id, id));
   }
 }
 

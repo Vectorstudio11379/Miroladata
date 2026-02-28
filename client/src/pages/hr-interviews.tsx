@@ -14,8 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Upload, Search, UserSearch, Video, Trash2, Edit, X, ChevronDown, ChevronUp,
-  Phone, Mail, MapPin, Briefcase, Clock, Loader2, CheckCircle, AlertCircle, FileText,
-  RefreshCw, Info
+  Phone, Mail, MapPin, Briefcase, Clock, Loader2, CheckCircle, AlertCircle, FileText
 } from "lucide-react";
 
 const US_STATES = [
@@ -80,8 +79,6 @@ export default function HrInterviewsPage() {
     candidateCountry: "", candidateCity: "", candidateState: "", candidatePhone: "",
     candidateEmail: "", position: "", notes: "",
   });
-
-  const [reprocessingIds, setReprocessingIds] = useState<Set<number>>(new Set());
 
   const [editForm, setEditForm] = useState({
     candidateName: "", candidateAge: "", candidateGender: "",
@@ -231,35 +228,6 @@ export default function HrInterviewsPage() {
     onError: (err: Error) => { toast({ title: "Delete failed", description: err.message, variant: "destructive" }); },
   });
 
-  const reprocessMutation = useMutation({
-    mutationFn: async (id: number) => {
-      setReprocessingIds(prev => new Set(prev).add(id));
-      const res = await apiRequest("POST", `/api/hr-interviews/${id}/reprocess`);
-      return res.json();
-    },
-    onSuccess: (_data, id) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/hr-interviews"] });
-      toast({ title: "Reprocessing started", description: "AI transcription has been restarted." });
-      setReprocessingIds(prev => { const n = new Set(prev); n.delete(id); return n; });
-    },
-    onError: (err: Error, id) => {
-      toast({ title: "Reprocess failed", description: err.message, variant: "destructive" });
-      setReprocessingIds(prev => { const n = new Set(prev); n.delete(id); return n; });
-    },
-  });
-
-  const reprocessAllMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/hr-interviews/reprocess-all-failed");
-      return res.json();
-    },
-    onSuccess: (data: any) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/hr-interviews"] });
-      toast({ title: "Reprocessing started", description: `${data.count} interview(s) queued for AI processing.` });
-    },
-    onError: (err: Error) => { toast({ title: "Reprocess all failed", description: err.message, variant: "destructive" }); },
-  });
-
   const startEdit = (interview: HrInterview) => {
     setEditingId(interview.id);
     setEditForm({
@@ -288,18 +256,9 @@ export default function HrInterviewsPage() {
           </h1>
           <p className="text-sm text-muted-foreground mt-1">{interviews?.length || 0} interview{(interviews?.length || 0) !== 1 ? "s" : ""} recorded</p>
         </div>
-        <div className="flex items-center gap-2">
-          {interviews && interviews.some(i => i.aiStatus === "failed" || i.aiStatus === "pending") && (
-            <Button variant="outline" onClick={() => reprocessAllMutation.mutate()} disabled={reprocessAllMutation.isPending}
-              data-testid="button-reprocess-all-failed">
-              {reprocessAllMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-2" />}
-              Retry All Failed
-            </Button>
-          )}
-          <Button onClick={() => setShowUpload(true)} data-testid="button-upload-interview">
-            <Upload className="w-4 h-4 mr-2" />Upload Interview
-          </Button>
-        </div>
+        <Button onClick={() => setShowUpload(true)} data-testid="button-upload-interview">
+          <Upload className="w-4 h-4 mr-2" />Upload Interview
+        </Button>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -473,37 +432,10 @@ export default function HrInterviewsPage() {
                     )}
 
                     {interview.aiStatus === "failed" && (
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-red-400 text-sm p-3 bg-red-600/10 rounded border border-red-600/20">
-                          <div className="flex items-center gap-2">
-                            <AlertCircle className="w-4 h-4 shrink-0" />
-                            <span>AI processing failed.{(interview as any).aiError ? ` Error: ${(interview as any).aiError}` : " The video may be too long or in an unsupported format."}</span>
-                          </div>
-                          <Button size="sm" variant="outline" className="shrink-0 ml-2"
-                            onClick={() => reprocessMutation.mutate(interview.id)}
-                            disabled={reprocessingIds.has(interview.id)}
-                            data-testid={`button-retry-ai-${interview.id}`}>
-                            {reprocessingIds.has(interview.id) ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <RefreshCw className="w-3 h-3 mr-1" />}
-                            Retry AI
-                          </Button>
-                        </div>
+                      <div className="flex items-center gap-2 text-red-400 text-sm p-3 bg-red-600/10 rounded border border-red-600/20">
+                        <AlertCircle className="w-4 h-4" />AI processing failed for this interview. The video may be too long or in an unsupported format.
                       </div>
                     )}
-
-                    <details className="group" data-testid={`debug-info-${interview.id}`}>
-                      <summary className="cursor-pointer font-medium text-xs text-muted-foreground uppercase tracking-wider flex items-center gap-1">
-                        <Info className="w-3 h-3" />Debug Info
-                        <ChevronDown className="w-3 h-3 group-open:rotate-180 transition-transform" />
-                      </summary>
-                      <div className="mt-2 text-xs bg-muted/30 p-3 rounded border border-border space-y-1 font-mono">
-                        <div><span className="text-muted-foreground">ID:</span> {interview.id}</div>
-                        <div><span className="text-muted-foreground">Filename:</span> {interview.filename}</div>
-                        <div><span className="text-muted-foreground">Original:</span> {interview.originalName}</div>
-                        <div><span className="text-muted-foreground">AI Status:</span> {interview.aiStatus}</div>
-                        {(interview as any).aiError && <div><span className="text-muted-foreground">AI Error:</span> <span className="text-red-400">{(interview as any).aiError}</span></div>}
-                        <div><span className="text-muted-foreground">Created:</span> {new Date(interview.createdAt).toLocaleString()}</div>
-                      </div>
-                    </details>
                   </div>
                 )}
               </CardContent>

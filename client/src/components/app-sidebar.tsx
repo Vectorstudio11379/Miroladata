@@ -32,7 +32,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, PhoneOutgoing, Phone, Video, Brain, ClipboardCheck, ClipboardList, Globe, MessageCircle, Wallet, ListTodo, BarChart3, FileText,
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, PhoneOutgoing, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo, BarChart3, FileText,
   Sun, Moon, UserSearch
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
@@ -316,16 +316,6 @@ export function AppSidebar() {
                   <Link href="/ops/quality-checks" data-testid="link-quality-checks" onClick={closeMobileSidebar}>
                     <ClipboardCheck className="w-4 h-4" />
                     <span>Quality Checks</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              )}
-              {canSee("CLEANING_OPS", "break_in_checklist") && (
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild tooltip="Break-In Checklist" data-active={location === "/ops/break-in-checklist"}>
-                  <Link href="/ops/break-in-checklist" data-testid="link-break-in-checklist" onClick={closeMobileSidebar}>
-                    <ClipboardList className="w-4 h-4" />
-                    <span>Break-In Checklist</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -795,40 +785,25 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
                 )}
-                {(canSee("ADMIN", "hr_interviews") || canSee("ADMIN", "application_screener")) && (
-                <Collapsible defaultOpen={location.startsWith("/admin/hr-interviews") || location.startsWith("/admin/application-screener")}>
-                  <SidebarMenuItem>
-                    <CollapsibleTrigger asChild>
-                      <SidebarMenuButton tooltip="HR" data-testid="button-hr-section">
-                        <UserSearch className="w-4 h-4" />
-                        <span>HR</span>
-                        <ChevronRight className="ml-auto h-4 w-4 transition-transform group-data-[state=open]/collapsible:rotate-90" />
-                      </SidebarMenuButton>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent>
-                      <SidebarMenuSub>
-                        {canSee("ADMIN", "hr_interviews") && (
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild data-active={location === "/admin/hr-interviews"}>
-                            <Link href="/admin/hr-interviews" data-testid="link-hr-interviews" onClick={closeMobileSidebar}>
-                              <span>Interviews</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                        )}
-                        {canSee("ADMIN", "application_screener") && (
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild data-active={location === "/admin/application-screener"}>
-                            <Link href="/admin/application-screener" data-testid="link-application-screener" onClick={closeMobileSidebar}>
-                              <span>Application Screener</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                        )}
-                      </SidebarMenuSub>
-                    </CollapsibleContent>
-                  </SidebarMenuItem>
-                </Collapsible>
+                {canSee("ADMIN", "hr_interviews") && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild tooltip="HR Interviews" data-active={location === "/admin/hr-interviews"}>
+                    <Link href="/admin/hr-interviews" data-testid="link-hr-interviews" onClick={closeMobileSidebar}>
+                      <UserSearch className="w-4 h-4" />
+                      <span>HR Interviews</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                )}
+                {canSee("ADMIN", "application_screener") && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild tooltip="Application Screener" data-active={location === "/admin/application-screener"}>
+                    <Link href="/admin/application-screener" data-testid="link-application-screener" onClick={closeMobileSidebar}>
+                      <FileText className="w-4 h-4" />
+                      <span>Application Screener</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
                 )}
               </SidebarMenu>
             </SidebarGroupContent>

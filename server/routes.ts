@@ -7876,143 +7876,6 @@ ${signature}`;
     }
   });
 
-  // Break-In Checklist Routes
-  app.get("/api/break-in-sessions", requireAuth, async (req: Request, res: Response) => {
-    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "break_in_checklist", "VIEW"))) return res.status(403).json({ message: "No access" });
-    try {
-      const filters: Record<string, any> = {};
-      if (req.query.trainerId) filters.trainerId = Number(req.query.trainerId);
-      if (req.query.partnerId) filters.partnerId = Number(req.query.partnerId);
-      if (req.query.accountId) filters.accountId = Number(req.query.accountId);
-      if (req.query.status) filters.status = req.query.status;
-      if (req.query.overallResult) filters.overallResult = req.query.overallResult;
-      if (req.query.approvedForSolo) filters.approvedForSolo = req.query.approvedForSolo;
-      if (req.query.dateFrom) filters.dateFrom = req.query.dateFrom;
-      if (req.query.dateTo) filters.dateTo = req.query.dateTo;
-      const sessions = await storage.getBreakInSessions(filters);
-      const enriched = await Promise.all(sessions.map(async (s) => {
-        const trainer = await storage.getUser(s.trainerUserId);
-        const partner = await storage.getPartner(s.partnerId);
-        const account = await storage.getCleaningAccount(s.accountId);
-        return { ...s, trainerName: trainer?.name || "Unknown", partnerName: partner?.name || "Unknown", accountName: account?.name || "Unknown" };
-      }));
-      res.json(enriched);
-    } catch (err: any) {
-      res.status(500).json({ message: err.message });
-    }
-  });
-
-  app.get("/api/break-in-sessions/:id", requireAuth, async (req: Request, res: Response) => {
-    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "break_in_checklist", "VIEW"))) return res.status(403).json({ message: "No access" });
-    try {
-      const session = await storage.getBreakInSession(Number(req.params.id));
-      if (!session) return res.status(404).json({ message: "Session not found" });
-      const trainer = await storage.getUser(session.trainerUserId);
-      const partner = await storage.getPartner(session.partnerId);
-      const account = await storage.getCleaningAccount(session.accountId);
-      res.json({ ...session, trainerName: trainer?.name || "Unknown", partnerName: partner?.name || "Unknown", accountName: account?.name || "Unknown" });
-    } catch (err: any) {
-      res.status(500).json({ message: err.message });
-    }
-  });
-
-  app.post("/api/break-in-sessions", requireAuth, async (req: Request, res: Response) => {
-    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "break_in_checklist", "EDIT"))) return res.status(403).json({ message: "No access" });
-    try {
-      const { partnerId, accountId, dateStarted, trainerUserId } = req.body;
-      if (!partnerId || !accountId) return res.status(400).json({ message: "Partner and account are required" });
-      const session = await storage.createBreakInSession({
-        trainerUserId: trainerUserId || req.session.userId!,
-        partnerId: Number(partnerId),
-        accountId: Number(accountId),
-        dateStarted: dateStarted || new Date().toISOString().split("T")[0],
-        status: "Draft",
-      });
-      const currentUser = await storage.getUser(req.session.userId!);
-      await storage.createActivityLog({
-        userId: req.session.userId!,
-        userName: currentUser?.username || "Unknown",
-        action: "Created break-in session",
-        category: "break_in",
-        details: `Created break-in session #${session.id}`,
-      });
-      res.json(session);
-    } catch (err: any) {
-      res.status(500).json({ message: err.message });
-    }
-  });
-
-  app.patch("/api/break-in-sessions/:id", requireAuth, async (req: Request, res: Response) => {
-    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "break_in_checklist", "EDIT"))) return res.status(403).json({ message: "No access" });
-    try {
-      const session = await storage.getBreakInSession(Number(req.params.id));
-      if (!session) return res.status(404).json({ message: "Session not found" });
-      const user = await storage.getUser(req.session.userId!);
-      if ((session.status === "Completed" || session.status === "Approved") && user?.role !== "admin") {
-        return res.status(403).json({ message: "Completed/Approved sessions can only be edited by admins" });
-      }
-      const allowedFields = ["status", "overallResult", "approvedForSolo", "generalNotes", "responsesJson", "feedbackJson", "dateCompleted"];
-      const filtered: Record<string, any> = {};
-      for (const key of allowedFields) {
-        if (key in req.body) filtered[key] = req.body[key];
-      }
-      const updated = await storage.updateBreakInSession(session.id, filtered);
-      res.json(updated);
-    } catch (err: any) {
-      res.status(500).json({ message: err.message });
-    }
-  });
-
-  app.post("/api/break-in-sessions/:id/approve", requireAuth, async (req: Request, res: Response) => {
-    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "break_in_checklist", "EDIT"))) return res.status(403).json({ message: "No access" });
-    try {
-      const session = await storage.getBreakInSession(Number(req.params.id));
-      if (!session) return res.status(404).json({ message: "Session not found" });
-      if (session.status !== "Completed") return res.status(400).json({ message: "Session must be Completed before approval" });
-      const { trainerSignatureName, approvedForSolo } = req.body;
-      const updated = await storage.updateBreakInSession(session.id, {
-        status: "Approved",
-        trainerSignatureName: trainerSignatureName || undefined,
-        approvedForSolo: approvedForSolo ?? false,
-        approvedDate: new Date().toISOString().split("T")[0],
-      });
-      const currentUser = await storage.getUser(req.session.userId!);
-      await storage.createActivityLog({
-        userId: req.session.userId!,
-        userName: currentUser?.username || "Unknown",
-        action: "Approved break-in session",
-        category: "break_in",
-        details: `Approved break-in session #${session.id}`,
-      });
-      res.json(updated);
-    } catch (err: any) {
-      res.status(500).json({ message: err.message });
-    }
-  });
-
-  app.delete("/api/break-in-sessions/:id", requireAuth, async (req: Request, res: Response) => {
-    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "break_in_checklist", "EDIT"))) return res.status(403).json({ message: "No access" });
-    try {
-      const session = await storage.getBreakInSession(Number(req.params.id));
-      if (!session) return res.status(404).json({ message: "Session not found" });
-      const user = await storage.getUser(req.session.userId!);
-      if (session.status !== "Draft" && user?.role !== "admin") {
-        return res.status(403).json({ message: "Only draft sessions can be deleted by non-admins" });
-      }
-      await storage.deleteBreakInSession(session.id);
-      await storage.createActivityLog({
-        userId: req.session.userId!,
-        userName: user?.username || "Unknown",
-        action: "Deleted break-in session",
-        category: "break_in",
-        details: `Deleted break-in session #${session.id}`,
-      });
-      res.json({ success: true });
-    } catch (err: any) {
-      res.status(500).json({ message: err.message });
-    }
-  });
-
   // Misconduct Tracker Routes
   app.get("/api/misconduct-logs", requireVirtualAccess("ADMIN", "misconduct", "VIEW"), async (req: Request, res: Response) => {
     try {
@@ -8337,24 +8200,6 @@ ${signature}`;
           return res.status(400).json({ message: "Former team member not found" });
         }
       }
-
-      const existingPayments = await storage.getNigerianPayments({ paymentRegion: region });
-      const exactDuplicate = existingPayments.find(p => {
-        if (p.amount !== Number(amount)) return false;
-        if (p.date !== String(date)) return false;
-        if (p.recipientType !== rt) return false;
-        if (rt === "team_member" && region === "nigerian") return p.teamMemberId === Number(teamMemberId);
-        if (rt === "team_member" && region === "us") return p.userId === Number(userId);
-        if (rt === "employee") return p.userId === Number(userId);
-        if (rt === "partner") return p.partnerId === Number(partnerId);
-        if (rt === "former_team_member") return p.formerTeamMemberId === Number(formerTeamMemberId);
-        if (rt === "outsider" || rt === "project_work" || rt === "misc") return p.outsiderName?.toLowerCase() === String(outsiderName).toLowerCase();
-        return false;
-      });
-      if (exactDuplicate) {
-        return res.status(409).json({ message: "Duplicate payment: a payment with the same recipient, amount, and date already exists" });
-      }
-
       const payment = await storage.createNigerianPayment({
         paymentRegion: region,
         recipientType: rt,
@@ -8384,9 +8229,6 @@ ${signature}`;
 
       res.json(payment);
     } catch (err: any) {
-      if (err.code === '23505' || err.message?.includes('unique') || err.message?.includes('duplicate key')) {
-        return res.status(409).json({ message: "Duplicate payment: a payment with the same recipient, amount, and date already exists" });
-      }
       res.status(500).json({ message: err.message });
     }
   });
@@ -10298,108 +10140,6 @@ ${signature}`;
     }
   });
 
-  async function processHrInterviewAI(interviewId: number, maxRetries = 3): Promise<void> {
-    const interview = await storage.getHrInterview(interviewId);
-    if (!interview) throw new Error(`Interview ${interviewId} not found`);
-
-    await storage.updateHrInterview(interviewId, { aiStatus: "processing", aiError: null });
-
-    const tmpDir = path.join(process.cwd(), "uploads", "hr-interviews");
-    if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
-
-    let lastError: Error | null = null;
-
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      const localPath = path.join(tmpDir, `${randomUUID().slice(0, 8)}_${interview.filename}`);
-      try {
-        console.log(`[HR Interviews] AI processing attempt ${attempt}/${maxRetries} for interview ${interviewId}`);
-
-        const videoResult = await videoStorage.getHrVideoStream(interview.filename);
-        if (!videoResult) throw new Error("Could not retrieve uploaded video from Object Storage");
-
-        await new Promise<void>((resolve, reject) => {
-          const ws = fs.createWriteStream(localPath);
-          (videoResult.stream as any).pipe(ws);
-          ws.on("finish", resolve);
-          ws.on("error", reject);
-        });
-
-        const transcript = await transcribeAudioFile(localPath);
-        try { fs.unlinkSync(localPath); } catch {}
-
-        const summaryResponse = await openai.chat.completions.create({
-          model: "gpt-5.2",
-          messages: [
-            {
-              role: "system",
-              content: `You are an HR interview analyst. Given an interview transcription, provide a comprehensive summary covering:
-
-CANDIDATE ASSESSMENT:
-• Communication skills and professionalism
-• Relevant experience and qualifications discussed
-• Strengths demonstrated during the interview
-• Areas of concern or weakness noted
-
-KEY DISCUSSION POINTS:
-• Main topics and questions covered
-• Notable answers or responses from the candidate
-• Salary/compensation expectations if mentioned
-• Availability and start date if discussed
-
-RECOMMENDATION:
-• Overall impression and hiring recommendation
-• Suggested follow-up questions or next steps
-
-Be concise but thorough. Focus on information useful for hiring decisions.`
-            },
-            {
-              role: "user",
-              content: `Here is the interview transcription:\n\n${transcript}`
-            }
-          ],
-          max_completion_tokens: 2048,
-        });
-
-        const aiSummary = summaryResponse.choices[0]?.message?.content || "Summary generation failed.";
-
-        await storage.updateHrInterview(interviewId, {
-          transcript,
-          aiSummary,
-          aiStatus: "completed",
-          aiError: null,
-        });
-        console.log(`[HR Interviews] AI processing completed for interview ${interviewId}`);
-        return;
-      } catch (err: any) {
-        lastError = err;
-        try { fs.unlinkSync(localPath); } catch {}
-        console.error(`[HR Interviews] AI attempt ${attempt}/${maxRetries} failed for interview ${interviewId}:`, err.message);
-
-        const isTransient = err.message?.includes("ECONNRESET") ||
-          err.message?.includes("ETIMEDOUT") ||
-          err.message?.includes("rate limit") ||
-          err.message?.includes("429") ||
-          err.message?.includes("503") ||
-          err.message?.includes("502");
-
-        if (attempt < maxRetries && isTransient) {
-          const delay = Math.pow(2, attempt) * 1000;
-          console.log(`[HR Interviews] Retrying in ${delay}ms...`);
-          await new Promise(resolve => setTimeout(resolve, delay));
-        } else if (attempt >= maxRetries || !isTransient) {
-          break;
-        }
-      }
-    }
-
-    const errorMsg = lastError?.message || "Unknown error";
-    await storage.updateHrInterview(interviewId, {
-      aiStatus: "failed",
-      aiError: errorMsg,
-    }).catch(() => {});
-    console.error(`[HR Interviews] AI processing failed for interview ${interviewId}: ${errorMsg}`);
-  }
-
   app.post("/api/hr-interviews", requireAuth, hrVideoUpload.single("video"), async (req: Request, res: Response) => {
     try {
       if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
@@ -10441,7 +10181,74 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
         aiSummary: null,
       });
 
-      processHrInterviewAI(interview.id).catch(() => {});
+      (async () => {
+        try {
+          await storage.updateHrInterview(interview.id, { aiStatus: "processing" });
+
+          const tmpDir = path.join(process.cwd(), "uploads", "hr-interviews");
+          if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+          const localPath = path.join(tmpDir, filename);
+
+          const videoResult = await videoStorage.getHrVideoStream(filename);
+          if (!videoResult) throw new Error("Could not retrieve uploaded video for transcription");
+
+          await new Promise<void>((resolve, reject) => {
+            const ws = fs.createWriteStream(localPath);
+            (videoResult.stream as any).pipe(ws);
+            ws.on("finish", resolve);
+            ws.on("error", reject);
+          });
+
+          const transcript = await transcribeAudioFile(localPath);
+
+          try { fs.unlinkSync(localPath); } catch {}
+
+          const summaryResponse = await openai.chat.completions.create({
+            model: "gpt-5.2",
+            messages: [
+              {
+                role: "system",
+                content: `You are an HR interview analyst. Given an interview transcription, provide a comprehensive summary covering:
+
+CANDIDATE ASSESSMENT:
+• Communication skills and professionalism
+• Relevant experience and qualifications discussed
+• Strengths demonstrated during the interview
+• Areas of concern or weakness noted
+
+KEY DISCUSSION POINTS:
+• Main topics and questions covered
+• Notable answers or responses from the candidate
+• Salary/compensation expectations if mentioned
+• Availability and start date if discussed
+
+RECOMMENDATION:
+• Overall impression and hiring recommendation
+• Suggested follow-up questions or next steps
+
+Be concise but thorough. Focus on information useful for hiring decisions.`
+              },
+              {
+                role: "user",
+                content: `Here is the interview transcription:\n\n${transcript}`
+              }
+            ],
+            max_completion_tokens: 2048,
+          });
+
+          const aiSummary = summaryResponse.choices[0]?.message?.content || "Summary generation failed.";
+
+          await storage.updateHrInterview(interview.id, {
+            transcript,
+            aiSummary,
+            aiStatus: "completed",
+          });
+          console.log(`[HR Interviews] AI processing completed for interview ${interview.id}`);
+        } catch (err: any) {
+          console.error(`[HR Interviews] AI processing failed for interview ${interview.id}:`, err.message);
+          await storage.updateHrInterview(interview.id, { aiStatus: "failed" }).catch(() => {});
+        }
+      })();
 
       res.status(201).json(interview);
     } catch (err: any) {
@@ -10515,55 +10322,6 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
     } catch (err: any) {
       console.error("[HR Interviews] Delete error:", err.message);
       res.status(500).json({ message: "Failed to delete interview" });
-    }
-  });
-
-  app.post("/api/hr-interviews/:id/reprocess", requireAuth, async (req: Request, res: Response) => {
-    try {
-      if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
-        return res.status(403).json({ message: "No access to HR Interviews" });
-      }
-      const id = parseInt(req.params.id);
-      const interview = await storage.getHrInterview(id);
-      if (!interview) return res.status(404).json({ message: "Interview not found" });
-
-      if (interview.aiStatus === "processing") {
-        return res.status(409).json({ message: "AI processing is already in progress" });
-      }
-
-      processHrInterviewAI(id).catch(() => {});
-      res.json({ message: "AI reprocessing started", interviewId: id });
-    } catch (err: any) {
-      console.error("[HR Interviews] Reprocess error:", err.message);
-      res.status(500).json({ message: "Failed to start reprocessing" });
-    }
-  });
-
-  app.post("/api/hr-interviews/reprocess-all-failed", requireAuth, async (req: Request, res: Response) => {
-    try {
-      if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
-        return res.status(403).json({ message: "No access to HR Interviews" });
-      }
-      const failed = await storage.getHrInterviewsByStatus(["failed", "pending"]);
-      if (failed.length === 0) {
-        return res.json({ message: "No failed interviews to reprocess", count: 0 });
-      }
-
-      (async () => {
-        for (const interview of failed) {
-          try {
-            await processHrInterviewAI(interview.id);
-          } catch (err: any) {
-            console.error(`[HR Interviews] Reprocess-all failed for interview ${interview.id}:`, err.message);
-          }
-        }
-        console.log(`[HR Interviews] Reprocess-all completed for ${failed.length} interviews`);
-      })();
-
-      res.json({ message: `Reprocessing started for ${failed.length} interviews`, count: failed.length });
-    } catch (err: any) {
-      console.error("[HR Interviews] Reprocess-all error:", err.message);
-      res.status(500).json({ message: "Failed to start reprocessing" });
     }
   });
 
@@ -10721,7 +10479,73 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
         aiSummary: null,
       });
 
-      processHrInterviewAI(interview.id).catch(() => {});
+      (async () => {
+        try {
+          await storage.updateHrInterview(interview.id, { aiStatus: "processing" });
+
+          const aiTmpDir = path.join(process.cwd(), "uploads", "hr-interviews");
+          if (!fs.existsSync(aiTmpDir)) fs.mkdirSync(aiTmpDir, { recursive: true });
+          const localPath = path.join(aiTmpDir, filename);
+
+          const videoResult = await videoStorage.getHrVideoStream(filename);
+          if (!videoResult) throw new Error("Could not retrieve uploaded video for transcription");
+
+          await new Promise<void>((resolve, reject) => {
+            const ws = fs.createWriteStream(localPath);
+            (videoResult.stream as any).pipe(ws);
+            ws.on("finish", resolve);
+            ws.on("error", reject);
+          });
+
+          const transcript = await transcribeAudioFile(localPath);
+          try { fs.unlinkSync(localPath); } catch {}
+
+          const summaryResponse = await openai.chat.completions.create({
+            model: "gpt-5.2",
+            messages: [
+              {
+                role: "system",
+                content: `You are an HR interview analyst. Given an interview transcription, provide a comprehensive summary covering:
+
+CANDIDATE ASSESSMENT:
+• Communication skills and professionalism
+• Relevant experience and qualifications discussed
+• Strengths demonstrated during the interview
+• Areas of concern or weakness noted
+
+KEY DISCUSSION POINTS:
+• Main topics and questions covered
+• Notable answers or responses from the candidate
+• Salary/compensation expectations if mentioned
+• Availability and start date if discussed
+
+RECOMMENDATION:
+• Overall impression and hiring recommendation
+• Suggested follow-up questions or next steps
+
+Be concise but thorough. Focus on information useful for hiring decisions.`
+              },
+              {
+                role: "user",
+                content: `Here is the interview transcription:\n\n${transcript}`
+              }
+            ],
+            max_completion_tokens: 2048,
+          });
+
+          const aiSummary = summaryResponse.choices[0]?.message?.content || "Summary generation failed.";
+
+          await storage.updateHrInterview(interview.id, {
+            transcript,
+            aiSummary,
+            aiStatus: "completed",
+          });
+          console.log(`[HR Interviews] AI processing completed for chunked interview ${interview.id}`);
+        } catch (err: any) {
+          console.error(`[HR Interviews] AI processing failed for chunked interview ${interview.id}:`, err.message);
+          await storage.updateHrInterview(interview.id, { aiStatus: "failed" }).catch(() => {});
+        }
+      })();
 
       res.status(201).json(interview);
     } catch (err: any) {
@@ -10826,17 +10650,6 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
     }
   });
 
-  app.delete("/api/screener/jobs/:id", requireAuth, async (req, res) => {
-    try {
-      const job = await storage.getScreenerJob(Number(req.params.id));
-      if (!job) return res.status(404).json({ message: "Job not found" });
-      await storage.deleteScreenerJob(job.id);
-      res.json({ message: "Job deleted successfully" });
-    } catch (error: any) {
-      res.status(500).json({ message: error.message });
-    }
-  });
-
   app.get("/api/screener/jobs/:id/rubrics", requireAuth, async (req, res) => {
     try {
       const rubrics = await storage.getScreenerRubrics(Number(req.params.id));
@@ -10869,175 +10682,11 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
     }
   });
 
-  const KNOWN_HEADERS_MAP: Record<string, string> = {
-    "full name": "name",
-    "email address": "email",
-    "whats app #": "phone",
-    "whatsapp #": "phone",
-    "whatsapp number": "phone",
-    "telegram #": "phone_telegram",
-    "which state do you live in?": "state",
-    "gender": "gender",
-    "your date of birth": "dob",
-    "date of birth": "dob",
-    "timestamp": "timestamp",
-    "today's date": "todays_date",
-    "nin #": "nin",
-    "nin number": "nin",
-  };
-
-  function normalizeHeaderKey(header: string): string {
-    return header.trim().toLowerCase().replace(/\s+/g, " ");
-  }
-
-  function calculateAge(dobStr: string): string | undefined {
-    if (!dobStr) return undefined;
-    const formats = [
-      /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/,
-      /^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/,
-    ];
-    let date: Date | null = null;
-    const m1 = dobStr.match(formats[0]);
-    if (m1) {
-      const [, a, b, year] = m1;
-      const monthNum = Number(a);
-      const dayNum = Number(b);
-      if (monthNum > 12) date = new Date(Number(year), dayNum - 1, monthNum);
-      else date = new Date(Number(year), monthNum - 1, dayNum);
-    }
-    const m2 = dobStr.match(formats[1]);
-    if (!date && m2) {
-      date = new Date(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]));
-    }
-    if (!date) {
-      const parsed = new Date(dobStr);
-      if (!isNaN(parsed.getTime()) && parsed.getFullYear() > 1900) date = parsed;
-    }
-    if (!date || isNaN(date.getTime())) return undefined;
-    const now = new Date();
-    let age = now.getFullYear() - date.getFullYear();
-    const monthDiff = now.getMonth() - date.getMonth();
-    if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < date.getDate())) age--;
-    if (age < 0 || age > 120) return undefined;
-    return String(age);
-  }
-
-  function parseImportData(rawText: string, format: "tsv" | "csv" | "auto"): string[][] {
-    const text = rawText.trim();
-    if (!text) return [];
-    if (format === "csv" || (format === "auto" && !text.includes("\t") && text.includes(","))) {
-      const Papa = require("papaparse");
-      const result = Papa.parse(text, { header: false, skipEmptyLines: true });
-      return result.data as string[][];
-    }
-    return text.split("\n").filter((l: string) => l.trim()).map((l: string) => l.split("\t"));
-  }
-
-  function buildNormalizedFromRow(
-    headers: string[],
-    values: string[],
-    schema: { index: number; question: string; fieldType?: string }[]
-  ): { answersJson: Record<string, string>; normalizedFields: Record<string, string> } {
-    const answersJson: Record<string, string> = {};
-    const normalizedFields: Record<string, string> = {};
-    const normalFieldKeys = ["name", "email", "phone", "phone_telegram", "location", "gender", "age", "city", "state", "timestamp", "dob", "todays_date", "nin"];
-
-    for (let i = 0; i < headers.length; i++) {
-      const header = headers[i];
-      const val = (values[i] || "").trim();
-      answersJson[header] = val;
-      const normKey = normalizeHeaderKey(header);
-      const knownField = KNOWN_HEADERS_MAP[normKey];
-      if (knownField) {
-        normalizedFields[knownField] = val;
-      } else {
-        const schemaEntry = schema.find(q => q.index === i);
-        if (schemaEntry?.fieldType && normalFieldKeys.includes(schemaEntry.fieldType)) {
-          normalizedFields[schemaEntry.fieldType] = val;
-        }
-      }
-    }
-    if (normalizedFields.dob && !normalizedFields.age) {
-      const age = calculateAge(normalizedFields.dob);
-      if (age) normalizedFields.age = age;
-    }
-    return { answersJson, normalizedFields };
-  }
-
-  app.post("/api/screener/jobs/:id/import-preview", requireAuth, async (req, res) => {
-    try {
-      const jobId = Number(req.params.id);
-      const { rows: rawText, format } = req.body;
-      if (!rawText) return res.status(400).json({ message: "No data provided" });
-
-      const job = await storage.getScreenerJob(jobId);
-      if (!job) return res.status(404).json({ message: "Job not found" });
-
-      const parsed = parseImportData(rawText, format || "auto");
-      if (parsed.length < 2) return res.status(400).json({ message: "Need at least a header row and one data row" });
-
-      const headers = parsed[0].map((h: string) => h.trim());
-      const dataRows = parsed.slice(1);
-      const schema = job.questionsSchema || [];
-
-      const columnMappings = headers.map((header: string, idx: number) => {
-        const normKey = normalizeHeaderKey(header);
-        const knownField = KNOWN_HEADERS_MAP[normKey] || null;
-        const schemaEntry = schema.find((q: any) => q.index === idx);
-        const fieldType = knownField || schemaEntry?.fieldType || null;
-        const sampleValues = dataRows.slice(0, 3).map((row: string[]) => (row[idx] || "").trim());
-        return { index: idx, header, mappedField: fieldType, sampleValues };
-      });
-
-      const warnings: { type: "error" | "warning"; message: string }[] = [];
-      const genderMapping = columnMappings.find((m: any) => m.mappedField === "gender");
-      if (genderMapping) {
-        const hasUrls = genderMapping.sampleValues.some((v: string) => /https?:\/\//i.test(v));
-        if (hasUrls) warnings.push({ type: "error", message: "Gender column contains URLs — mapping is incorrect" });
-      }
-      const stateMapping = columnMappings.find((m: any) => m.mappedField === "state");
-      if (stateMapping) {
-        const hasUrls = stateMapping.sampleValues.some((v: string) => /https?:\/\//i.test(v));
-        if (hasUrls) warnings.push({ type: "error", message: "State column contains URLs — mapping is incorrect" });
-      }
-      const emailMapping = columnMappings.find((m: any) => m.mappedField === "email");
-      if (emailMapping) {
-        const sampleEmails = dataRows.slice(0, 10).map((row: string[]) => (row[emailMapping.index] || "").trim());
-        const validCount = sampleEmails.filter((e: string) => e.includes("@")).length;
-        if (sampleEmails.length > 0 && validCount / sampleEmails.length < 0.5) {
-          warnings.push({ type: "error", message: "Email column — most values don't contain '@'" });
-        }
-      }
-      const nameMapping = columnMappings.find((m: any) => m.mappedField === "name");
-      if (nameMapping) {
-        const sampleNames = dataRows.slice(0, 10).map((row: string[]) => (row[nameMapping.index] || "").trim());
-        const longNames = sampleNames.filter((n: string) => n.length > 100);
-        if (longNames.length > sampleNames.length * 0.3) {
-          warnings.push({ type: "warning", message: "Name column — many values are unusually long (may be wrong column)" });
-        }
-      }
-      const colCountIssues = dataRows.slice(0, 10).filter((row: string[]) => row.length !== headers.length).length;
-      if (colCountIssues > 0) {
-        warnings.push({ type: "warning", message: `${colCountIssues} of first ${Math.min(10, dataRows.length)} rows have mismatched column count (expected ${headers.length})` });
-      }
-
-      res.json({
-        headerCount: headers.length,
-        dataRowCount: dataRows.length,
-        columnMappings,
-        warnings,
-        hasBlockingErrors: warnings.some((w: any) => w.type === "error"),
-      });
-    } catch (error: any) {
-      res.status(500).json({ message: error.message });
-    }
-  });
-
   app.post("/api/screener/jobs/:id/import", requireAuth, async (req, res) => {
     try {
       const jobId = Number(req.params.id);
-      const { rows: rawText, format, skipDuplicateIds, mappingOverrides } = req.body;
-      if (!rawText) return res.status(400).json({ message: "No data provided" });
+      const { rows: tsvText, hasHeader, skipDuplicateIds } = req.body;
+      if (!tsvText) return res.status(400).json({ message: "No data provided" });
 
       const job = await storage.getScreenerJob(jobId);
       if (!job) return res.status(404).json({ message: "Job not found" });
@@ -11045,32 +10694,37 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
         return res.status(400).json({ message: "Job has no questions schema. Set up the form first." });
       }
 
-      const parsed = parseImportData(rawText, format || "auto");
-      if (parsed.length < 2) return res.status(400).json({ message: "Need at least a header row and one data row" });
+      const lines = tsvText.split("\n").filter((l: string) => l.trim());
+      if (!lines.length) return res.status(400).json({ message: "No rows found" });
 
-      const headers = parsed[0].map((h: string) => h.trim());
-      const dataRows = parsed.slice(1);
+      let dataLines = lines;
+      if (hasHeader) {
+        dataLines = lines.slice(1);
+      }
+
+      if (!dataLines.length) return res.status(400).json({ message: "No data rows found (only header)" });
+
       const schema = job.questionsSchema;
+      const normalFieldKeys = ["name", "email", "phone", "location", "gender", "age", "city", "state"];
 
       const applicants: any[] = [];
       const duplicates: any[] = [];
       const skippedIds = new Set(skipDuplicateIds || []);
 
-      for (let i = 0; i < dataRows.length; i++) {
-        const row = dataRows[i];
-        const rawRowText = row.join("\t");
-        const { answersJson, normalizedFields } = buildNormalizedFromRow(headers, row, schema);
+      for (let i = 0; i < dataLines.length; i++) {
+        const line = dataLines[i];
+        const cols = line.split("\t");
+        const answersJson: Record<string, string> = {};
+        const normalizedFields: Record<string, string> = {};
 
-        if (mappingOverrides) {
-          for (const [colIdx, field] of Object.entries(mappingOverrides)) {
-            const idx = Number(colIdx);
-            if (idx < headers.length && field) {
-              normalizedFields[field as string] = (row[idx] || "").trim();
+        for (const q of schema) {
+          const val = (cols[q.index] || "").trim();
+          answersJson[q.question] = val;
+          const qLower = q.question.toLowerCase();
+          for (const key of normalFieldKeys) {
+            if (qLower.includes(key) || (q.fieldType && q.fieldType.toLowerCase() === key)) {
+              normalizedFields[key] = val;
             }
-          }
-          if (normalizedFields.dob && !normalizedFields.age) {
-            const age = calculateAge(normalizedFields.dob);
-            if (age) normalizedFields.age = age;
           }
         }
 
@@ -11086,7 +10740,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
             duplicates.push({
               rowIndex: i,
               rowId: `row-${i}`,
-              rawRow: rawRowText,
+              rawRow: line,
               answersJson,
               normalizedFields,
               existingMatches: dupes.map(d => ({
@@ -11101,7 +10755,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
         }
 
         applicants.push({
-          rawRowText,
+          rawRowText: line,
           answersJson,
           normalizedFields,
         });
@@ -11111,7 +10765,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
         return res.json({
           status: "duplicates_found",
           duplicates,
-          totalRows: dataRows.length,
+          totalRows: dataLines.length,
           cleanRows: applicants.length,
           duplicateCount: duplicates.length,
         });
@@ -11151,62 +10805,6 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
     }
   });
 
-  app.post("/api/screener/jobs/:id/repair", requireAuth, async (req, res) => {
-    try {
-      const jobId = Number(req.params.id);
-      const job = await storage.getScreenerJob(jobId);
-      if (!job) return res.status(404).json({ message: "Job not found" });
-      if (!job.questionsSchema || !job.questionsSchema.length) {
-        return res.status(400).json({ message: "Job has no questions schema" });
-      }
-
-      const allApplicants = await storage.getScreenerApplicants(jobId);
-      const schema = job.questionsSchema;
-      const headers = schema.map((q: any) => q.question);
-      let repaired = 0;
-      const changes: any[] = [];
-
-      for (const applicant of allApplicants) {
-        if (!applicant.rawRowText) continue;
-        const values = applicant.rawRowText.split("\t");
-        const { answersJson, normalizedFields } = buildNormalizedFromRow(headers, values, schema);
-
-        const oldNf = applicant.normalizedFields as any || {};
-        const changedFields: string[] = [];
-        for (const key of Object.keys(normalizedFields)) {
-          if (oldNf[key] !== normalizedFields[key]) changedFields.push(key);
-        }
-        for (const key of Object.keys(oldNf)) {
-          if (!(key in normalizedFields)) changedFields.push(key);
-        }
-
-        if (changedFields.length > 0) {
-          await storage.updateScreenerApplicant(applicant.id, {
-            answersJson,
-            normalizedFields,
-          });
-          repaired++;
-          changes.push({
-            id: applicant.id,
-            name: normalizedFields.name || oldNf.name || "Unknown",
-            changedFields,
-          });
-        }
-      }
-
-      res.json({
-        status: "repaired",
-        totalApplicants: allApplicants.length,
-        repairedCount: repaired,
-        skippedNoRawData: allApplicants.filter(a => !a.rawRowText).length,
-        changes: changes.slice(0, 50),
-      });
-    } catch (error: any) {
-      console.error("[Screener Repair Error]", error);
-      res.status(500).json({ message: error.message });
-    }
-  });
-
   app.get("/api/screener/jobs/:id/applicants", requireAuth, async (req, res) => {
     try {
       const jobId = Number(req.params.id);
@@ -11216,10 +10814,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
       if (req.query.minRating) filters.minRating = Number(req.query.minRating);
       if (req.query.maxRating) filters.maxRating = Number(req.query.maxRating);
       if (req.query.location) filters.location = req.query.location;
-      if (req.query.state) filters.state = req.query.state;
       if (req.query.gender) filters.gender = req.query.gender;
-      if (req.query.ageMin) filters.ageMin = Number(req.query.ageMin);
-      if (req.query.ageMax) filters.ageMax = Number(req.query.ageMax);
       if (req.query.search) filters.search = req.query.search;
       const applicants = await storage.getScreenerApplicants(jobId, filters);
       res.json(applicants);
@@ -11236,10 +10831,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
       if (req.query.minRating) filters.minRating = Number(req.query.minRating);
       if (req.query.maxRating) filters.maxRating = Number(req.query.maxRating);
       if (req.query.location) filters.location = req.query.location;
-      if (req.query.state) filters.state = req.query.state;
       if (req.query.gender) filters.gender = req.query.gender;
-      if (req.query.ageMin) filters.ageMin = Number(req.query.ageMin);
-      if (req.query.ageMax) filters.ageMax = Number(req.query.ageMax);
       if (req.query.search) filters.search = req.query.search;
       const applicants = await storage.getAllScreenerApplicants(filters);
       res.json(applicants);
@@ -11326,23 +10918,13 @@ async function scoreApplicantsInBackground(jobId: number, applicantIds: number[]
       return;
     }
 
-    const job = await storage.getScreenerJob(jobId);
-    const fileUrlQuestions = new Set(
-      (job?.questionsSchema as any[] || [])
-        .filter((q: any) => q.fieldType === "file_url")
-        .map((q: any) => q.question)
-    );
-
     for (const id of applicantIds) {
       try {
         const applicant = await storage.getScreenerApplicant(id);
         if (!applicant) continue;
 
         const answersText = Object.entries(applicant.answersJson || {})
-          .map(([q, a]) => {
-            const answerVal = fileUrlQuestions.has(q) ? "[File attachment provided]" : a;
-            return `Q: ${q}\nA: ${answerVal}`;
-          })
+          .map(([q, a]) => `Q: ${q}\nA: ${a}`)
           .join("\n\n");
 
         const systemPrompt = `You are an HR application screener. Score this applicant 1-10 based on the following rubric.
