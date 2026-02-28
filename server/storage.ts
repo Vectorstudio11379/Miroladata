@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { eq, and, sql, desc, asc, count, or } from "drizzle-orm";
+import { eq, and, sql, desc, asc, count, or, inArray } from "drizzle-orm";
 import {
   users, sections, tables, rows, screeningRules, columnMappings, permissions, accountRequests,
   collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords, cleaningAccounts,
@@ -463,6 +463,7 @@ export interface IStorage {
   createHrInterview(data: InsertHrInterview): Promise<HrInterview>;
   getHrInterviews(): Promise<HrInterview[]>;
   getHrInterview(id: number): Promise<HrInterview | undefined>;
+  getHrInterviewsByStatus(statuses: string[]): Promise<HrInterview[]>;
   updateHrInterview(id: number, data: Partial<HrInterview>): Promise<HrInterview | undefined>;
   deleteHrInterview(id: number): Promise<void>;
 
@@ -2448,6 +2449,10 @@ export class DatabaseStorage implements IStorage {
   async getHrInterview(id: number): Promise<HrInterview | undefined> {
     const [interview] = await db.select().from(hrInterviews).where(eq(hrInterviews.id, id));
     return interview;
+  }
+
+  async getHrInterviewsByStatus(statuses: string[]): Promise<HrInterview[]> {
+    return db.select().from(hrInterviews).where(inArray(hrInterviews.aiStatus, statuses)).orderBy(desc(hrInterviews.createdAt));
   }
 
   async updateHrInterview(id: number, data: Partial<HrInterview>): Promise<HrInterview | undefined> {

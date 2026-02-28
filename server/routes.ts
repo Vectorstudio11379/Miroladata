@@ -10277,6 +10277,108 @@ ${signature}`;
     }
   });
 
+  async function processHrInterviewAI(interviewId: number, maxRetries = 3): Promise<void> {
+    const interview = await storage.getHrInterview(interviewId);
+    if (!interview) throw new Error(`Interview ${interviewId} not found`);
+
+    await storage.updateHrInterview(interviewId, { aiStatus: "processing", aiError: null });
+
+    const tmpDir = path.join(process.cwd(), "uploads", "hr-interviews");
+    if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+
+    let lastError: Error | null = null;
+
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      const localPath = path.join(tmpDir, `${randomUUID().slice(0, 8)}_${interview.filename}`);
+      try {
+        console.log(`[HR Interviews] AI processing attempt ${attempt}/${maxRetries} for interview ${interviewId}`);
+
+        const videoResult = await videoStorage.getHrVideoStream(interview.filename);
+        if (!videoResult) throw new Error("Could not retrieve uploaded video from Object Storage");
+
+        await new Promise<void>((resolve, reject) => {
+          const ws = fs.createWriteStream(localPath);
+          (videoResult.stream as any).pipe(ws);
+          ws.on("finish", resolve);
+          ws.on("error", reject);
+        });
+
+        const transcript = await transcribeAudioFile(localPath);
+        try { fs.unlinkSync(localPath); } catch {}
+
+        const summaryResponse = await openai.chat.completions.create({
+          model: "gpt-5.2",
+          messages: [
+            {
+              role: "system",
+              content: `You are an HR interview analyst. Given an interview transcription, provide a comprehensive summary covering:
+
+CANDIDATE ASSESSMENT:
+• Communication skills and professionalism
+• Relevant experience and qualifications discussed
+• Strengths demonstrated during the interview
+• Areas of concern or weakness noted
+
+KEY DISCUSSION POINTS:
+• Main topics and questions covered
+• Notable answers or responses from the candidate
+• Salary/compensation expectations if mentioned
+• Availability and start date if discussed
+
+RECOMMENDATION:
+• Overall impression and hiring recommendation
+• Suggested follow-up questions or next steps
+
+Be concise but thorough. Focus on information useful for hiring decisions.`
+            },
+            {
+              role: "user",
+              content: `Here is the interview transcription:\n\n${transcript}`
+            }
+          ],
+          max_completion_tokens: 2048,
+        });
+
+        const aiSummary = summaryResponse.choices[0]?.message?.content || "Summary generation failed.";
+
+        await storage.updateHrInterview(interviewId, {
+          transcript,
+          aiSummary,
+          aiStatus: "completed",
+          aiError: null,
+        });
+        console.log(`[HR Interviews] AI processing completed for interview ${interviewId}`);
+        return;
+      } catch (err: any) {
+        lastError = err;
+        try { fs.unlinkSync(localPath); } catch {}
+        console.error(`[HR Interviews] AI attempt ${attempt}/${maxRetries} failed for interview ${interviewId}:`, err.message);
+
+        const isTransient = err.message?.includes("ECONNRESET") ||
+          err.message?.includes("ETIMEDOUT") ||
+          err.message?.includes("rate limit") ||
+          err.message?.includes("429") ||
+          err.message?.includes("503") ||
+          err.message?.includes("502");
+
+        if (attempt < maxRetries && isTransient) {
+          const delay = Math.pow(2, attempt) * 1000;
+          console.log(`[HR Interviews] Retrying in ${delay}ms...`);
+          await new Promise(resolve => setTimeout(resolve, delay));
+        } else if (attempt >= maxRetries || !isTransient) {
+          break;
+        }
+      }
+    }
+
+    const errorMsg = lastError?.message || "Unknown error";
+    await storage.updateHrInterview(interviewId, {
+      aiStatus: "failed",
+      aiError: errorMsg,
+    }).catch(() => {});
+    console.error(`[HR Interviews] AI processing failed for interview ${interviewId}: ${errorMsg}`);
+  }
+
   app.post("/api/hr-interviews", requireAuth, hrVideoUpload.single("video"), async (req: Request, res: Response) => {
     try {
       if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
@@ -10318,74 +10420,7 @@ ${signature}`;
         aiSummary: null,
       });
 
-      (async () => {
-        try {
-          await storage.updateHrInterview(interview.id, { aiStatus: "processing" });
-
-          const tmpDir = path.join(process.cwd(), "uploads", "hr-interviews");
-          if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
-          const localPath = path.join(tmpDir, filename);
-
-          const videoResult = await videoStorage.getHrVideoStream(filename);
-          if (!videoResult) throw new Error("Could not retrieve uploaded video for transcription");
-
-          await new Promise<void>((resolve, reject) => {
-            const ws = fs.createWriteStream(localPath);
-            (videoResult.stream as any).pipe(ws);
-            ws.on("finish", resolve);
-            ws.on("error", reject);
-          });
-
-          const transcript = await transcribeAudioFile(localPath);
-
-          try { fs.unlinkSync(localPath); } catch {}
-
-          const summaryResponse = await openai.chat.completions.create({
-            model: "gpt-5.2",
-            messages: [
-              {
-                role: "system",
-                content: `You are an HR interview analyst. Given an interview transcription, provide a comprehensive summary covering:
-
-CANDIDATE ASSESSMENT:
-• Communication skills and professionalism
-• Relevant experience and qualifications discussed
-• Strengths demonstrated during the interview
-• Areas of concern or weakness noted
-
-KEY DISCUSSION POINTS:
-• Main topics and questions covered
-• Notable answers or responses from the candidate
-• Salary/compensation expectations if mentioned
-• Availability and start date if discussed
-
-RECOMMENDATION:
-• Overall impression and hiring recommendation
-• Suggested follow-up questions or next steps
-
-Be concise but thorough. Focus on information useful for hiring decisions.`
-              },
-              {
-                role: "user",
-                content: `Here is the interview transcription:\n\n${transcript}`
-              }
-            ],
-            max_completion_tokens: 2048,
-          });
-
-          const aiSummary = summaryResponse.choices[0]?.message?.content || "Summary generation failed.";
-
-          await storage.updateHrInterview(interview.id, {
-            transcript,
-            aiSummary,
-            aiStatus: "completed",
-          });
-          console.log(`[HR Interviews] AI processing completed for interview ${interview.id}`);
-        } catch (err: any) {
-          console.error(`[HR Interviews] AI processing failed for interview ${interview.id}:`, err.message);
-          await storage.updateHrInterview(interview.id, { aiStatus: "failed" }).catch(() => {});
-        }
-      })();
+      processHrInterviewAI(interview.id).catch(() => {});
 
       res.status(201).json(interview);
     } catch (err: any) {
@@ -10459,6 +10494,55 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
     } catch (err: any) {
       console.error("[HR Interviews] Delete error:", err.message);
       res.status(500).json({ message: "Failed to delete interview" });
+    }
+  });
+
+  app.post("/api/hr-interviews/:id/reprocess", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
+        return res.status(403).json({ message: "No access to HR Interviews" });
+      }
+      const id = parseInt(req.params.id);
+      const interview = await storage.getHrInterview(id);
+      if (!interview) return res.status(404).json({ message: "Interview not found" });
+
+      if (interview.aiStatus === "processing") {
+        return res.status(409).json({ message: "AI processing is already in progress" });
+      }
+
+      processHrInterviewAI(id).catch(() => {});
+      res.json({ message: "AI reprocessing started", interviewId: id });
+    } catch (err: any) {
+      console.error("[HR Interviews] Reprocess error:", err.message);
+      res.status(500).json({ message: "Failed to start reprocessing" });
+    }
+  });
+
+  app.post("/api/hr-interviews/reprocess-all-failed", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await checkVirtualSectionAccess(req.session.userId!, "ADMIN", "hr_interviews", "EDIT"))) {
+        return res.status(403).json({ message: "No access to HR Interviews" });
+      }
+      const failed = await storage.getHrInterviewsByStatus(["failed", "pending"]);
+      if (failed.length === 0) {
+        return res.json({ message: "No failed interviews to reprocess", count: 0 });
+      }
+
+      (async () => {
+        for (const interview of failed) {
+          try {
+            await processHrInterviewAI(interview.id);
+          } catch (err: any) {
+            console.error(`[HR Interviews] Reprocess-all failed for interview ${interview.id}:`, err.message);
+          }
+        }
+        console.log(`[HR Interviews] Reprocess-all completed for ${failed.length} interviews`);
+      })();
+
+      res.json({ message: `Reprocessing started for ${failed.length} interviews`, count: failed.length });
+    } catch (err: any) {
+      console.error("[HR Interviews] Reprocess-all error:", err.message);
+      res.status(500).json({ message: "Failed to start reprocessing" });
     }
   });
 
@@ -10616,73 +10700,7 @@ Be concise but thorough. Focus on information useful for hiring decisions.`
         aiSummary: null,
       });
 
-      (async () => {
-        try {
-          await storage.updateHrInterview(interview.id, { aiStatus: "processing" });
-
-          const aiTmpDir = path.join(process.cwd(), "uploads", "hr-interviews");
-          if (!fs.existsSync(aiTmpDir)) fs.mkdirSync(aiTmpDir, { recursive: true });
-          const localPath = path.join(aiTmpDir, filename);
-
-          const videoResult = await videoStorage.getHrVideoStream(filename);
-          if (!videoResult) throw new Error("Could not retrieve uploaded video for transcription");
-
-          await new Promise<void>((resolve, reject) => {
-            const ws = fs.createWriteStream(localPath);
-            (videoResult.stream as any).pipe(ws);
-            ws.on("finish", resolve);
-            ws.on("error", reject);
-          });
-
-          const transcript = await transcribeAudioFile(localPath);
-          try { fs.unlinkSync(localPath); } catch {}
-
-          const summaryResponse = await openai.chat.completions.create({
-            model: "gpt-5.2",
-            messages: [
-              {
-                role: "system",
-                content: `You are an HR interview analyst. Given an interview transcription, provide a comprehensive summary covering:
-
-CANDIDATE ASSESSMENT:
-• Communication skills and professionalism
-• Relevant experience and qualifications discussed
-• Strengths demonstrated during the interview
-• Areas of concern or weakness noted
-
-KEY DISCUSSION POINTS:
-• Main topics and questions covered
-• Notable answers or responses from the candidate
-• Salary/compensation expectations if mentioned
-• Availability and start date if discussed
-
-RECOMMENDATION:
-• Overall impression and hiring recommendation
-• Suggested follow-up questions or next steps
-
-Be concise but thorough. Focus on information useful for hiring decisions.`
-              },
-              {
-                role: "user",
-                content: `Here is the interview transcription:\n\n${transcript}`
-              }
-            ],
-            max_completion_tokens: 2048,
-          });
-
-          const aiSummary = summaryResponse.choices[0]?.message?.content || "Summary generation failed.";
-
-          await storage.updateHrInterview(interview.id, {
-            transcript,
-            aiSummary,
-            aiStatus: "completed",
-          });
-          console.log(`[HR Interviews] AI processing completed for chunked interview ${interview.id}`);
-        } catch (err: any) {
-          console.error(`[HR Interviews] AI processing failed for chunked interview ${interview.id}:`, err.message);
-          await storage.updateHrInterview(interview.id, { aiStatus: "failed" }).catch(() => {});
-        }
-      })();
+      processHrInterviewAI(interview.id).catch(() => {});
 
       res.status(201).json(interview);
     } catch (err: any) {

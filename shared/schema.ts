@@ -1403,11 +1403,12 @@ export const hrInterviews = pgTable("hr_interviews", {
   transcript: text("transcript"),
   aiSummary: text("ai_summary"),
   aiStatus: text("ai_status").default("pending").notNull(),
+  aiError: text("ai_error"),
   uploadedById: integer("uploaded_by_id").references(() => users.id).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export const insertHrInterviewSchema = createInsertSchema(hrInterviews).omit({ id: true, createdAt: true, aiStatus: true });
+export const insertHrInterviewSchema = createInsertSchema(hrInterviews).omit({ id: true, createdAt: true, aiStatus: true, aiError: true });
 export type HrInterview = typeof hrInterviews.$inferSelect;
 export type InsertHrInterview = z.infer<typeof insertHrInterviewSchema>;
 
