@@ -498,6 +498,7 @@ export default function PartnerQuestionnaire() {
               </FormField>
               <FormField label="Main Phone" required error={fieldErrors.has("mainPhone")}>
                 <Input value={form.mainPhone} onChange={e => update("mainPhone", e.target.value)} placeholder="(555) 123-4567" className={inputStyles} data-testid="input-main-phone" />
+                <p className="text-red-500 font-bold text-sm mt-1" data-testid="text-sms-warning">MAKE SURE THIS IS A NUMBER THAT CAN RECEIVE SMS</p>
               </FormField>
               <FormField label="Mailing Address" required error={fieldErrors.has("mailingAddress")}>
                 <AddressAutocomplete

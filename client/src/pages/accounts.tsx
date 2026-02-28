@@ -440,11 +440,29 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
   const totalProfit = totalRevenue - totalLabor;
   const grossProfitMargin = totalRevenue > 0 ? ((totalProfit / totalRevenue) * 100).toFixed(1) : "0.0";
   const activeCount = (accounts || []).filter(a => a.status === "active").length;
+  const [sortBy, setSortBy] = useState("date-asc");
 
   const sortedAccounts = [...(accounts || [])].sort((a, b) => {
-    const dateA = a.startDate ? new Date(a.startDate).getTime() : Infinity;
-    const dateB = b.startDate ? new Date(b.startDate).getTime() : Infinity;
-    return dateA - dateB;
+    switch (sortBy) {
+      case "date-desc": {
+        const dateA = a.startDate ? new Date(a.startDate).getTime() : -Infinity;
+        const dateB = b.startDate ? new Date(b.startDate).getTime() : -Infinity;
+        return dateB - dateA;
+      }
+      case "name-asc":
+        return (a.facilityName || "").localeCompare(b.facilityName || "");
+      case "name-desc":
+        return (b.facilityName || "").localeCompare(a.facilityName || "");
+      case "revenue-desc":
+        return parseMoney(b.grossRevenue) - parseMoney(a.grossRevenue);
+      case "revenue-asc":
+        return parseMoney(a.grossRevenue) - parseMoney(b.grossRevenue);
+      default: {
+        const dateA = a.startDate ? new Date(a.startDate).getTime() : Infinity;
+        const dateB = b.startDate ? new Date(b.startDate).getTime() : Infinity;
+        return dateA - dateB;
+      }
+    }
   });
 
   return (
@@ -457,10 +475,25 @@ function AccountListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id
           </h1>
           <p className="text-muted-foreground mt-1">Manage your cleaning accounts and track financials</p>
         </div>
-        <Button onClick={onAdd} data-testid="button-add-account">
-          <Plus className="w-4 h-4 mr-2" />
-          Add Account
-        </Button>
+        <div className="flex items-center gap-2">
+          <Select value={sortBy} onValueChange={setSortBy}>
+            <SelectTrigger className="w-[200px]" data-testid="select-sort-accounts">
+              <SelectValue placeholder="Sort by..." />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="date-asc">Start Date (Oldest First)</SelectItem>
+              <SelectItem value="date-desc">Start Date (Newest First)</SelectItem>
+              <SelectItem value="name-asc">Name (A-Z)</SelectItem>
+              <SelectItem value="name-desc">Name (Z-A)</SelectItem>
+              <SelectItem value="revenue-desc">Revenue (High to Low)</SelectItem>
+              <SelectItem value="revenue-asc">Revenue (Low to High)</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button onClick={onAdd} data-testid="button-add-account">
+            <Plus className="w-4 h-4 mr-2" />
+            Add Account
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
