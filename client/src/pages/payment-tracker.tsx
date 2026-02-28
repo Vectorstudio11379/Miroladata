@@ -126,6 +126,7 @@ export default function PaymentTrackerPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [duplicateWarning, setDuplicateWarning] = useState<{ matches: any[] } | null>(null);
   const [pendingPayment, setPendingPayment] = useState<any>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [filterCategory, setFilterCategory] = useState<string>("all");
   const [filterRecipient, setFilterRecipient] = useState<string>("all");
   const [searchTerm, setSearchTerm] = useState("");
@@ -208,11 +209,13 @@ export default function PaymentTrackerPage() {
       return res.json();
     },
     onSuccess: () => {
+      setIsSubmitting(false);
       invalidateAllPaymentQueries();
       toast({ title: "Payment logged successfully" });
       resetForm();
     },
     onError: (err: any) => {
+      setIsSubmitting(false);
       toast({ title: "Error", description: err.message, variant: "destructive" });
     },
   });
@@ -331,6 +334,8 @@ export default function PaymentTrackerPage() {
   }
 
   async function handleSubmit() {
+    if (isSubmitting || createMutation.isPending) return;
+
     if (!amount || !reason || !date || !category) {
       toast({ title: "Missing fields", description: "Fill in amount, reason, category, and date", variant: "destructive" });
       return;
@@ -358,6 +363,7 @@ export default function PaymentTrackerPage() {
       return;
     }
 
+    setIsSubmitting(true);
     const paymentData = buildPaymentData();
 
     try {
@@ -376,9 +382,13 @@ export default function PaymentTrackerPage() {
       if (dupCheck.isDuplicate && dupCheck.matches.length > 0) {
         setPendingPayment(paymentData);
         setDuplicateWarning({ matches: dupCheck.matches });
+        setIsSubmitting(false);
         return;
       }
-    } catch {
+    } catch (err: any) {
+      toast({ title: "Error checking for duplicates", description: err.message || "Please try again", variant: "destructive" });
+      setIsSubmitting(false);
+      return;
     }
 
     createMutation.mutate(paymentData);
@@ -1411,8 +1421,8 @@ export default function PaymentTrackerPage() {
               />
             </div>
 
-            <Button onClick={handleSubmit} className="w-full" disabled={createMutation.isPending} data-testid="button-submit-payment">
-              {createMutation.isPending ? "Saving..." : "Log Payment"}
+            <Button onClick={handleSubmit} className="w-full" disabled={isSubmitting || createMutation.isPending} data-testid="button-submit-payment">
+              {(isSubmitting || createMutation.isPending) ? "Saving..." : "Log Payment"}
             </Button>
           </div>
         </DialogContent>

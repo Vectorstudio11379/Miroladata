@@ -8337,6 +8337,24 @@ ${signature}`;
           return res.status(400).json({ message: "Former team member not found" });
         }
       }
+
+      const existingPayments = await storage.getNigerianPayments({ paymentRegion: region });
+      const exactDuplicate = existingPayments.find(p => {
+        if (p.amount !== Number(amount)) return false;
+        if (p.date !== String(date)) return false;
+        if (p.recipientType !== rt) return false;
+        if (rt === "team_member" && region === "nigerian") return p.teamMemberId === Number(teamMemberId);
+        if (rt === "team_member" && region === "us") return p.userId === Number(userId);
+        if (rt === "employee") return p.userId === Number(userId);
+        if (rt === "partner") return p.partnerId === Number(partnerId);
+        if (rt === "former_team_member") return p.formerTeamMemberId === Number(formerTeamMemberId);
+        if (rt === "outsider" || rt === "project_work" || rt === "misc") return p.outsiderName?.toLowerCase() === String(outsiderName).toLowerCase();
+        return false;
+      });
+      if (exactDuplicate) {
+        return res.status(409).json({ message: "Duplicate payment: a payment with the same recipient, amount, and date already exists" });
+      }
+
       const payment = await storage.createNigerianPayment({
         paymentRegion: region,
         recipientType: rt,
@@ -8366,6 +8384,9 @@ ${signature}`;
 
       res.json(payment);
     } catch (err: any) {
+      if (err.code === '23505' || err.message?.includes('unique') || err.message?.includes('duplicate key')) {
+        return res.status(409).json({ message: "Duplicate payment: a payment with the same recipient, amount, and date already exists" });
+      }
       res.status(500).json({ message: err.message });
     }
   });
