@@ -195,6 +195,10 @@ export async function generateProposalPdf(
       overviewItems.push(["MAIN POINT OF CONTACT PHONE NO:", walkthrough.pocPhone]);
     }
 
+    if (walkthrough.clientEmail) {
+      overviewItems.push(["CLIENT EMAIL:", walkthrough.clientEmail]);
+    }
+
     for (const [label, value] of overviewItems) {
       page.drawText(sanitizeText(label), { x: MARGIN_LEFT, y, size: 11, font: bold, color: DARK_GRAY });
       y -= 18;

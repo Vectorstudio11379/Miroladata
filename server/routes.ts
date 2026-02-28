@@ -3404,6 +3404,15 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/sales/assignable-users", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const allUsers = await storage.getAllUsers();
+      res.json(allUsers.map(u => ({ id: u.id, username: u.username })));
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // =================== SALESPERSON PROFILES ===================
 
   app.get("/api/sales/profiles", requireAuth, async (req: Request, res: Response) => {

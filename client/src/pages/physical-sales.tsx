@@ -442,6 +442,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
       pocTitle: editData?.pocTitle || "",
       pocPhone: editData?.pocPhone || "",
       pocEmail: editData?.pocEmail || "",
+      clientEmail: editData?.clientEmail || "",
       facilitySchedule: editData?.facilitySchedule || "",
       cleaningSchedule: (editData?.cleaningSchedule as CleaningScheduleEntry[] | null) || [] as CleaningScheduleEntry[],
       customSchedule: editData?.customSchedule || "",
@@ -496,7 +497,11 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
 
   const { data: allProfiles } = useQuery<SalespersonProfile[]>({
     queryKey: ["/api/sales/profiles"],
-    enabled: isAdmin,
+  });
+
+  const { data: allUsers } = useQuery<{id: number, username: string}[]>({
+    queryKey: ["/api/sales/assignable-users"],
+    enabled: !allProfiles || allProfiles.length === 0,
   });
 
   const updateForm = (key: string, value: string) => {
@@ -577,7 +582,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
               clearDraft();
               setForm({
                 facilityName: "", facilityAddress: "", facilityCity: "", facilityState: "", facilityZip: "",
-                pocName: "", pocTitle: "", pocPhone: "", pocEmail: "",
+                pocName: "", pocTitle: "", pocPhone: "", pocEmail: "", clientEmail: "",
                 facilitySchedule: "", cleaningSchedule: [] as CleaningScheduleEntry[], customSchedule: "", useCustomSchedule: false,
                 pcaSummary: "", priceQuote: "", quoteDetails: "", quotes: [{label: "", amount: 0}],
                 meetingDate: "", internalNotes: "", status: "draft",
@@ -594,25 +599,31 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
       </div>
 
       <form onSubmit={e => { e.preventDefault(); saveMutation.mutate(); }} className="space-y-6 max-w-4xl">
-        {isAdmin && allProfiles && allProfiles.length > 0 && (
-          <Card>
-            <CardHeader><CardTitle className="text-lg flex items-center gap-2"><User className="w-5 h-5" /> Assigned Salesperson</CardTitle></CardHeader>
-            <CardContent>
-              <Select value={form.salespersonUserId} onValueChange={v => updateForm("salespersonUserId", v)}>
-                <SelectTrigger data-testid="select-salesperson">
-                  <SelectValue placeholder="Select a salesperson..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {allProfiles.map(p => (
+        <Card>
+          <CardHeader><CardTitle className="text-lg flex items-center gap-2"><User className="w-5 h-5" /> Assigned Salesperson</CardTitle></CardHeader>
+          <CardContent>
+            <Select value={form.salespersonUserId} onValueChange={v => updateForm("salespersonUserId", v)}>
+              <SelectTrigger data-testid="select-salesperson">
+                <SelectValue placeholder="Select a salesperson..." />
+              </SelectTrigger>
+              <SelectContent>
+                {allProfiles && allProfiles.length > 0 ? (
+                  allProfiles.map(p => (
                     <SelectItem key={p.userId} value={p.userId.toString()} data-testid={`select-salesperson-option-${p.userId}`}>
                       {p.fullName}{p.phone ? ` (${p.phone})` : ""}
                     </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </CardContent>
-          </Card>
-        )}
+                  ))
+                ) : allUsers && allUsers.length > 0 ? (
+                  allUsers.map(u => (
+                    <SelectItem key={u.id} value={u.id.toString()} data-testid={`select-salesperson-option-${u.id}`}>
+                      {u.username}
+                    </SelectItem>
+                  ))
+                ) : null}
+              </SelectContent>
+            </Select>
+          </CardContent>
+        </Card>
 
         <Card>
           <CardHeader><CardTitle className="text-lg flex items-center gap-2"><Building2 className="w-5 h-5" /> Facility Information</CardTitle></CardHeader>
@@ -674,6 +685,10 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
                 <Label>POC Email</Label>
                 <Input value={form.pocEmail} onChange={e => updateForm("pocEmail", e.target.value)} data-testid="input-poc-email" />
               </div>
+            </div>
+            <div className="space-y-2 pt-2 border-t border-border/50">
+              <Label>Client Email (for sending proposal)</Label>
+              <Input type="email" value={form.clientEmail} onChange={e => updateForm("clientEmail", e.target.value)} placeholder="Email address to send the proposal to" data-testid="input-client-email" />
             </div>
           </CardContent>
         </Card>
