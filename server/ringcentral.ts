@@ -338,7 +338,8 @@ export function processWebhookTelephonyEvent(userId: number, body: any): ActiveC
 
   if (!ownParty) return null;
 
-  const partyStatus = ownParty.status?.code || ownParty.status;
+  const rawStatus = ownParty.status;
+  const partyStatus = typeof rawStatus === "object" && rawStatus !== null ? (rawStatus.code || rawStatus.reason || "Unknown") : (rawStatus || "Unknown");
   const partyId = ownParty.id;
   const direction = ownParty.direction || "Outbound";
   const fromNum = ownParty.from?.phoneNumber || ownParty.from?.name || "";
@@ -562,29 +563,43 @@ export async function syncCallLogs(userId: number, daysBack: number = 7): Promis
     throw err;
   }
 
-  if (!data || !Array.isArray(data.records)) {
+  if (!data || !data.records || !Array.isArray(data.records)) {
     console.log(`[RC SYNC] syncCallLogs: no records returned for user ${userId} (${Date.now() - start}ms)`);
     return 0;
   }
 
-  const [allSetters, allAccounts, allPartners] = await Promise.all([
-    db.select({ id: salesAppointmentMembers.id, phone: salesAppointmentMembers.phone }).from(salesAppointmentMembers),
-    db.select({ id: cleaningAccounts.id, facilityPhone: cleaningAccounts.facilityPhone }).from(cleaningAccounts),
-    db.select({ id: partners.id, phone: partners.phone }).from(partners),
-  ]);
+  const records = data.records.filter((r: any) => r != null);
+  if (records.length === 0) {
+    console.log(`[RC SYNC] syncCallLogs: all records were null for user ${userId} (${Date.now() - start}ms)`);
+    return 0;
+  }
+
+  let allSetters: any[] = [], allAccounts: any[] = [], allPartners: any[] = [];
+  try {
+    [allSetters, allAccounts, allPartners] = await Promise.all([
+      db.select({ id: salesAppointmentMembers.id, phone: salesAppointmentMembers.phone }).from(salesAppointmentMembers),
+      db.select({ id: cleaningAccounts.id, facilityPhone: cleaningAccounts.facilityPhone }).from(cleaningAccounts),
+      db.select({ id: partners.id, phone: partners.phone }).from(partners),
+    ]);
+  } catch (dbErr: any) {
+    console.error(`[RC SYNC] syncCallLogs: DB lookup failed for user ${userId}: ${dbErr.message}`);
+  }
 
   const setterPhoneMap = new Map<string, number>();
-  for (const s of allSetters) {
+  for (const s of (allSetters || [])) {
+    if (!s?.phone) continue;
     const norm = normalizePhone(s.phone);
     if (norm) setterPhoneMap.set(norm, s.id);
   }
   const accountPhoneMap = new Map<string, number>();
-  for (const a of allAccounts) {
+  for (const a of (allAccounts || [])) {
+    if (!a?.facilityPhone) continue;
     const norm = normalizePhone(a.facilityPhone);
     if (norm) accountPhoneMap.set(norm, a.id);
   }
   const partnerPhoneMap = new Map<string, number>();
-  for (const p of allPartners) {
+  for (const p of (allPartners || [])) {
+    if (!p?.phone) continue;
     const norm = normalizePhone(p.phone);
     if (norm) partnerPhoneMap.set(norm, p.id);
   }
@@ -599,7 +614,7 @@ export async function syncCallLogs(userId: number, daysBack: number = 7): Promis
 
   let synced = 0;
 
-  for (const record of data.records) {
+  for (const record of records) {
     const rcCallId = record.id?.toString();
     if (!rcCallId) continue;
 
@@ -657,7 +672,7 @@ export async function syncCallLogs(userId: number, daysBack: number = 7): Promis
     }
   }
 
-  console.log(`[RC SYNC] syncCallLogs completed for user ${userId}: ${synced} new records from ${data.records.length} total (${Date.now() - start}ms)`);
+  console.log(`[RC SYNC] syncCallLogs completed for user ${userId}: ${synced} new records from ${records.length} total (${Date.now() - start}ms)`);
   return synced;
 }
 

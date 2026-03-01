@@ -546,6 +546,7 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
   const [mutePending, setMutePending] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const durationRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const sseActiveRef = useRef(false);
 
   useEffect(() => {
     fetch("/api/ringcentral/active-call", { credentials: "include" })
@@ -575,11 +576,12 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
 
   const handleCallStateEvent = useCallback((data: any) => {
     if (!data || !data.telephonySessionId) return;
+    sseActiveRef.current = true;
 
     if (data.status === "Disconnected" || data.status === "Gone") {
       setActiveCall(null);
       setCallStatus("Call ended");
-      if (pollRef.current) clearInterval(pollRef.current);
+      if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
       setTimeout(() => { setCallStatus(null); setSessionId(null); }, 3000);
       return;
     }
@@ -587,9 +589,9 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
     setActiveCall(data);
     if (data.status === "Answered") {
       setCallStatus("Connected");
-      if (pollRef.current) clearInterval(pollRef.current);
+      if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
     } else if (data.status === "Proceeding") {
-      setCallStatus("Ringing...");
+      setCallStatus("Connecting to recipient...");
     } else if (data.status === "Setup") {
       setCallStatus("Setting up call...");
     } else if (data.status === "Hold") {
@@ -606,50 +608,97 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
     };
   }, []);
 
-  const pollCallStatus = (sid: string) => {
-    if (pollRef.current) clearInterval(pollRef.current);
+  const stopPolling = useCallback(() => {
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+  }, []);
+
+  const endCall = useCallback((message: string, isError = false) => {
+    stopPolling();
+    setCallStatus(message);
+    if (isError) {
+      toast({ title: "Call Error", description: message, variant: "destructive" });
+    }
+    setTimeout(() => { setCallStatus(null); setSessionId(null); setActiveCall(null); }, 3000);
+  }, [stopPolling, toast]);
+
+  const pollCallStatus = useCallback((sid: string) => {
+    stopPolling();
+    sseActiveRef.current = false;
     let pollCount = 0;
+    let lastStateChange = Date.now();
+    let lastStatus = "";
+
     pollRef.current = setInterval(async () => {
       pollCount++;
+
       if (pollCount > 90) {
-        clearInterval(pollRef.current!);
-        setCallStatus(null);
-        setSessionId(null);
+        endCall("Call timed out");
         return;
       }
+
+      if (sseActiveRef.current) return;
+
       try {
         const res = await fetch(`/api/ringcentral/ring-out/${sid}/status`, { credentials: "include" });
-        if (!res.ok) { clearInterval(pollRef.current!); setCallStatus(null); return; }
+        if (!res.ok) { endCall("Call failed"); return; }
         const data = await res.json();
+        const overallStatus = data?.status?.callStatus;
         const callerStatus = data?.status?.callerStatus;
         const calleeStatus = data?.status?.calleeStatus;
-        if (callerStatus === "InProgress" && calleeStatus === "InProgress") {
+
+        const currentStatus = `${overallStatus}|${callerStatus}|${calleeStatus}`;
+        if (currentStatus !== lastStatus) {
+          lastStatus = currentStatus;
+          lastStateChange = Date.now();
+        } else if (Date.now() - lastStateChange > 60000) {
+          endCall("Call timed out - no response");
+          try { await fetch(`/api/ringcentral/ring-out/${sid}`, { method: "DELETE", credentials: "include" }); } catch {}
+          return;
+        }
+
+        if (overallStatus === "Success" || overallStatus === "NoCall" || overallStatus === "CannotReach") {
+          endCall(overallStatus === "Success" ? "Call completed" : "Call ended");
+          return;
+        }
+
+        const errorStatuses: Record<string, string> = {
+          "RingOutFromThisNumberIsNotSupported": "This 'From' number doesn't support RingOut calling. Try a different number.",
+          "Invalid": "Invalid phone number",
+          "Busy": "Line is busy",
+          "FinishedWithError": "Call failed - please try again",
+          "InternationalDisabled": "International calling is not enabled on this account",
+          "DestinationBlocked": "This number is blocked",
+        };
+
+        for (const [errStatus, errMsg] of Object.entries(errorStatuses)) {
+          if (callerStatus === errStatus || calleeStatus === errStatus) {
+            endCall(callerStatus === errStatus ? errMsg : `Recipient: ${errMsg}`, true);
+            try { await fetch(`/api/ringcentral/ring-out/${sid}`, { method: "DELETE", credentials: "include" }); } catch {}
+            return;
+          }
+        }
+
+        if (callerStatus === "InProgress") {
+          setCallStatus("Ringing your phone...");
+        } else if (callerStatus === "Success" && calleeStatus === "InProgress") {
+          setCallStatus("Connecting to recipient...");
+        } else if (callerStatus === "Success" && calleeStatus === "Success") {
           setCallStatus("Connected");
-        } else if (callerStatus === "InProgress") {
-          setCallStatus("Dialing destination...");
-        } else if (callerStatus === "Success" || calleeStatus === "Success") {
-          setCallStatus("Call completed");
-          clearInterval(pollRef.current!);
-          setTimeout(() => { setCallStatus(null); setSessionId(null); setActiveCall(null); }, 3000);
-        } else if (callerStatus === "NoAnswer" || calleeStatus === "NoAnswer") {
-          setCallStatus("No answer");
-          clearInterval(pollRef.current!);
-          setTimeout(() => { setCallStatus(null); setSessionId(null); setActiveCall(null); }, 3000);
+        } else if (callerStatus === "NoAnswer") {
+          endCall("No answer from your phone");
+          return;
+        } else if (calleeStatus === "NoAnswer") {
+          endCall("Recipient didn't answer");
+          return;
         } else if (callerStatus === "Finished" || calleeStatus === "Finished") {
-          setCallStatus("Call ended");
-          clearInterval(pollRef.current!);
-          setTimeout(() => { setCallStatus(null); setSessionId(null); setActiveCall(null); }, 3000);
-        } else if (callerStatus === "Invalid" || calleeStatus === "Invalid") {
-          setCallStatus("Call failed");
-          clearInterval(pollRef.current!);
-          setTimeout(() => { setCallStatus(null); setSessionId(null); setActiveCall(null); }, 3000);
+          endCall("Call ended");
+          return;
         }
       } catch {
-        clearInterval(pollRef.current!);
-        setCallStatus(null);
+        endCall("Connection error");
       }
     }, 2000);
-  };
+  }, [stopPolling, endCall]);
 
   const callMutation = useMutation({
     mutationFn: async () => {
