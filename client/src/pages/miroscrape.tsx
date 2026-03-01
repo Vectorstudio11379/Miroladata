@@ -454,7 +454,7 @@ export default function MiroscrapePage() {
   const [viewingQueueId, setViewingQueueId] = useState<number | null>(null);
   const [viewingQueueItem, setViewingQueueItem] = useState<QueueItem | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const [concurrency, setConcurrency] = useState(10);
+  const [concurrency, setConcurrency] = useState(3);
   const [resumableJob, setResumableJob] = useState<any>(null);
   const [showZipLogs, setShowZipLogs] = useState(false);
   const [zipLogsData, setZipLogsData] = useState<any>(null);
@@ -967,14 +967,16 @@ export default function MiroscrapePage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value="1">1</SelectItem>
+                        <SelectItem value="2">2</SelectItem>
+                        <SelectItem value="3">3</SelectItem>
                         <SelectItem value="5">5</SelectItem>
                         <SelectItem value="10">10</SelectItem>
                         <SelectItem value="15">15</SelectItem>
                         <SelectItem value="20">20</SelectItem>
-                        <SelectItem value="25">25</SelectItem>
                       </SelectContent>
                     </Select>
-                    <span className="text-xs text-muted-foreground">parallel zip codes</span>
+                    <span className="text-xs text-muted-foreground">parallel zips · use 1 for large jobs (50+)</span>
                   </div>
                   <div className="flex gap-2">
                     <Button

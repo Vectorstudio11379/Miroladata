@@ -101,11 +101,11 @@ function emitProgress(jobId: string, event: ScrapeJobProgress) {
 
 const queueItemJobMap = new Map<string, number>();
 
-const DEFAULT_CONCURRENCY = 5;
-const MAX_CONCURRENCY = 25;
-const MEMORY_WARN_MB = 400;
-const MEMORY_DEGRADE_MB = 500;
-const MEMORY_ABORT_MB = 600;
+const DEFAULT_CONCURRENCY = 3;
+const MAX_CONCURRENCY = 20;
+const MEMORY_WARN_MB = 300;
+const MEMORY_DEGRADE_MB = 400;
+const MEMORY_ABORT_MB = 500;
 const ZIP_TIMEOUT_MS = 120000;
 
 export async function createJob(
@@ -556,6 +556,9 @@ export async function runJob(jobId: string): Promise<void> {
       await Promise.allSettled(
         batch.map((zip, batchIdx) => processZip(zip, i + batchIdx))
       );
+
+      try { global.gc?.(); } catch {}
+      await new Promise(r => setTimeout(r, 1000));
     }
 
     if (job.stopRequested) { await buildPartialResult(); await finishJob(job, "stopped"); return; }

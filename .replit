@@ -19,7 +19,7 @@ PORT = "5000"
 
 [deployment]
 deploymentTarget = "autoscale"
-run = ["node", "./dist/index.cjs"]
+run = ["node", "--expose-gc", "--max-old-space-size=768", "./dist/index.cjs"]
 build = ["npm", "run", "build"]
 publicDir = "dist/public"
 
@@ -41,8 +41,11 @@ author = "agent"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "npm run dev"
+args = "NODE_ENV=development node --expose-gc --max-old-space-size=768 --import tsx/esm server/index.ts"
 waitForPort = 5000
+
+[workflows.workflow.metadata]
+outputType = "webview"
 
 [userenv]
 
