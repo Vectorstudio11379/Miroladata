@@ -1,0 +1,115 @@
+We have a serious production-level stability problem.
+
+Every time I run data curation:
+
+It stops midway.
+
+The entire app becomes unresponsive.
+
+The app does not load for me.
+
+The app does not load for other users.
+
+After some time it eventually comes back.
+
+This only happens when data curation runs.
+
+This means the data curation process is crashing or blocking the main server.
+
+This must be fixed at the architecture level.
+
+DO NOT PATCH SYMPTOMS
+
+Do NOT:
+
+Add small try/catch patches only
+
+Add random delays
+
+Increase timeouts without structural changes
+
+Modify business filtering logic
+
+The filtering logic is fine.
+
+The issue is server stability and architecture.
+
+REQUIRED FIXES
+
+Move data curation into a background job system.
+
+It must NOT run inside the main API request cycle.
+
+It must NOT block the main server thread.
+
+It must NOT freeze the UI.
+
+The app must remain responsive while curation runs.
+
+Implement strict concurrency limits.
+
+No unbounded Promise.all on hundreds of zip codes.
+
+Process in controlled batches (10–20 concurrent max).
+
+Respect Google API rate limits.
+
+Prevent memory overload.
+
+Do NOT store entire batch results in memory.
+
+Save results incrementally to the database after each zip.
+
+Release memory after each zip finishes.
+
+Add timeout + skip logic.
+
+Each zip must have a hard timeout (10–15 seconds).
+
+If a zip fails or stalls, skip it and continue.
+
+One failed zip must NEVER freeze the entire job.
+
+Add global error handling.
+
+Catch unhandled promise rejections.
+
+Catch fatal exceptions.
+
+Prevent server crash.
+
+If job fails, only the job fails — not the entire server.
+
+Add logging to diagnose the root cause.
+
+Log memory usage during curation.
+
+Log CPU spikes.
+
+Log number of concurrent API calls.
+
+Log exact zip where failure occurs.
+
+Log whether the container is restarting.
+
+EXPECTED RESULT AFTER FIX
+
+Data curation runs without crashing the app.
+
+Other users are never affected.
+
+The app always remains accessible.
+
+Large batches do not bring down the server.
+
+If a job fails, it fails gracefully without taking down production.
+
+Before implementing:
+
+Identify the exact reason the server is crashing.
+
+Explain what architectural change you will apply.
+
+Then implement carefully without breaking existing working features.
+
+This must be treated as a production SaaS stability emergency.
