@@ -8486,6 +8486,49 @@ ${signature}`;
 
   // ==================== MIROSCRAPE ROUTES ====================
 
+  app.get("/api/miroscrape/health", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (_req: Request, res: Response) => {
+    try {
+      const { getCircuitBreakerState, getThrottleState, getApiStats, getFetchQueueDepth } = await import("./miroscrape");
+      const { getActiveJobs, getScrapeHealthInfo } = await import("./scrape-jobs");
+      const mem = process.memoryUsage();
+      const activeJobs = getActiveJobs?.() || [];
+      const healthInfo = getScrapeHealthInfo?.() || {};
+      res.json({
+        circuitBreaker: getCircuitBreakerState(),
+        throttle: getThrottleState(),
+        apiStats: getApiStats(),
+        fetchQueueDepth: getFetchQueueDepth(),
+        memory: {
+          heapUsedMB: Math.round(mem.heapUsed / 1024 / 1024),
+          rssMB: Math.round(mem.rss / 1024 / 1024),
+          heapTotalMB: Math.round(mem.heapTotal / 1024 / 1024),
+        },
+        activeJobs: activeJobs.map((j: any) => ({
+          jobId: j.jobId,
+          status: j.status,
+          state: j.state,
+          businessType: j.businessType,
+          progress: j.progress,
+          zipsCompleted: j.zipsCompleted,
+          totalZips: j.totalZips,
+        })),
+        ...healthInfo,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get("/api/miroscrape/api-health", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (_req: Request, res: Response) => {
+    try {
+      const { validateGoogleApiKey } = await import("./miroscrape");
+      const result = await validateGoogleApiKey();
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.post("/api/miroscrape/search", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
     const { state, zipCode, businessType } = req.body;
     if (!state || !zipCode || !businessType) return res.status(400).json({ message: "State, zip code, and business type are required" });

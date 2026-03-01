@@ -141,7 +141,7 @@ export async function createJob(
     });
     dbJobId = dbJob.id;
   } catch (err) {
-    console.error("[ScrapeJob] Failed to create DB job record:", err);
+    console.error("[SCRAPE JOB] Failed to create DB job record:", err);
   }
 
   const job: ScrapeJob = {
@@ -302,7 +302,7 @@ async function persistZipResult(
       zipLogs,
     });
   } catch (err) {
-    console.error("[ScrapeJob] Failed to persist zip result:", err);
+    console.error("[SCRAPE JOB] Failed to persist zip result:", err);
   }
 }
 
@@ -338,10 +338,12 @@ export async function runJob(jobId: string): Promise<void> {
               }
               allLeadCount += leads.length;
             }
-          } catch {}
+          } catch (err) {
+            console.warn(`[SCRAPE JOB] Error loading prior session ${sid} for dedup:`, err);
+          }
         }
         zipsCompleted = dbJob.completedZips?.length || 0;
-        console.log(`[ScrapeJob] Resume: seeded ${allLeadCount} leads, ${crossZipDedupKeys.size} dedup keys from ${priorSessionIds.length} prior sessions`);
+        console.log(`[SCRAPE JOB] Resume: seeded ${allLeadCount} leads, ${crossZipDedupKeys.size} dedup keys from ${priorSessionIds.length} prior sessions`);
       }
     }
 
@@ -373,7 +375,9 @@ export async function runJob(jobId: string): Promise<void> {
               dupsRemoved++;
             }
           }
-        } catch {}
+        } catch (err) {
+          console.warn(`[SCRAPE JOB] Error loading session ${sid} for result build:`, err);
+        }
       }
       return { uniqueLeads, dupsRemoved, totalFound: uniqueLeads.length + dupsRemoved };
     }
@@ -520,7 +524,7 @@ export async function runJob(jobId: string): Promise<void> {
           zip,
           zipsCompleted,
         });
-        try { await storage.updateScrapeSession(session.id, { status: "failed" }); } catch {}
+        try { await storage.updateScrapeSession(session.id, { status: "failed" }); } catch (e) { console.warn(`[SCRAPE ZIP] Failed to mark session ${session.id} as failed:`, e); }
       }
     }
 
@@ -530,7 +534,7 @@ export async function runJob(jobId: string): Promise<void> {
 
       const mem = getMemoryUsageMB();
       if (mem.heapUsed > MEMORY_ABORT_MB) {
-        console.error(`[ScrapeJob] MEMORY ABORT: heap=${mem.heapUsed}MB exceeds ${MEMORY_ABORT_MB}MB limit. Stopping job gracefully.`);
+        console.error(`[SCRAPE MEM] ABORT: heap=${mem.heapUsed}MB exceeds ${MEMORY_ABORT_MB}MB limit. Stopping job gracefully.`);
         job.errors.push(`Memory limit reached (${mem.heapUsed}MB). Job stopped to protect server stability.`);
         clearFetchQueue();
         await buildPartialResult();
@@ -538,11 +542,11 @@ export async function runJob(jobId: string): Promise<void> {
         return;
       }
       if (mem.heapUsed > MEMORY_DEGRADE_MB) {
-        console.warn(`[ScrapeJob] MEMORY DEGRADE: heap=${mem.heapUsed}MB > ${MEMORY_DEGRADE_MB}MB. Reducing concurrency to 1.`);
+        console.warn(`[SCRAPE MEM] DEGRADE: heap=${mem.heapUsed}MB > ${MEMORY_DEGRADE_MB}MB. Reducing concurrency to 1.`);
         effectiveConcurrency = 1;
         try { global.gc?.(); } catch {}
       } else if (mem.heapUsed > MEMORY_WARN_MB) {
-        console.warn(`[ScrapeJob] MEMORY WARNING: heap=${mem.heapUsed}MB > ${MEMORY_WARN_MB}MB. Pausing 5s for GC...`);
+        console.warn(`[SCRAPE MEM] WARNING: heap=${mem.heapUsed}MB > ${MEMORY_WARN_MB}MB. Pausing 5s for GC...`);
         try { global.gc?.(); } catch {}
         await new Promise(r => setTimeout(r, 5000));
         if (effectiveConcurrency > 3) effectiveConcurrency = 3;
@@ -585,7 +589,7 @@ export async function runJob(jobId: string): Promise<void> {
 
     const permanentlyFailedZips = [...failedZips];
     if (permanentlyFailedZips.length > 0) {
-      console.log(`[ScrapeJob] ${permanentlyFailedZips.length} zip(s) failed after retry: ${permanentlyFailedZips.join(", ")}`);
+      console.log(`[SCRAPE JOB] ${permanentlyFailedZips.length} zip(s) failed after retry: ${permanentlyFailedZips.join(", ")}`);
     }
 
     if (job.stopRequested) { await buildPartialResult(); await finishJob(job, "stopped"); return; }
@@ -639,7 +643,7 @@ export async function runJob(jobId: string): Promise<void> {
 
     await finishJob(job, "completed");
   } catch (err: any) {
-    console.error("[ScrapeJob] Fatal error:", err);
+    console.error("[SCRAPE JOB] Fatal error:", err);
     job.errors.push(err.message);
 
     emitProgress(jobId, {
@@ -682,7 +686,7 @@ async function finishJob(job: ScrapeJob, status: "completed" | "failed" | "stopp
       }
       await storage.updateScrapeJob(job.dbJobId, updateData);
     } catch (err) {
-      console.error("[ScrapeJob] Failed to update DB job on finish:", err);
+      console.error("[SCRAPE JOB] Failed to update DB job on finish:", err);
     }
   }
 
@@ -737,7 +741,10 @@ export async function startQueueForUser(userId: number): Promise<ScrapeJob | nul
 
   await storage.updateScrapeQueueItem(nextItem.id, { jobId: job.jobId });
 
-  runJob(job.jobId);
+  runJob(job.jobId).catch(err => {
+    console.error(`[SCRAPE JOB] Unhandled error in runJob(${job.jobId}):`, err);
+    storage.updateScrapeJob(job.jobId, { status: "failed" }).catch(() => {});
+  });
 
   return job;
 }
@@ -749,11 +756,11 @@ export async function markInterruptedJobsAsPaused(): Promise<number> {
     for (const dbJob of runningJobs) {
       await storage.updateScrapeJob(dbJob.id, { status: "paused" });
       count++;
-      console.log(`[ScrapeJob] Marked interrupted job ${dbJob.id} (${dbJob.businessType} in ${dbJob.state}) as paused — ${dbJob.completedZips?.length || 0}/${dbJob.zipCodes.length} zips done`);
+      console.log(`[SCRAPE JOB] Marked interrupted job ${dbJob.id} (${dbJob.businessType} in ${dbJob.state}) as paused — ${dbJob.completedZips?.length || 0}/${dbJob.zipCodes.length} zips done`);
     }
     return count;
   } catch (err) {
-    console.error("[ScrapeJob] Error marking interrupted jobs as paused:", err);
+    console.error("[SCRAPE JOB] Error marking interrupted jobs as paused:", err);
     return 0;
   }
 }
@@ -817,7 +824,7 @@ export async function resumeJob(dbJobId: number, userId: number): Promise<Scrape
   });
 
   runJob(jobId).catch((err) => {
-    console.error("[ScrapeJob] Unhandled error in resumed job:", err);
+    console.error("[SCRAPE JOB] Unhandled error in resumed job:", err);
   });
 
   return job;
@@ -833,7 +840,7 @@ export function stopAllRunningJobs() {
     }
   }
   if (count > 0) {
-    console.warn(`[ScrapeJob] Emergency stop: flagged ${count} running job(s) to stop`);
+    console.warn(`[SCRAPE JOB] Emergency stop: flagged ${count} running job(s) to stop`);
     clearFetchQueue();
   }
   return count;
@@ -847,8 +854,26 @@ export function startMemoryMonitor() {
     const hasRunning = Array.from(jobs.values()).some(j => j.status === "running");
     if (!hasRunning) return;
     const mem = getMemoryUsageMB();
-    console.log(`[ScrapeJob] Health: heap=${mem.heapUsed}MB, rss=${mem.rss}MB, activeFetches=${getActiveFetchCount()}, runningJobs=${Array.from(jobs.values()).filter(j => j.status === "running").length}`);
+    console.log(`[SCRAPE MEM] Health: heap=${mem.heapUsed}MB, rss=${mem.rss}MB, activeFetches=${getActiveFetchCount()}, runningJobs=${Array.from(jobs.values()).filter(j => j.status === "running").length}`);
   }, 60000);
+}
+
+export function getActiveJobs() {
+  return Array.from(jobs.values()).filter(j => j.status === "running" || j.status === "pending");
+}
+
+export function getScrapeHealthInfo() {
+  const allJobs = Array.from(jobs.values());
+  const running = allJobs.filter(j => j.status === "running");
+  const completed = allJobs.filter(j => j.status === "completed");
+  const failed = allJobs.filter(j => j.status === "failed");
+  return {
+    totalInMemory: allJobs.length,
+    running: running.length,
+    completed: completed.length,
+    failed: failed.length,
+    stopped: allJobs.filter(j => j.status === "stopped").length,
+  };
 }
 
 export function cleanupOldJobs() {

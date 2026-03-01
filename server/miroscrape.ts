@@ -52,6 +52,239 @@ export function getActiveFetchCount(): number {
   return activeFetches;
 }
 
+export function getFetchQueueDepth(): number {
+  return fetchQueue.length;
+}
+
+const RETRY_DELAYS = [1000, 2000, 4000];
+const GOOGLE_API_TIMEOUT_MS = 15000;
+const RETRYABLE_STATUSES = new Set([429, 500, 502, 503]);
+
+let circuitState: "closed" | "open" | "half-open" = "closed";
+let consecutiveFailures = 0;
+let circuitOpenedAt = 0;
+let circuitCooldownMs = 30000;
+const CIRCUIT_FAILURE_THRESHOLD = 5;
+const CIRCUIT_COOLDOWN_BASE = 30000;
+const CIRCUIT_COOLDOWN_MAX = 120000;
+
+export function getCircuitBreakerState(): { state: string; consecutiveFailures: number; cooldownMs: number; openedAt: number } {
+  return { state: circuitState, consecutiveFailures, cooldownMs: circuitCooldownMs, openedAt: circuitOpenedAt };
+}
+
+function recordApiSuccess() {
+  if (circuitState === "half-open") {
+    console.log(`[SCRAPE CB] CIRCUIT_CLOSED: Probe request succeeded, resuming normal operation`);
+    circuitState = "closed";
+    circuitCooldownMs = CIRCUIT_COOLDOWN_BASE;
+  }
+  consecutiveFailures = 0;
+  throttleRecordResult(true);
+}
+
+function recordApiFailure() {
+  consecutiveFailures++;
+  throttleRecordResult(false);
+  if (circuitState === "half-open") {
+    circuitState = "open";
+    circuitOpenedAt = Date.now();
+    circuitCooldownMs = Math.min(circuitCooldownMs * 2, CIRCUIT_COOLDOWN_MAX);
+    console.log(`[SCRAPE CB] CIRCUIT_OPEN: Probe failed, reopening for ${circuitCooldownMs / 1000}s`);
+    return;
+  }
+  if (consecutiveFailures >= CIRCUIT_FAILURE_THRESHOLD && circuitState === "closed") {
+    circuitState = "open";
+    circuitOpenedAt = Date.now();
+    console.log(`[SCRAPE CB] CIRCUIT_OPEN: ${consecutiveFailures} consecutive failures, pausing for ${circuitCooldownMs / 1000}s`);
+  }
+}
+
+function checkCircuit(): "allow" | "reject" | "probe" {
+  if (circuitState === "closed") return "allow";
+  if (circuitState === "open") {
+    if (Date.now() - circuitOpenedAt >= circuitCooldownMs) {
+      circuitState = "half-open";
+      console.log(`[SCRAPE CB] CIRCUIT_HALF_OPEN: Cooldown elapsed, sending probe request`);
+      return "probe";
+    }
+    return "reject";
+  }
+  return "probe";
+}
+
+const throttleWindow: Array<{ time: number; success: boolean }> = [];
+const THROTTLE_WINDOW_MS = 60000;
+let throttleDelayMs = 0;
+let throttleDegraded = false;
+
+export function getThrottleState(): { degraded: boolean; delayMs: number; errorRate: number; windowSize: number } {
+  pruneThrottleWindow();
+  const total = throttleWindow.length;
+  const errors = throttleWindow.filter(e => !e.success).length;
+  return { degraded: throttleDegraded, delayMs: throttleDelayMs, errorRate: total > 0 ? Math.round((errors / total) * 100) : 0, windowSize: total };
+}
+
+function pruneThrottleWindow() {
+  const cutoff = Date.now() - THROTTLE_WINDOW_MS;
+  while (throttleWindow.length > 0 && throttleWindow[0].time < cutoff) {
+    throttleWindow.shift();
+  }
+}
+
+function throttleRecordResult(success: boolean) {
+  throttleWindow.push({ time: Date.now(), success });
+  pruneThrottleWindow();
+  const total = throttleWindow.length;
+  if (total < 5) return;
+  const errors = throttleWindow.filter(e => !e.success).length;
+  const errorRate = errors / total;
+
+  if (errorRate > 0.3 && !throttleDegraded) {
+    throttleDegraded = true;
+    throttleDelayMs = 500;
+    console.log(`[SCRAPE THROTTLE] DEGRADED: errorRate=${Math.round(errorRate * 100)}% (${errors}/${total}), adding ${throttleDelayMs}ms delay`);
+  } else if (throttleDegraded && errorRate > 0.5) {
+    throttleDelayMs = Math.min(throttleDelayMs * 2, 2000);
+    console.log(`[SCRAPE THROTTLE] SEVERE: errorRate=${Math.round(errorRate * 100)}%, delay increased to ${throttleDelayMs}ms`);
+  } else if (throttleDegraded && errorRate < 0.1) {
+    throttleDegraded = false;
+    throttleDelayMs = 0;
+    console.log(`[SCRAPE THROTTLE] NORMAL: errorRate=${Math.round(errorRate * 100)}%, throttle removed`);
+  }
+}
+
+let totalApiCalls = 0;
+let totalApiErrors = 0;
+
+export function getApiStats(): { totalCalls: number; totalErrors: number } {
+  return { totalCalls: totalApiCalls, totalErrors: totalApiErrors };
+}
+
+async function googleApiFetch(url: string, options?: RequestInit, label?: string): Promise<any | null> {
+  const tag = label || "google_api";
+  totalApiCalls++;
+
+  const circuitDecision = checkCircuit();
+  if (circuitDecision === "reject") {
+    console.log(`[SCRAPE API] ${tag}: Circuit breaker OPEN — request rejected`);
+    totalApiErrors++;
+    return null;
+  }
+
+  if (throttleDelayMs > 0) {
+    await new Promise(r => setTimeout(r, throttleDelayMs));
+  }
+
+  await acquireFetchSlot();
+  try {
+    for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), GOOGLE_API_TIMEOUT_MS);
+        const res = await fetch(url, { ...options, signal: controller.signal });
+        clearTimeout(timeout);
+
+        if (RETRYABLE_STATUSES.has(res.status)) {
+          const retryAfter = res.headers.get("Retry-After");
+          const delayMs = attempt < RETRY_DELAYS.length
+            ? (retryAfter ? Math.min(parseInt(retryAfter, 10) * 1000, 10000) : RETRY_DELAYS[attempt])
+            : 0;
+
+          if (attempt < RETRY_DELAYS.length) {
+            console.warn(`[SCRAPE API] ${tag}: HTTP ${res.status}, retrying in ${delayMs}ms (attempt ${attempt + 1}/${RETRY_DELAYS.length})`);
+            await new Promise(r => setTimeout(r, delayMs));
+            continue;
+          }
+          console.error(`[SCRAPE API] ${tag}: HTTP ${res.status} after ${RETRY_DELAYS.length} retries — giving up`);
+          recordApiFailure();
+          totalApiErrors++;
+          return null;
+        }
+
+        if (!res.ok && res.status !== 200) {
+          console.error(`[SCRAPE API] ${tag}: HTTP ${res.status} (non-retryable)`);
+          recordApiFailure();
+          totalApiErrors++;
+          return null;
+        }
+
+        const data = await res.json();
+        recordApiSuccess();
+        return data;
+      } catch (err: any) {
+        if (err.name === "AbortError") {
+          if (attempt < RETRY_DELAYS.length) {
+            console.warn(`[SCRAPE API] ${tag}: Timeout, retrying in ${RETRY_DELAYS[attempt]}ms (attempt ${attempt + 1}/${RETRY_DELAYS.length})`);
+            await new Promise(r => setTimeout(r, RETRY_DELAYS[attempt]));
+            continue;
+          }
+          console.error(`[SCRAPE API] ${tag}: Timeout after ${RETRY_DELAYS.length} retries — giving up`);
+        } else {
+          if (attempt < RETRY_DELAYS.length) {
+            console.warn(`[SCRAPE API] ${tag}: ${err.message}, retrying in ${RETRY_DELAYS[attempt]}ms (attempt ${attempt + 1}/${RETRY_DELAYS.length})`);
+            await new Promise(r => setTimeout(r, RETRY_DELAYS[attempt]));
+            continue;
+          }
+          console.error(`[SCRAPE API] ${tag}: ${err.message} after ${RETRY_DELAYS.length} retries — giving up`);
+        }
+        recordApiFailure();
+        totalApiErrors++;
+        return null;
+      }
+    }
+    return null;
+  } finally {
+    releaseFetchSlot();
+  }
+}
+
+export async function validateGoogleApiKey(): Promise<{ geocodingOk: boolean; placesOk: boolean; billingOk: boolean; errors: string[] }> {
+  const result = { geocodingOk: false, placesOk: false, billingOk: false, errors: [] as string[] };
+  if (!GOOGLE_MAPS_API_KEY) {
+    result.errors.push("GOOGLE_MAPS_API_KEY environment variable is not set");
+    return result;
+  }
+  try {
+    const geoUrl = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent("10001, NY, USA")}&key=${GOOGLE_MAPS_API_KEY}`;
+    const geoRes = await fetch(geoUrl);
+    const geoData = await geoRes.json();
+    if (geoData.status === "OK") {
+      result.geocodingOk = true;
+      result.billingOk = true;
+    } else if (geoData.status === "REQUEST_DENIED") {
+      result.errors.push(`Geocoding API denied: ${geoData.error_message || "Enable the Geocoding API in Google Cloud Console and ensure billing is active"}`);
+    } else if (geoData.status === "OVER_QUERY_LIMIT") {
+      result.geocodingOk = true;
+      result.billingOk = true;
+      result.errors.push("Geocoding API quota exceeded — wait or increase quota in Google Cloud Console");
+    } else {
+      result.errors.push(`Geocoding API returned: ${geoData.status} — ${geoData.error_message || "unknown error"}`);
+    }
+  } catch (err: any) {
+    result.errors.push(`Geocoding API network error: ${err.message}`);
+  }
+  try {
+    const placesRes = await fetch("https://places.googleapis.com/v1/places:searchText", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY, "X-Goog-FieldMask": "places.id" },
+      body: JSON.stringify({ textQuery: "restaurant New York", maxResultCount: 1 }),
+    });
+    const placesData = await placesRes.json();
+    if (placesData.places && placesData.places.length > 0) {
+      result.placesOk = true;
+    } else if (placesData.error) {
+      if (placesData.error.status === "PERMISSION_DENIED" || placesData.error.code === 403) {
+        result.errors.push(`Places API (New) not enabled: ${placesData.error.message}. Enable "Places API (New)" in Google Cloud Console.`);
+      } else {
+        result.errors.push(`Places API error: ${placesData.error.message}`);
+      }
+    }
+  } catch (err: any) {
+    result.errors.push(`Places API network error: ${err.message}`);
+  }
+  return result;
+}
+
 interface LegacyReview {
   author_name?: string;
   text?: string;
@@ -241,33 +474,38 @@ Return ONLY a JSON array of strings, no explanation. Include the original term f
 
 async function geocodeZipCodeNew(zipCode: string, state: string): Promise<{ lat: number; lng: number } | null> {
   const query = `${zipCode}, ${state}, USA`;
-  console.log(`[Miroscrape] Geocoding (new API): ${query}`);
+  console.log(`[SCRAPE API] Geocoding: ${query}`);
 
   const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(query)}&key=${GOOGLE_MAPS_API_KEY}`;
-  const res = await fetch(url);
-  const data = await res.json();
+  const data = await googleApiFetch(url, undefined, `geocode:${zipCode}`);
+  if (!data) return null;
 
   if (data.status === "OK" && data.results?.length > 0) {
     const loc = data.results[0].geometry.location;
-    console.log(`[Miroscrape] Geocoded to: ${loc.lat}, ${loc.lng}`);
+    console.log(`[SCRAPE API] Geocoded ${zipCode} to: ${loc.lat}, ${loc.lng}`);
     return loc;
   }
 
   if (data.status === "REQUEST_DENIED") {
-    console.log(`[Miroscrape] Geocoding API denied, using fallback coordinate lookup`);
+    console.log(`[SCRAPE API] Geocoding API denied for ${zipCode}, using fallback`);
     return null;
   }
 
-  console.log(`[Miroscrape] Geocode status: ${data.status}, error: ${data.error_message || "none"}`);
+  if (data.status === "OVER_QUERY_LIMIT") {
+    console.warn(`[SCRAPE API] Geocoding quota exceeded for ${zipCode}`);
+    return null;
+  }
+
+  console.log(`[SCRAPE API] Geocode status: ${data.status}, error: ${data.error_message || "none"}`);
   return null;
 }
 
 const geocodeCache = new Map<string, { lat: number; lng: number }>();
 
 async function geocodeViaTextSearch(zipCode: string, state: string): Promise<{ lat: number; lng: number } | null> {
-  console.log(`[Miroscrape] Geocoding via text search for ${zipCode}, ${state}`);
+  console.log(`[SCRAPE API] Geocoding via text search for ${zipCode}, ${state}`);
   try {
-    const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
+    const data = await googleApiFetch("https://places.googleapis.com/v1/places:searchText", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -278,14 +516,14 @@ async function geocodeViaTextSearch(zipCode: string, state: string): Promise<{ l
         textQuery: `${zipCode} ${state}`,
         maxResultCount: 1,
       }),
-    });
-    const data = await res.json();
+    }, `geocode_text:${zipCode}`);
+    if (!data) return null;
     if (data.places?.[0]?.location) {
       const loc = data.places[0].location;
       return { lat: loc.latitude, lng: loc.longitude };
     }
-  } catch (err) {
-    console.error(`[Miroscrape] Text search geocode failed:`, err);
+  } catch (err: any) {
+    console.error(`[SCRAPE API] Text search geocode failed for ${zipCode}:`, err.message);
   }
   return null;
 }
@@ -294,7 +532,7 @@ async function geocodeZipCode(zipCode: string, state: string): Promise<{ lat: nu
   const cacheKey = `${zipCode}-${state}`;
   const cached = geocodeCache.get(cacheKey);
   if (cached) {
-    console.log(`[Miroscrape] Geocode cache hit for ${zipCode}, ${state}`);
+    console.log(`[SCRAPE API] Geocode cache hit for ${zipCode}, ${state}`);
     return cached;
   }
 
@@ -321,7 +559,7 @@ async function searchPlacesNewAPI(
   radiusMeters: number
 ): Promise<{ results: NewPlaceResult[]; apiWorked: boolean }> {
   const textQuery = `${keyword} near ${zipCode}, ${state}`;
-  console.log(`[Miroscrape] New API text search: "${textQuery}"`);
+  console.log(`[SCRAPE API] New API search: "${textQuery}"`);
 
   const fieldMask = [
     "places.id",
@@ -354,7 +592,7 @@ async function searchPlacesNewAPI(
       },
     };
 
-    const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
+    const data = await googleApiFetch("https://places.googleapis.com/v1/places:searchText", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -362,29 +600,33 @@ async function searchPlacesNewAPI(
         "X-Goog-FieldMask": fieldMask,
       },
       body: JSON.stringify(body),
-    });
+    }, `places_new:${keyword}:${zipCode}`);
 
-    const data = await res.json();
+    if (!data) return { results: [], apiWorked: false };
 
     if (data.error) {
       if (data.error.status === "PERMISSION_DENIED" || data.error.code === 403) {
-        console.error(`[Miroscrape] New Places API not enabled: ${data.error.message}`);
+        console.error(`[SCRAPE API] New Places API not enabled: ${data.error.message}`);
         return { results: [], apiWorked: false };
       }
-      console.error(`[Miroscrape] New API error: ${data.error.message}`);
+      if (data.error.status === "RESOURCE_EXHAUSTED" || data.error.code === 429) {
+        console.warn(`[SCRAPE API] New Places API quota exhausted: ${data.error.message}`);
+        return { results: allResults, apiWorked: true };
+      }
+      console.error(`[SCRAPE API] New API error: ${data.error.message}`);
       return { results: allResults, apiWorked: true };
     }
 
     if (data.places) {
       allResults.push(...data.places);
-      console.log(`[Miroscrape] New API: ${data.places.length} results for "${keyword}"`);
+      console.log(`[SCRAPE API] New API: ${data.places.length} results for "${keyword}"`);
     } else {
-      console.log(`[Miroscrape] New API: 0 results for "${keyword}"`);
+      console.log(`[SCRAPE API] New API: 0 results for "${keyword}"`);
     }
 
     return { results: allResults, apiWorked: true };
-  } catch (err) {
-    console.error(`[Miroscrape] New API fetch error:`, err);
+  } catch (err: any) {
+    console.error(`[SCRAPE API] New API error for "${keyword}":`, err.message);
     return { results: [], apiWorked: false };
   }
 }
@@ -407,42 +649,51 @@ async function searchPlacesLegacyAPI(
   radiusMeters: number
 ): Promise<{ results: LegacySearchResult[]; apiWorked: boolean }> {
   const query = `${keyword} near ${zipCode}, ${state}`;
-  console.log(`[Miroscrape] Legacy text search: "${query}"`);
+  console.log(`[SCRAPE API] Legacy search: "${query}"`);
 
   const allResults: LegacySearchResult[] = [];
 
   try {
     const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(query)}&location=${location.lat},${location.lng}&radius=${radiusMeters}&key=${GOOGLE_MAPS_API_KEY}`;
-    const res = await fetch(url);
-    const data = await res.json();
+    const data = await googleApiFetch(url, undefined, `places_legacy:${keyword}:${zipCode}`);
+    if (!data) return { results: [], apiWorked: false };
 
     if (data.status === "REQUEST_DENIED") {
-      console.error(`[Miroscrape] Legacy API denied: ${data.error_message || "not enabled"}`);
+      console.error(`[SCRAPE API] Legacy API denied: ${data.error_message || "not enabled"}`);
       return { results: [], apiWorked: false };
+    }
+
+    if (data.status === "OVER_QUERY_LIMIT") {
+      console.warn(`[SCRAPE API] Legacy API quota exceeded for "${keyword}"`);
+      return { results: allResults, apiWorked: true };
     }
 
     if (data.results) {
       allResults.push(...data.results);
-      console.log(`[Miroscrape] Legacy page 1: ${data.results.length} results (status: ${data.status})`);
+      console.log(`[SCRAPE API] Legacy page 1: ${data.results.length} results (status: ${data.status})`);
     }
 
     let nextPageToken = data.next_page_token;
     let page = 2;
     while (nextPageToken && page <= 3) {
       await new Promise(resolve => setTimeout(resolve, 2000));
-      const pageRes = await fetch(`https://maps.googleapis.com/maps/api/place/textsearch/json?pagetoken=${nextPageToken}&key=${GOOGLE_MAPS_API_KEY}`);
-      const pageData = await pageRes.json();
+      const pageData = await googleApiFetch(
+        `https://maps.googleapis.com/maps/api/place/textsearch/json?pagetoken=${nextPageToken}&key=${GOOGLE_MAPS_API_KEY}`,
+        undefined,
+        `places_legacy_page:${keyword}:${zipCode}:p${page}`
+      );
+      if (!pageData) break;
       if (pageData.results) {
         allResults.push(...pageData.results);
-        console.log(`[Miroscrape] Legacy page ${page}: ${pageData.results.length} results`);
+        console.log(`[SCRAPE API] Legacy page ${page}: ${pageData.results.length} results`);
       }
       nextPageToken = pageData.next_page_token;
       page++;
     }
 
     return { results: allResults, apiWorked: true };
-  } catch (err) {
-    console.error(`[Miroscrape] Legacy fetch error:`, err);
+  } catch (err: any) {
+    console.error(`[SCRAPE API] Legacy search error for "${keyword}":`, err.message);
     return { results: [], apiWorked: false };
   }
 }
@@ -450,14 +701,13 @@ async function searchPlacesLegacyAPI(
 async function getPlaceDetailsNew(placeId: string): Promise<NewPlaceResult | null> {
   try {
     const fieldMask = "displayName,formattedAddress,nationalPhoneNumber,internationalPhoneNumber,websiteUri,rating,userRatingCount,businessStatus,addressComponents,reviews";
-    const res = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
+    const data = await googleApiFetch(`https://places.googleapis.com/v1/places/${placeId}`, {
       headers: {
         "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
         "X-Goog-FieldMask": fieldMask,
       },
-    });
-    const data = await res.json();
-    if (data.error) return null;
+    }, `details_new:${placeId}`);
+    if (!data || data.error) return null;
     return data;
   } catch {
     return null;
@@ -467,11 +717,12 @@ async function getPlaceDetailsNew(placeId: string): Promise<NewPlaceResult | nul
 async function getPlaceDetailsLegacy(placeId: string): Promise<PlaceResult | null> {
   try {
     const fields = "name,formatted_address,formatted_phone_number,international_phone_number,website,place_id,rating,user_ratings_total,business_status,address_components,reviews";
-    const res = await fetch(
-      `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=${fields}&key=${GOOGLE_MAPS_API_KEY}`
+    const data = await googleApiFetch(
+      `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=${fields}&key=${GOOGLE_MAPS_API_KEY}`,
+      undefined,
+      `details_legacy:${placeId}`
     );
-    const data = await res.json();
-    if (data.status !== "OK") {
+    if (!data || data.status !== "OK") {
       return null;
     }
     return data.result || null;
@@ -861,7 +1112,7 @@ ${JSON.stringify(batchData, null, 2)}`;
     }));
     return results;
   } catch (err: any) {
-    console.error("[Miroscrape] AI validation batch failed:", err.message);
+    console.error("[SCRAPE API] AI validation batch failed:", err.message);
     return leads.map(l => ({
       businessName: l.businessName,
       matches: true,
@@ -988,7 +1239,7 @@ Only include values you are confident about from the text. Do not guess or fabri
       result.linkedin = parsed.linkedin;
     }
   } catch (err) {
-    console.log(`[Miroscrape] AI enrichment failed for ${businessName}:`, err instanceof Error ? err.message : err);
+    console.log(`[SCRAPE API] AI enrichment failed for ${businessName}:`, err instanceof Error ? err.message : err);
   }
 
   return result;
@@ -1011,7 +1262,7 @@ export async function runScrape(
   preExpandedKeywords?: string[]
 ): Promise<void> {
   const memStart = getMemoryUsageMB();
-  console.log(`[Miroscrape] Starting zip ${zipCode} — Memory: heap=${memStart.heapUsed}MB, rss=${memStart.rss}MB, fetches=${getActiveFetchCount()}`);
+  console.log(`[SCRAPE API] Starting zip ${zipCode} — Memory: heap=${memStart.heapUsed}MB, rss=${memStart.rss}MB, fetches=${getActiveFetchCount()}`);
   try {
     if (!GOOGLE_MAPS_API_KEY) {
       throw new Error("Google Maps API key is not configured. Please set the GOOGLE_MAPS_API_KEY secret.");
@@ -1099,11 +1350,11 @@ export async function runScrape(
               _reviews: place.reviews,
             });
           }
-          console.log(`[Miroscrape] Keyword "${keyword}": ${newResult.results.length} from new API, ${allLeads.length} total unique`);
+          console.log(`[SCRAPE API] Keyword "${keyword}": ${newResult.results.length} from new API, ${allLeads.length} total unique`);
           return;
         } else {
           useNewAPI = false;
-          console.log(`[Miroscrape] New Places API not available, trying legacy...`);
+          console.log(`[SCRAPE API] New Places API not available, trying legacy...`);
         }
       }
 
@@ -1156,7 +1407,7 @@ export async function runScrape(
             _legacyReviews: details?.reviews,
           });
         }
-        console.log(`[Miroscrape] Keyword "${keyword}": ${legacyResult.results.length} from legacy API, ${allLeads.length} total unique`);
+        console.log(`[SCRAPE API] Keyword "${keyword}": ${legacyResult.results.length} from legacy API, ${allLeads.length} total unique`);
       }
     }
 
@@ -1164,11 +1415,11 @@ export async function runScrape(
     onProgress?.({ phase: "searching", current: 1, total: keywords.length, message: `Searching for "${keywords[0]}"...` });
     await searchKeyword(keywords[0], 0);
 
-    // Remaining keywords run in parallel batches
     for (let i = 1; i < keywords.length; i += KEYWORD_CONCURRENCY) {
       const batch = keywords.slice(i, i + KEYWORD_CONCURRENCY);
       onProgress?.({ phase: "searching", current: Math.min(i + KEYWORD_CONCURRENCY, keywords.length), total: keywords.length, message: `Searching ${batch.length} keywords in parallel... (${seenPlaceIds.size} unique found)` });
       await Promise.allSettled(batch.map((kw, bi) => searchKeyword(kw, i + bi)));
+      await new Promise(r => setImmediate(r));
     }
 
     let filteredLeads = allLeads.filter(lead => {
@@ -1177,7 +1428,7 @@ export async function runScrape(
     });
     const closedCount = allLeads.length - filteredLeads.length;
     if (closedCount > 0) {
-      console.log(`[Miroscrape] Filtered out ${closedCount} permanently closed businesses`);
+      console.log(`[SCRAPE API] Filtered out ${closedCount} permanently closed businesses`);
     }
 
     const geoFilteredLeads = filteredLeads.filter(lead => {
@@ -1190,13 +1441,13 @@ export async function runScrape(
     });
     const geoRemovedCount = filteredLeads.length - geoFilteredLeads.length;
     if (geoRemovedCount > 0) {
-      console.log(`[Miroscrape] Geo-filtered out ${geoRemovedCount} leads outside zip area (${filteredLeads.length} -> ${geoFilteredLeads.length})`);
+      console.log(`[SCRAPE API] Geo-filtered out ${geoRemovedCount} leads outside zip area (${filteredLeads.length} -> ${geoFilteredLeads.length})`);
     }
     filteredLeads = geoFilteredLeads;
 
     const { passed: typeFilteredLeads, filtered: typeRejected } = preFilterByGoogleTypes(filteredLeads, businessType);
     if (typeRejected.length > 0) {
-      console.log(`[Miroscrape] Google type pre-filter removed ${typeRejected.length} irrelevant leads (${filteredLeads.length} -> ${typeFilteredLeads.length})`);
+      console.log(`[SCRAPE API] Google type pre-filter removed ${typeRejected.length} irrelevant leads (${filteredLeads.length} -> ${typeFilteredLeads.length})`);
       for (const r of typeRejected.slice(0, 5)) {
         console.log(`  - "${r.businessName}" types: [${r._googleTypesArr?.join(", ") || "none"}]`);
       }
@@ -1250,6 +1501,7 @@ export async function runScrape(
           }
         }
       }
+      await new Promise(r => setImmediate(r));
       onProgress?.({ phase: "ai_validation", current: filteredLeads.length, total: filteredLeads.length, message: `AI validation complete (${filteredLeads.length} leads)` });
 
       const beforeCount = filteredLeads.length;
@@ -1262,7 +1514,7 @@ export async function runScrape(
       });
       const aiRemovedCount = beforeCount - finalLeads.length;
       if (aiRemovedCount > 0) {
-        console.log(`[Miroscrape] AI validation filtered out ${aiRemovedCount} irrelevant leads (${beforeCount} -> ${finalLeads.length})`);
+        console.log(`[SCRAPE API] AI validation filtered out ${aiRemovedCount} irrelevant leads (${beforeCount} -> ${finalLeads.length})`);
       }
     }
 
@@ -1408,7 +1660,7 @@ Only include values you are confident about from the text. Do not guess or fabri
                 enrichedCount++;
               }
             } catch (err) {
-              console.log(`[Miroscrape] AI enrichment failed for ${lead.businessName}:`, err instanceof Error ? err.message : err);
+              console.log(`[SCRAPE API] AI enrichment failed for ${lead.businessName}:`, err instanceof Error ? err.message : err);
             }
           }
 
@@ -1469,8 +1721,9 @@ Only include values you are confident about from the text. Do not guess or fabri
           lead._legacyReviews = undefined;
         }));
         onProgress?.({ phase: "enriching", current: Math.min(i + enrichBatchSize, finalLeads.length), total: finalLeads.length, message: `Extracting contact info from websites, Google reviews & LinkedIn... (${Math.min(i + enrichBatchSize, finalLeads.length)}/${finalLeads.length})` });
+        await new Promise(r => setImmediate(r));
       }
-      console.log(`[Miroscrape] Enrichment complete: ${enrichedCount} leads AI-enriched`);
+      console.log(`[SCRAPE API] Enrichment complete: ${enrichedCount} leads AI-enriched`);
 
       onProgress?.({ phase: "scoring", current: 0, total: finalLeads.length, message: "Calculating lead quality scores..." });
       for (const lead of finalLeads) {
@@ -1520,10 +1773,10 @@ Only include values you are confident about from the text. Do not guess or fabri
     await storage.updateScrapeSession(sessionId, { status: "completed", totalResults: finalLeads.length });
     onProgress?.({ phase: "done", current: finalLeads.length, total: finalLeads.length, message: `Found ${finalLeads.length} businesses in ${zipCode}` });
     const memEnd = getMemoryUsageMB();
-    console.log(`[Miroscrape] Session ${sessionId} complete: ${finalLeads.length} businesses in zip ${zipCode} (${allLeads.length} total found) — Memory: heap=${memEnd.heapUsed}MB, rss=${memEnd.rss}MB`);
+    console.log(`[SCRAPE API] Session ${sessionId} complete: ${finalLeads.length} businesses in zip ${zipCode} (${allLeads.length} total found) — Memory: heap=${memEnd.heapUsed}MB, rss=${memEnd.rss}MB`);
   } catch (err: any) {
     const memErr = getMemoryUsageMB();
-    console.error(`[Miroscrape] Scrape error (heap=${memErr.heapUsed}MB, rss=${memErr.rss}MB):`, err);
+    console.error(`[SCRAPE API] Scrape error (heap=${memErr.heapUsed}MB, rss=${memErr.rss}MB):`, err);
     await storage.updateScrapeSession(sessionId, { status: "failed" });
     throw err;
   }
