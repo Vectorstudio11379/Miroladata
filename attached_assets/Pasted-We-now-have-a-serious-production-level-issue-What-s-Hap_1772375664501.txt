@@ -1,0 +1,172 @@
+We now have a serious production-level issue.
+
+❌ What’s Happening:
+
+When I start data curation, it runs for some time.
+
+It stops midway.
+
+After it stops, the entire app becomes unresponsive.
+
+The app does not load for me.
+
+The app also does not load for OTHER USERS.
+
+This has happened multiple times recently whenever I attempt data curation.
+
+This means the data curation process is crashing or blocking the entire server.
+
+This is no longer just a curation issue — this is a full application stability failure.
+
+🚨 Root Cause Likely One of These:
+
+Blocking main server thread
+
+Long-running synchronous process
+
+Memory exhaustion
+
+Unbounded concurrency (too many parallel API calls)
+
+Event loop blocking
+
+Unhandled promise rejection
+
+Server container crash
+
+Infinite loop or recursive call
+
+Database connection pool exhaustion
+
+You must identify exactly which one.
+
+✅ REQUIRED ARCHITECTURAL FIXES
+1️⃣ Move Data Curation to Background Job System
+
+Data curation MUST:
+
+Run in a background worker
+
+Be fully detached from the main server request cycle
+
+Never block API routes
+
+Never block UI rendering
+
+Never impact other users
+
+The main server must remain responsive at all times.
+
+2️⃣ Add Strict Concurrency Limits
+
+No massive Promise.all on hundreds of zip codes
+
+Batch processing only (e.g., 10–20 max concurrent tasks)
+
+Controlled async queue
+
+Rate-limit Google API usage properly
+
+3️⃣ Add Timeout + Skip Logic
+
+For each zip code:
+
+Hard timeout (10–15 seconds max)
+
+If timeout → log and skip
+
+Continue processing remaining zips
+
+One failed zip must NEVER freeze entire job
+
+4️⃣ Protect Server From Crashing
+
+Add:
+
+Global error handlers
+
+Catch unhandled rejections
+
+Catch fatal exceptions
+
+Graceful failure handling
+
+Proper try/catch wrapping
+
+Memory monitoring
+
+If curation crashes:
+
+It should fail the job
+
+NOT crash the entire app
+
+NOT bring down the server
+
+NOT affect other users
+
+5️⃣ Add Job State Persistence
+
+Each curation job must:
+
+Save progress incrementally
+
+Track completed zips
+
+Track failed zips
+
+Allow resume
+
+Never lose completed work
+
+6️⃣ Add System Health Logging
+
+Log:
+
+CPU usage during curation
+
+Memory usage spikes
+
+Active connections
+
+API call counts
+
+Exact zip where failure occurs
+
+We need to know WHY it’s crashing.
+
+7️⃣ DO NOT CHANGE BUSINESS LOGIC
+
+Important:
+
+Do NOT change filtering logic.
+
+Do NOT change how leads are extracted.
+
+Only improve architecture, stability, concurrency, and crash protection.
+
+🎯 EXPECTATION AFTER FIX
+
+After this:
+
+Data curation should NEVER crash the app.
+
+Other users should NEVER be affected.
+
+The app should always load even during large jobs.
+
+Large batches should run safely.
+
+If a job fails, it fails gracefully — not the entire system.
+
+Before implementing:
+
+Diagnose the root cause.
+
+Explain exactly what is crashing.
+
+Explain the architectural change.
+
+Then implement carefully.
+
+This must be treated as a production-level stability issue.
