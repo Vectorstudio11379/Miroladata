@@ -5,6 +5,53 @@ import { queryAIML, AIML_MODELS, isAIMLConfigured } from "./aiml-client";
 
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY || "";
 
+const MAX_CONCURRENT_FETCHES = 30;
+const MAX_FETCH_QUEUE = 100;
+let activeFetches = 0;
+const fetchQueue: Array<{ resolve: () => void; reject: (err: Error) => void }> = [];
+
+function acquireFetchSlot(): Promise<void> {
+  if (activeFetches < MAX_CONCURRENT_FETCHES) {
+    activeFetches++;
+    return Promise.resolve();
+  }
+  if (fetchQueue.length >= MAX_FETCH_QUEUE) {
+    return Promise.reject(new Error("Fetch queue full"));
+  }
+  return new Promise<void>((resolve, reject) => {
+    fetchQueue.push({ resolve: () => { activeFetches++; resolve(); }, reject });
+  });
+}
+
+function releaseFetchSlot() {
+  activeFetches--;
+  if (fetchQueue.length > 0 && activeFetches < MAX_CONCURRENT_FETCHES) {
+    const next = fetchQueue.shift();
+    next?.resolve();
+  }
+}
+
+export function clearFetchQueue() {
+  const err = new Error("Fetch queue cleared");
+  while (fetchQueue.length > 0) {
+    const item = fetchQueue.shift();
+    item?.reject(err);
+  }
+}
+
+export function getMemoryUsageMB(): { heapUsed: number; heapTotal: number; rss: number } {
+  const mem = process.memoryUsage();
+  return {
+    heapUsed: Math.round(mem.heapUsed / 1024 / 1024),
+    heapTotal: Math.round(mem.heapTotal / 1024 / 1024),
+    rss: Math.round(mem.rss / 1024 / 1024),
+  };
+}
+
+export function getActiveFetchCount(): number {
+  return activeFetches;
+}
+
 interface LegacyReview {
   author_name?: string;
   text?: string;
@@ -681,6 +728,7 @@ function extractSocials(html: string): { instagram: string | null; facebook: str
 }
 
 async function fetchPage(url: string): Promise<string | null> {
+  await acquireFetchSlot();
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
@@ -696,6 +744,8 @@ async function fetchPage(url: string): Promise<string | null> {
     return await res.text();
   } catch {
     return null;
+  } finally {
+    releaseFetchSlot();
   }
 }
 
@@ -732,7 +782,7 @@ async function tryExtractFromWebsite(website: string): Promise<WebsiteExtract> {
         foundPaths.add(`${baseUrl}${p}`);
       }
 
-      const pagesToCheck = Array.from(foundPaths).slice(0, 4).filter(u => u !== baseUrl);
+      const pagesToCheck = Array.from(foundPaths).slice(0, 2).filter(u => u !== baseUrl);
       const pageResults = await Promise.allSettled(pagesToCheck.map(url => fetchPage(url)));
       for (const pr of pageResults) {
         if (pr.status !== "fulfilled" || !pr.value) continue;
@@ -960,6 +1010,8 @@ export async function runScrape(
   onProgress?: (progress: ScrapeProgress) => void,
   preExpandedKeywords?: string[]
 ): Promise<void> {
+  const memStart = getMemoryUsageMB();
+  console.log(`[Miroscrape] Starting zip ${zipCode} — Memory: heap=${memStart.heapUsed}MB, rss=${memStart.rss}MB, fetches=${getActiveFetchCount()}`);
   try {
     if (!GOOGLE_MAPS_API_KEY) {
       throw new Error("Google Maps API key is not configured. Please set the GOOGLE_MAPS_API_KEY secret.");
@@ -1217,7 +1269,7 @@ export async function runScrape(
     if (finalLeads.length > 0) {
       onProgress?.({ phase: "enriching", current: 0, total: finalLeads.length, message: "Extracting contact info from websites, Google reviews & LinkedIn..." });
 
-      const enrichBatchSize = 30;
+      const enrichBatchSize = 10;
       let enrichedCount = 0;
       for (let i = 0; i < finalLeads.length; i += enrichBatchSize) {
         const batch = finalLeads.slice(i, i + enrichBatchSize);
@@ -1256,7 +1308,7 @@ export async function runScrape(
                   foundPaths.add(`${baseUrl}${p}`);
                 }
 
-                const pagesToCheck = Array.from(foundPaths).slice(0, 3).filter(u => u !== baseUrl);
+                const pagesToCheck = Array.from(foundPaths).slice(0, 2).filter(u => u !== baseUrl);
                 const pageResults = await Promise.allSettled(pagesToCheck.map(url => fetchPage(url)));
                 for (let pi = 0; pi < pageResults.length; pi++) {
                   const pr = pageResults[pi];
@@ -1410,6 +1462,11 @@ Only include values you are confident about from the text. Do not guess or fabri
               }
             } catch {}
           }
+
+          cachedPages?.clear();
+          cachedPages = null;
+          lead._reviews = undefined;
+          lead._legacyReviews = undefined;
         }));
         onProgress?.({ phase: "enriching", current: Math.min(i + enrichBatchSize, finalLeads.length), total: finalLeads.length, message: `Extracting contact info from websites, Google reviews & LinkedIn... (${Math.min(i + enrichBatchSize, finalLeads.length)}/${finalLeads.length})` });
       }
@@ -1462,9 +1519,11 @@ Only include values you are confident about from the text. Do not guess or fabri
 
     await storage.updateScrapeSession(sessionId, { status: "completed", totalResults: finalLeads.length });
     onProgress?.({ phase: "done", current: finalLeads.length, total: finalLeads.length, message: `Found ${finalLeads.length} businesses in ${zipCode}` });
-    console.log(`[Miroscrape] Session ${sessionId} complete: ${finalLeads.length} businesses in zip ${zipCode} (${allLeads.length} total found)`);
+    const memEnd = getMemoryUsageMB();
+    console.log(`[Miroscrape] Session ${sessionId} complete: ${finalLeads.length} businesses in zip ${zipCode} (${allLeads.length} total found) — Memory: heap=${memEnd.heapUsed}MB, rss=${memEnd.rss}MB`);
   } catch (err: any) {
-    console.error("[Miroscrape] Scrape error:", err);
+    const memErr = getMemoryUsageMB();
+    console.error(`[Miroscrape] Scrape error (heap=${memErr.heapUsed}MB, rss=${memErr.rss}MB):`, err);
     await storage.updateScrapeSession(sessionId, { status: "failed" });
     throw err;
   }

@@ -1,5 +1,6 @@
 import { storage } from "./storage";
 import { EventEmitter } from "events";
+import { getMemoryUsageMB, getActiveFetchCount, clearFetchQueue } from "./miroscrape";
 
 export interface ScrapeJobProgress {
   phase: string;
@@ -100,8 +101,11 @@ function emitProgress(jobId: string, event: ScrapeJobProgress) {
 
 const queueItemJobMap = new Map<string, number>();
 
-const DEFAULT_CONCURRENCY = 10;
+const DEFAULT_CONCURRENCY = 5;
 const MAX_CONCURRENCY = 25;
+const MEMORY_WARN_MB = 400;
+const MEMORY_DEGRADE_MB = 500;
+const MEMORY_ABORT_MB = 600;
 const ZIP_TIMEOUT_MS = 120000;
 
 export async function createJob(
@@ -310,7 +314,7 @@ export async function runJob(jobId: string): Promise<void> {
   const concurrency = job.concurrency;
 
   const allSessionIds: number[] = [];
-  const allLeads: any[] = [];
+  let allLeadCount = 0;
   let duplicatesRemoved = 0;
   let zipsCompleted = 0;
   const failedZips: string[] = [];
@@ -329,15 +333,15 @@ export async function runJob(jobId: string): Promise<void> {
             if (session) {
               const leads = await storage.getScrapedLeads(sid);
               for (const lead of leads) {
-                allLeads.push(lead);
                 const key = `${(lead.businessName || "").toLowerCase().trim()}|${(lead.phone || "").replace(/\D/g, "")}`;
                 crossZipDedupKeys.add(key);
               }
+              allLeadCount += leads.length;
             }
           } catch {}
         }
         zipsCompleted = dbJob.completedZips?.length || 0;
-        console.log(`[ScrapeJob] Resume: seeded ${allLeads.length} leads, ${crossZipDedupKeys.size} dedup keys from ${priorSessionIds.length} prior sessions`);
+        console.log(`[ScrapeJob] Resume: seeded ${allLeadCount} leads, ${crossZipDedupKeys.size} dedup keys from ${priorSessionIds.length} prior sessions`);
       }
     }
 
@@ -353,25 +357,35 @@ export async function runJob(jobId: string): Promise<void> {
       zipsCompleted: 0,
     });
 
-    function buildPartialResult() {
+    async function buildResultFromDB() {
       const seen = new Set<string>();
       const uniqueLeads: any[] = [];
       let dupsRemoved = 0;
-      for (const lead of allLeads) {
-        const key = `${(lead.businessName || "").toLowerCase().trim()}|${(lead.phone || "").replace(/\D/g, "")}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          uniqueLeads.push(lead);
-        } else {
-          dupsRemoved++;
-        }
+      for (const sid of allSessionIds) {
+        try {
+          const leads = await storage.getScrapedLeads(sid);
+          for (const lead of leads) {
+            const key = `${(lead.businessName || "").toLowerCase().trim()}|${(lead.phone || "").replace(/\D/g, "")}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              uniqueLeads.push(lead);
+            } else {
+              dupsRemoved++;
+            }
+          }
+        } catch {}
       }
+      return { uniqueLeads, dupsRemoved, totalFound: uniqueLeads.length + dupsRemoved };
+    }
+
+    async function buildPartialResult() {
+      const { uniqueLeads, dupsRemoved, totalFound } = await buildResultFromDB();
       job.result = {
         leads: uniqueLeads,
         sessionIds: allSessionIds,
         stats: {
           totalZips: job.totalZips,
-          totalFound: allLeads.length,
+          totalFound,
           duplicatesRemoved: dupsRemoved,
           uniqueResults: uniqueLeads.length,
         },
@@ -387,7 +401,7 @@ export async function runJob(jobId: string): Promise<void> {
       };
     }
 
-    if (job.stopRequested) { buildPartialResult(); await finishJob(job, "stopped"); return; }
+    if (job.stopRequested) { await buildPartialResult(); await finishJob(job, "stopped"); return; }
 
     const feedback = await storage.getKeywordFeedback(businessType);
     const cachedKeywords = await expandKeywords(businessType, feedback);
@@ -459,10 +473,10 @@ export async function runJob(jobId: string): Promise<void> {
           const key = `${(lead.businessName || "").toLowerCase().trim()}|${(lead.phone || "").replace(/\D/g, "")}`;
           if (!crossZipDedupKeys.has(key)) {
             crossZipDedupKeys.add(key);
-            allLeads.push(lead);
             newLeads++;
           }
         }
+        allLeadCount += leads.length;
 
         if (!isRetry) {
           zipsCompleted++;
@@ -510,16 +524,37 @@ export async function runJob(jobId: string): Promise<void> {
       }
     }
 
-    for (let i = 0; i < zipCodes.length; i += concurrency) {
-      if (job.stopRequested) { buildPartialResult(); await finishJob(job, "stopped"); return; }
+    let effectiveConcurrency = concurrency;
+    for (let i = 0; i < zipCodes.length; i += effectiveConcurrency) {
+      if (job.stopRequested) { await buildPartialResult(); await finishJob(job, "stopped"); return; }
 
-      const batch = zipCodes.slice(i, i + concurrency);
+      const mem = getMemoryUsageMB();
+      if (mem.heapUsed > MEMORY_ABORT_MB) {
+        console.error(`[ScrapeJob] MEMORY ABORT: heap=${mem.heapUsed}MB exceeds ${MEMORY_ABORT_MB}MB limit. Stopping job gracefully.`);
+        job.errors.push(`Memory limit reached (${mem.heapUsed}MB). Job stopped to protect server stability.`);
+        clearFetchQueue();
+        await buildPartialResult();
+        await finishJob(job, "stopped");
+        return;
+      }
+      if (mem.heapUsed > MEMORY_DEGRADE_MB) {
+        console.warn(`[ScrapeJob] MEMORY DEGRADE: heap=${mem.heapUsed}MB > ${MEMORY_DEGRADE_MB}MB. Reducing concurrency to 1.`);
+        effectiveConcurrency = 1;
+        try { global.gc?.(); } catch {}
+      } else if (mem.heapUsed > MEMORY_WARN_MB) {
+        console.warn(`[ScrapeJob] MEMORY WARNING: heap=${mem.heapUsed}MB > ${MEMORY_WARN_MB}MB. Pausing 5s for GC...`);
+        try { global.gc?.(); } catch {}
+        await new Promise(r => setTimeout(r, 5000));
+        if (effectiveConcurrency > 3) effectiveConcurrency = 3;
+      }
+
+      const batch = zipCodes.slice(i, i + effectiveConcurrency);
       await Promise.allSettled(
         batch.map((zip, batchIdx) => processZip(zip, i + batchIdx))
       );
     }
 
-    if (job.stopRequested) { buildPartialResult(); await finishJob(job, "stopped"); return; }
+    if (job.stopRequested) { await buildPartialResult(); await finishJob(job, "stopped"); return; }
 
     if (failedZips.length > 0 && !job.stopRequested) {
       const retryZips = [...failedZips];
@@ -536,9 +571,9 @@ export async function runJob(jobId: string): Promise<void> {
       });
 
       for (let i = 0; i < retryZips.length; i += concurrency) {
-        if (job.stopRequested) { buildPartialResult(); await finishJob(job, "stopped"); return; }
+        if (job.stopRequested) { await buildPartialResult(); await finishJob(job, "stopped"); return; }
 
-        const batch = retryZips.slice(i, i + concurrency);
+        const batch = retryZips.slice(i, i + effectiveConcurrency);
         await Promise.allSettled(
           batch.map((zip, batchIdx) => {
             const originalIndex = zipCodes.indexOf(zip);
@@ -553,7 +588,7 @@ export async function runJob(jobId: string): Promise<void> {
       console.log(`[ScrapeJob] ${permanentlyFailedZips.length} zip(s) failed after retry: ${permanentlyFailedZips.join(", ")}`);
     }
 
-    if (job.stopRequested) { buildPartialResult(); await finishJob(job, "stopped"); return; }
+    if (job.stopRequested) { await buildPartialResult(); await finishJob(job, "stopped"); return; }
 
     emitProgress(jobId, {
       phase: "deduplicating",
@@ -565,17 +600,8 @@ export async function runJob(jobId: string): Promise<void> {
       zipsCompleted: zipCodes.length,
     });
 
-    const seen = new Set<string>();
-    const uniqueLeads: any[] = [];
-    for (const lead of allLeads) {
-      const key = `${(lead.businessName || "").toLowerCase().trim()}|${(lead.phone || "").replace(/\D/g, "")}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        uniqueLeads.push(lead);
-      } else {
-        duplicatesRemoved++;
-      }
-    }
+    const { uniqueLeads, dupsRemoved: finalDups, totalFound } = await buildResultFromDB();
+    duplicatesRemoved = finalDups;
 
     const totalZipCount = job.totalZips;
     const result: ScrapeJobResult = {
@@ -583,7 +609,7 @@ export async function runJob(jobId: string): Promise<void> {
       sessionIds: allSessionIds,
       stats: {
         totalZips: totalZipCount,
-        totalFound: allLeads.length,
+        totalFound,
         duplicatesRemoved,
         uniqueResults: uniqueLeads.length,
         ...(permanentlyFailedZips.length > 0 ? { failedZips: permanentlyFailedZips } : {}),
@@ -795,6 +821,34 @@ export async function resumeJob(dbJobId: number, userId: number): Promise<Scrape
   });
 
   return job;
+}
+
+export function stopAllRunningJobs() {
+  let count = 0;
+  for (const job of jobs.values()) {
+    if (job.status === "running") {
+      job.stopRequested = true;
+      job.errors.push("Emergency stop: server stability protection");
+      count++;
+    }
+  }
+  if (count > 0) {
+    console.warn(`[ScrapeJob] Emergency stop: flagged ${count} running job(s) to stop`);
+    clearFetchQueue();
+  }
+  return count;
+}
+
+let memoryMonitorInterval: ReturnType<typeof setInterval> | null = null;
+
+export function startMemoryMonitor() {
+  if (memoryMonitorInterval) return;
+  memoryMonitorInterval = setInterval(() => {
+    const hasRunning = Array.from(jobs.values()).some(j => j.status === "running");
+    if (!hasRunning) return;
+    const mem = getMemoryUsageMB();
+    console.log(`[ScrapeJob] Health: heap=${mem.heapUsed}MB, rss=${mem.rss}MB, activeFetches=${getActiveFetchCount()}, runningJobs=${Array.from(jobs.values()).filter(j => j.status === "running").length}`);
+  }, 60000);
 }
 
 export function cleanupOldJobs() {

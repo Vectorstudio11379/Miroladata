@@ -9,6 +9,10 @@ import hpp from "hpp";
 
 process.on("uncaughtException", (err) => {
   console.error("Uncaught Exception:", err);
+  try {
+    const { stopAllRunningJobs } = require("./scrape-jobs");
+    stopAllRunningJobs();
+  } catch {}
 });
 process.on("unhandledRejection", (reason) => {
   console.error("Unhandled Rejection:", reason);
@@ -153,12 +157,13 @@ app.use((req, res, next) => {
       });
       log("Billing cron job scheduled (daily at 8:00 AM)", "billing");
 
-      import("./scrape-jobs").then(({ markInterruptedJobsAsPaused }) => {
+      import("./scrape-jobs").then(({ markInterruptedJobsAsPaused, startMemoryMonitor }) => {
         markInterruptedJobsAsPaused().then((count) => {
           if (count > 0) {
             log(`Marked ${count} interrupted scrape job(s) as paused`, "scrape");
           }
         });
+        startMemoryMonitor();
       }).catch(() => {});
     },
   );
