@@ -19,7 +19,7 @@ import { openai } from "./replit_integrations/audio/client";
 import { body, validationResult } from "express-validator";
 import { createStripeCustomer, attachPaymentMethod, getPaymentMethods, removePaymentMethod, chargeAccount, getNextBillingDate, createSetupIntent } from "./billing";
 import { billingSchedules, billingHistory } from "@shared/schema";
-import { addSSEClient, broadcastTyping, broadcastNewMessage, broadcastMessageRead, broadcastNotification, broadcastUnreadCount, broadcastRcUpdate } from "./sse";
+import { addSSEClient, broadcastTyping, broadcastNewMessage, broadcastMessageRead, broadcastNotification, broadcastUnreadCount, broadcastRcUpdate, broadcastCallState, broadcastRcStatusChange } from "./sse";
 import * as rcModule from "./ringcentral";
 import * as videoStorage from "./videoStorage";
 
@@ -9706,6 +9706,9 @@ ${signature}`;
       }
       const redirectUri = `${origin}/api/ringcentral/callback`;
       await rcModule.handleCallback(String(code), String(state), redirectUri);
+      if (parsed.userId) {
+        broadcastRcStatusChange(parsed.userId, { connected: true });
+      }
       res.setHeader("Content-Type", "text/html");
       res.send(`<!DOCTYPE html><html><body style="background:#111;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center"><h2 style="color:#22c55e">Connected!</h2><p>RingCentral connected successfully. This window will close automatically.</p></div><script>try{window.opener.postMessage({type:'rc-auth-success'},window.location.origin)}catch(e){}setTimeout(function(){window.close()},1500)</script></body></html>`);
     } catch (err: any) {
@@ -9769,6 +9772,86 @@ ${signature}`;
       res.json({ status: "cancelled" });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/active-call", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const callState = rcModule.getActiveCall(req.session.userId!);
+      res.json(callState || null);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/ringcentral/call-control/:sessionId/hold", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const activeCall = rcModule.getActiveCall(req.session.userId!);
+      if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
+        return res.status(404).json({ message: "No active call found for this session" });
+      }
+      await rcModule.holdCall(req.session.userId!, req.params.sessionId, activeCall.partyId);
+      res.json({ status: "hold" });
+    } catch (err: any) {
+      const { message, statusCode } = rcModule.parseRcError(err);
+      res.status(statusCode).json({ message });
+    }
+  });
+
+  app.post("/api/ringcentral/call-control/:sessionId/unhold", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const activeCall = rcModule.getActiveCall(req.session.userId!);
+      if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
+        return res.status(404).json({ message: "No active call found for this session" });
+      }
+      await rcModule.unholdCall(req.session.userId!, req.params.sessionId, activeCall.partyId);
+      res.json({ status: "unhold" });
+    } catch (err: any) {
+      const { message, statusCode } = rcModule.parseRcError(err);
+      res.status(statusCode).json({ message });
+    }
+  });
+
+  app.post("/api/ringcentral/call-control/:sessionId/mute", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const activeCall = rcModule.getActiveCall(req.session.userId!);
+      if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
+        return res.status(404).json({ message: "No active call found for this session" });
+      }
+      await rcModule.muteCall(req.session.userId!, req.params.sessionId, activeCall.partyId, true);
+      res.json({ status: "muted" });
+    } catch (err: any) {
+      const { message, statusCode } = rcModule.parseRcError(err);
+      res.status(statusCode).json({ message });
+    }
+  });
+
+  app.post("/api/ringcentral/call-control/:sessionId/unmute", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const activeCall = rcModule.getActiveCall(req.session.userId!);
+      if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
+        return res.status(404).json({ message: "No active call found for this session" });
+      }
+      await rcModule.muteCall(req.session.userId!, req.params.sessionId, activeCall.partyId, false);
+      res.json({ status: "unmuted" });
+    } catch (err: any) {
+      const { message, statusCode } = rcModule.parseRcError(err);
+      res.status(statusCode).json({ message });
+    }
+  });
+
+  app.post("/api/ringcentral/call-control/:sessionId/hangup", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const activeCall = rcModule.getActiveCall(req.session.userId!);
+      if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
+        return res.status(404).json({ message: "No active call found for this session" });
+      }
+      await rcModule.hangupCall(req.session.userId!, req.params.sessionId, activeCall.partyId);
+      rcModule.clearActiveCall(req.session.userId!);
+      res.json({ status: "hungup" });
+    } catch (err: any) {
+      const { message, statusCode } = rcModule.parseRcError(err);
+      res.status(statusCode).json({ message });
     }
   });
 
@@ -9964,6 +10047,17 @@ ${signature}`;
         webhookSyncTimestamps.set(uid, now);
 
         if (eventPath.includes("/telephony/sessions") || eventPath.includes("/call-log")) {
+          if (eventPath.includes("/telephony/sessions") && body.body?.telephonySessionId) {
+            try {
+              const callState = rcModule.processWebhookTelephonyEvent(uid, body);
+              if (callState) {
+                broadcastCallState(uid, callState);
+                console.log(`[RC WEBHOOK] Call state: ${callState.status} session=${callState.telephonySessionId} for user ${uid}`);
+              }
+            } catch (err: any) {
+              console.error(`[RC WEBHOOK] Call state processing error:`, err.message);
+            }
+          }
           rcModule.syncCallLogs(uid, 1).then((synced) => {
             broadcastRcUpdate(uid, { type: "calls", synced });
           }).catch((err: any) =>

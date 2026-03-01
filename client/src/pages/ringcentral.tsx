@@ -20,6 +20,7 @@ import {
   MessageSquare, RefreshCw, Loader2, Link2, Link2Off,
   Send, Clock, BarChart3, Hash, Voicemail, Search, Building2, Users,
   AlertTriangle, FileText, Upload, Plus, ArrowLeft,
+  Pause, Play, MicOff, Mic, Timer,
 } from "lucide-react";
 import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
@@ -74,7 +75,12 @@ export default function RingCentralPage() {
     }
   }, []);
 
-  useSSE({ rc_update: handleRcUpdate });
+  const handleRcStatusChange = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/status"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/phone-numbers"] });
+  }, []);
+
+  useSSE({ rc_update: handleRcUpdate, rc_status_change: handleRcStatusChange });
 
   const { data: status, isLoading: statusLoading } = useQuery<RCStatus>({
     queryKey: ["/api/ringcentral/status"],
@@ -506,16 +512,98 @@ function ConnectionPanel({
   );
 }
 
+type ActiveCallState = {
+  telephonySessionId: string;
+  partyId: string;
+  status: string;
+  direction: string;
+  fromNumber: string;
+  toNumber: string;
+  startedAt: number;
+  connectedAt: number | null;
+  onHold: boolean;
+  muted: boolean;
+  recordingActive: boolean;
+  ringOutSessionId?: string;
+};
+
+function formatDuration(ms: number): string {
+  const totalSecs = Math.floor(ms / 1000);
+  const mins = Math.floor(totalSecs / 60);
+  const secs = totalSecs % 60;
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
 function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneNumbers: RCPhoneNumber[] }) {
   const { toast } = useToast();
   const [fromNumber, setFromNumber] = useState(defaultNumber);
   const [toNumber, setToNumber] = useState("");
   const [callStatus, setCallStatus] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null);
+  const [callDuration, setCallDuration] = useState(0);
+  const [holdPending, setHoldPending] = useState(false);
+  const [mutePending, setMutePending] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const durationRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+    fetch("/api/ringcentral/active-call", { credentials: "include" })
+      .then(r => r.json())
+      .then(data => {
+        if (data && data.status && data.status !== "Disconnected") {
+          setActiveCall(data);
+          setCallStatus(data.status === "Answered" ? "Connected" : data.status);
+          if (data.toNumber) setToNumber(data.toNumber);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (activeCall?.connectedAt) {
+      if (durationRef.current) clearInterval(durationRef.current);
+      durationRef.current = setInterval(() => {
+        setCallDuration(Date.now() - activeCall.connectedAt!);
+      }, 1000);
+    } else {
+      if (durationRef.current) clearInterval(durationRef.current);
+      setCallDuration(0);
+    }
+    return () => { if (durationRef.current) clearInterval(durationRef.current); };
+  }, [activeCall?.connectedAt]);
+
+  const handleCallStateEvent = useCallback((data: any) => {
+    if (!data || !data.telephonySessionId) return;
+
+    if (data.status === "Disconnected" || data.status === "Gone") {
+      setActiveCall(null);
+      setCallStatus("Call ended");
+      if (pollRef.current) clearInterval(pollRef.current);
+      setTimeout(() => { setCallStatus(null); setSessionId(null); }, 3000);
+      return;
+    }
+
+    setActiveCall(data);
+    if (data.status === "Answered") {
+      setCallStatus("Connected");
+      if (pollRef.current) clearInterval(pollRef.current);
+    } else if (data.status === "Proceeding") {
+      setCallStatus("Ringing...");
+    } else if (data.status === "Setup") {
+      setCallStatus("Setting up call...");
+    } else if (data.status === "Hold") {
+      setCallStatus("On Hold");
+    }
+  }, []);
+
+  useSSE({ rc_call_state: handleCallStateEvent });
+
+  useEffect(() => {
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+      if (durationRef.current) clearInterval(durationRef.current);
+    };
   }, []);
 
   const pollCallStatus = (sid: string) => {
@@ -542,19 +630,19 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
         } else if (callerStatus === "Success" || calleeStatus === "Success") {
           setCallStatus("Call completed");
           clearInterval(pollRef.current!);
-          setTimeout(() => { setCallStatus(null); setSessionId(null); }, 3000);
+          setTimeout(() => { setCallStatus(null); setSessionId(null); setActiveCall(null); }, 3000);
         } else if (callerStatus === "NoAnswer" || calleeStatus === "NoAnswer") {
           setCallStatus("No answer");
           clearInterval(pollRef.current!);
-          setTimeout(() => { setCallStatus(null); setSessionId(null); }, 3000);
+          setTimeout(() => { setCallStatus(null); setSessionId(null); setActiveCall(null); }, 3000);
         } else if (callerStatus === "Finished" || calleeStatus === "Finished") {
           setCallStatus("Call ended");
           clearInterval(pollRef.current!);
-          setTimeout(() => { setCallStatus(null); setSessionId(null); }, 3000);
+          setTimeout(() => { setCallStatus(null); setSessionId(null); setActiveCall(null); }, 3000);
         } else if (callerStatus === "Invalid" || calleeStatus === "Invalid") {
           setCallStatus("Call failed");
           clearInterval(pollRef.current!);
-          setTimeout(() => { setCallStatus(null); setSessionId(null); }, 3000);
+          setTimeout(() => { setCallStatus(null); setSessionId(null); setActiveCall(null); }, 3000);
         }
       } catch {
         clearInterval(pollRef.current!);
@@ -583,6 +671,11 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
   });
 
   const cancelCall = async () => {
+    if (activeCall?.telephonySessionId) {
+      try {
+        await apiRequest("POST", `/api/ringcentral/call-control/${activeCall.telephonySessionId}/hangup`);
+      } catch {}
+    }
     if (sessionId) {
       try {
         await apiRequest("DELETE", `/api/ringcentral/ring-out/${sessionId}`);
@@ -591,7 +684,40 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
     if (pollRef.current) clearInterval(pollRef.current);
     setCallStatus(null);
     setSessionId(null);
+    setActiveCall(null);
   };
+
+  const toggleHold = async () => {
+    if (!activeCall) return;
+    setHoldPending(true);
+    try {
+      const action = activeCall.onHold ? "unhold" : "hold";
+      await apiRequest("POST", `/api/ringcentral/call-control/${activeCall.telephonySessionId}/${action}`);
+      setActiveCall(prev => prev ? { ...prev, onHold: !prev.onHold } : null);
+      setCallStatus(activeCall.onHold ? "Connected" : "On Hold");
+    } catch (err: any) {
+      toast({ title: "Hold failed", description: err.message, variant: "destructive" });
+    } finally {
+      setHoldPending(false);
+    }
+  };
+
+  const toggleMute = async () => {
+    if (!activeCall) return;
+    setMutePending(true);
+    try {
+      const action = activeCall.muted ? "unmute" : "mute";
+      await apiRequest("POST", `/api/ringcentral/call-control/${activeCall.telephonySessionId}/${action}`);
+      setActiveCall(prev => prev ? { ...prev, muted: !prev.muted } : null);
+    } catch (err: any) {
+      toast({ title: "Mute failed", description: err.message, variant: "destructive" });
+    } finally {
+      setMutePending(false);
+    }
+  };
+
+  const isConnected = callStatus === "Connected" || callStatus === "On Hold";
+  const isActive = !!callStatus && !callStatus.includes("ended") && !callStatus.includes("completed") && !callStatus.includes("failed") && callStatus !== "No answer";
 
   return (
     <Card data-testid="card-dialer">
@@ -639,26 +765,82 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
             value={toNumber}
             onChange={(e) => setToNumber(e.target.value)}
             placeholder="Phone number to call"
+            disabled={isActive}
             data-testid="input-dialer-to"
           />
         </div>
 
         {callStatus && (
-          <div className="flex items-center justify-between p-3 rounded-lg border bg-muted/30" data-testid="text-call-status">
-            <div className="flex items-center gap-2">
-              {callStatus === "Connected" ? (
-                <Phone className="w-4 h-4 text-green-500 animate-pulse" />
-              ) : callStatus.includes("failed") || callStatus.includes("No answer") ? (
-                <PhoneOff className="w-4 h-4 text-red-500" />
-              ) : (
-                <Loader2 className="w-4 h-4 animate-spin text-primary" />
-              )}
-              <span className="text-sm font-medium">{callStatus}</span>
+          <div className={`rounded-lg border p-4 space-y-3 ${
+            isConnected ? "border-green-500/30 bg-green-500/5" :
+            callStatus.includes("Hold") ? "border-yellow-500/30 bg-yellow-500/5" :
+            callStatus.includes("failed") || callStatus.includes("No answer") || callStatus.includes("ended") ? "border-red-500/30 bg-red-500/5" :
+            "border-primary/30 bg-primary/5"
+          }`} data-testid="text-call-status">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                {isConnected && !activeCall?.onHold ? (
+                  <Phone className="w-4 h-4 text-green-500 animate-pulse" />
+                ) : activeCall?.onHold ? (
+                  <Pause className="w-4 h-4 text-yellow-500" />
+                ) : callStatus.includes("failed") || callStatus.includes("No answer") || callStatus.includes("ended") || callStatus.includes("completed") ? (
+                  <PhoneOff className="w-4 h-4 text-red-500" />
+                ) : (
+                  <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                )}
+                <div>
+                  <span className="text-sm font-medium">{callStatus}</span>
+                  {activeCall?.muted && <Badge variant="outline" className="ml-2 text-xs">Muted</Badge>}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {isConnected && callDuration > 0 && (
+                  <span className="text-xs text-muted-foreground flex items-center gap-1" data-testid="text-call-duration">
+                    <Timer className="w-3 h-3" />
+                    {formatDuration(callDuration)}
+                  </span>
+                )}
+              </div>
             </div>
-            {sessionId && !callStatus.includes("ended") && !callStatus.includes("completed") && !callStatus.includes("failed") && (
-              <Button variant="destructive" size="sm" onClick={cancelCall} data-testid="button-cancel-call">
-                <PhoneOff className="w-3 h-3 mr-1" /> End
-              </Button>
+
+            {activeCall && toNumber && (
+              <div className="text-xs text-muted-foreground">
+                {fromNumber} → {toNumber}
+              </div>
+            )}
+
+            {isActive && (
+              <div className="flex items-center gap-2">
+                {isConnected && activeCall && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={toggleHold}
+                      disabled={holdPending}
+                      data-testid="button-hold"
+                    >
+                      {holdPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> :
+                        activeCall.onHold ? <Play className="w-3.5 h-3.5 mr-1" /> : <Pause className="w-3.5 h-3.5 mr-1" />}
+                      {activeCall.onHold ? "Resume" : "Hold"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={toggleMute}
+                      disabled={mutePending}
+                      data-testid="button-mute"
+                    >
+                      {mutePending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> :
+                        activeCall.muted ? <Mic className="w-3.5 h-3.5 mr-1" /> : <MicOff className="w-3.5 h-3.5 mr-1" />}
+                      {activeCall.muted ? "Unmute" : "Mute"}
+                    </Button>
+                  </>
+                )}
+                <Button variant="destructive" size="sm" onClick={cancelCall} data-testid="button-cancel-call">
+                  <PhoneOff className="w-3.5 h-3.5 mr-1" /> End
+                </Button>
+              </div>
             )}
           </div>
         )}

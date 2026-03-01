@@ -49,6 +49,7 @@ import HrInterviewsPage from "@/pages/hr-interviews";
 import ApplicationScreenerPage from "@/pages/application-screener";
 import PreferencesPage from "@/pages/preferences";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ActiveCallBar } from "@/components/active-call-bar";
 
 function ChangeUsernameScreen() {
   const [newUsername, setNewUsername] = useState("");
@@ -172,6 +173,7 @@ function AuthenticatedLayout() {
 
   return (
     <SidebarProvider style={style as React.CSSProperties}>
+      <ActiveCallBar />
       <div className="flex h-screen w-full">
         <AppSidebar />
         <div className="flex flex-col flex-1 min-w-0">

@@ -81,6 +81,14 @@ export function broadcastRcUpdate(userId: number, data: { type: string; synced?:
   sendToUser(userId, "rc_update", data);
 }
 
+export function broadcastCallState(userId: number, data: any) {
+  sendToUser(userId, "rc_call_state", data);
+}
+
+export function broadcastRcStatusChange(userId: number, data: { connected: boolean }) {
+  sendToUser(userId, "rc_status_change", data);
+}
+
 setInterval(() => {
   const now = Date.now();
   for (const [key, entry] of typingState.entries()) {

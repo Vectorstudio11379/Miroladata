@@ -293,6 +293,112 @@ export async function cancelRingOut(
   await makeApiCall(userId, "DELETE", `/account/~/extension/~/ring-out/${sessionId}`);
 }
 
+export type ActiveCallState = {
+  telephonySessionId: string;
+  partyId: string;
+  status: string;
+  direction: string;
+  fromNumber: string;
+  toNumber: string;
+  startedAt: number;
+  connectedAt: number | null;
+  onHold: boolean;
+  muted: boolean;
+  recordingActive: boolean;
+  ringOutSessionId?: string;
+};
+
+const activeCallsByUser = new Map<number, ActiveCallState>();
+
+export function getActiveCall(userId: number): ActiveCallState | null {
+  return activeCallsByUser.get(userId) || null;
+}
+
+export function updateActiveCall(userId: number, state: ActiveCallState) {
+  activeCallsByUser.set(userId, state);
+}
+
+export function clearActiveCall(userId: number) {
+  activeCallsByUser.delete(userId);
+}
+
+export function processWebhookTelephonyEvent(userId: number, body: any): ActiveCallState | null {
+  if (!body?.body?.parties) return null;
+
+  const parties = body.body.parties;
+  const telephonySessionId = body.body.telephonySessionId;
+  if (!telephonySessionId || !parties?.length) return null;
+
+  const ownParty = parties.find((p: any) => {
+    if (p.extensionId) return true;
+    if (p.direction === "Outbound" && p.from?.extensionId) return true;
+    if (p.direction === "Inbound" && p.to?.extensionId) return true;
+    return false;
+  }) || parties[0];
+
+  if (!ownParty) return null;
+
+  const partyStatus = ownParty.status?.code || ownParty.status;
+  const partyId = ownParty.id;
+  const direction = ownParty.direction || "Outbound";
+  const fromNum = ownParty.from?.phoneNumber || ownParty.from?.name || "";
+  const toNum = ownParty.to?.phoneNumber || ownParty.to?.name || "";
+  const recording = ownParty.recordings?.some((r: any) => r.active) || false;
+
+  const existing = activeCallsByUser.get(userId);
+
+  if (partyStatus === "Disconnected" || partyStatus === "Gone") {
+    activeCallsByUser.delete(userId);
+    return {
+      telephonySessionId,
+      partyId: partyId || existing?.partyId || "",
+      status: "Disconnected",
+      direction,
+      fromNumber: fromNum || existing?.fromNumber || "",
+      toNumber: toNum || existing?.toNumber || "",
+      startedAt: existing?.startedAt || Date.now(),
+      connectedAt: existing?.connectedAt || null,
+      onHold: false,
+      muted: false,
+      recordingActive: false,
+    };
+  }
+
+  const callState: ActiveCallState = {
+    telephonySessionId,
+    partyId: partyId || existing?.partyId || "",
+    status: partyStatus || "Unknown",
+    direction,
+    fromNumber: fromNum || existing?.fromNumber || "",
+    toNumber: toNum || existing?.toNumber || "",
+    startedAt: existing?.startedAt || Date.now(),
+    connectedAt: partyStatus === "Answered" ? (existing?.connectedAt || Date.now()) : (existing?.connectedAt || null),
+    onHold: partyStatus === "Hold" || (existing?.onHold && partyStatus !== "Answered") || false,
+    muted: ownParty.muted ?? existing?.muted ?? false,
+    recordingActive: recording,
+    ringOutSessionId: existing?.ringOutSessionId,
+  };
+
+  activeCallsByUser.set(userId, callState);
+  return callState;
+}
+
+export async function holdCall(userId: number, telephonySessionId: string, partyId: string): Promise<any> {
+  return makeApiCall(userId, "POST", `/account/~/telephony/sessions/${telephonySessionId}/parties/${partyId}/hold`);
+}
+
+export async function unholdCall(userId: number, telephonySessionId: string, partyId: string): Promise<any> {
+  return makeApiCall(userId, "POST", `/account/~/telephony/sessions/${telephonySessionId}/parties/${partyId}/unhold`);
+}
+
+export async function muteCall(userId: number, telephonySessionId: string, partyId: string, muted: boolean): Promise<any> {
+  return makeApiCall(userId, "PATCH", `/account/~/telephony/sessions/${telephonySessionId}/parties/${partyId}`, { muted });
+}
+
+export async function hangupCall(userId: number, telephonySessionId: string, partyId: string): Promise<any> {
+  return makeApiCall(userId, "DELETE", `/account/~/telephony/sessions/${telephonySessionId}/parties/${partyId}`);
+}
+
 export async function sendSms(
   userId: number,
   fromNumber: string,
