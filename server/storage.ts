@@ -59,10 +59,11 @@ import {
   qualityChecks, qualityCheckMedia,
   type QualityCheck, type InsertQualityCheck,
   type QualityCheckMedia, type InsertQualityCheckMedia,
-  scrapeSessions, scrapedLeads, keywordFeedback, scrapeQueue,
+  scrapeSessions, scrapedLeads, keywordFeedback, scrapeQueue, scrapeJobs,
   type ScrapeSession, type InsertScrapeSession,
   type ScrapedLead, type InsertScrapedLead,
   type ScrapeQueueItem, type InsertScrapeQueue,
+  type ScrapeJobRecord, type InsertScrapeJob,
   DEFAULT_LEAD_COLUMNS,
   activeCleans,
   type ActiveClean, type InsertActiveClean,
@@ -395,6 +396,13 @@ export interface IStorage {
   updateScrapeQueueItem(id: number, data: Partial<ScrapeQueueItem>): Promise<ScrapeQueueItem | undefined>;
   deleteScrapeQueueItem(id: number): Promise<void>;
   getNextPendingScrapeQueueItem(userId: number): Promise<ScrapeQueueItem | undefined>;
+
+  createScrapeJob(data: InsertScrapeJob): Promise<ScrapeJobRecord>;
+  getScrapeJob(id: number): Promise<ScrapeJobRecord | undefined>;
+  updateScrapeJob(id: number, data: Partial<ScrapeJobRecord>): Promise<ScrapeJobRecord | undefined>;
+  getScrapeJobsForUser(userId: number): Promise<ScrapeJobRecord[]>;
+  getActiveScrapeJob(userId: number): Promise<ScrapeJobRecord | undefined>;
+  getPausedScrapeJobs(): Promise<ScrapeJobRecord[]>;
 
   getChatConversation(id: number): Promise<ChatConversation | undefined>;
   getChatConversationByParticipants(partnerId: number, teamMemberId: number): Promise<ChatConversation | undefined>;
@@ -2068,6 +2076,37 @@ export class DatabaseStorage implements IStorage {
       .orderBy(scrapeQueue.priority, scrapeQueue.createdAt)
       .limit(1);
     return item;
+  }
+
+  async createScrapeJob(data: InsertScrapeJob): Promise<ScrapeJobRecord> {
+    const [job] = await db.insert(scrapeJobs).values(data).returning();
+    return job;
+  }
+
+  async getScrapeJob(id: number): Promise<ScrapeJobRecord | undefined> {
+    const [job] = await db.select().from(scrapeJobs).where(eq(scrapeJobs.id, id));
+    return job;
+  }
+
+  async updateScrapeJob(id: number, data: Partial<ScrapeJobRecord>): Promise<ScrapeJobRecord | undefined> {
+    const [job] = await db.update(scrapeJobs).set(data).where(eq(scrapeJobs.id, id)).returning();
+    return job;
+  }
+
+  async getScrapeJobsForUser(userId: number): Promise<ScrapeJobRecord[]> {
+    return db.select().from(scrapeJobs).where(eq(scrapeJobs.userId, userId)).orderBy(desc(scrapeJobs.createdAt));
+  }
+
+  async getActiveScrapeJob(userId: number): Promise<ScrapeJobRecord | undefined> {
+    const [job] = await db.select().from(scrapeJobs)
+      .where(and(eq(scrapeJobs.userId, userId), or(eq(scrapeJobs.status, "running"), eq(scrapeJobs.status, "paused"))))
+      .orderBy(desc(scrapeJobs.createdAt))
+      .limit(1);
+    return job;
+  }
+
+  async getPausedScrapeJobs(): Promise<ScrapeJobRecord[]> {
+    return db.select().from(scrapeJobs).where(eq(scrapeJobs.status, "running"));
   }
 
   async createActiveClean(data: { partnerId?: number; userId?: number; accountId: number }): Promise<ActiveClean> {

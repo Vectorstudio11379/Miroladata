@@ -454,6 +454,10 @@ export default function MiroscrapePage() {
   const [viewingQueueId, setViewingQueueId] = useState<number | null>(null);
   const [viewingQueueItem, setViewingQueueItem] = useState<QueueItem | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [concurrency, setConcurrency] = useState(10);
+  const [resumableJob, setResumableJob] = useState<any>(null);
+  const [showZipLogs, setShowZipLogs] = useState(false);
+  const [zipLogsData, setZipLogsData] = useState<any>(null);
   const abortRef = useRef<AbortController | null>(null);
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const scrapeStartRef = useRef<number | null>(null);
@@ -685,16 +689,19 @@ export default function MiroscrapePage() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/miroscrape/jobs/active")
+    fetch("/api/miroscrape/jobs/active", { credentials: "include" })
       .then(r => {
         if (!r.ok) return null;
         return r.json();
       })
       .then(data => {
         if (cancelled || !data) return;
-        if (data.status === "running") {
+        if (data.status === "running" && data.jobId) {
           setSearchMode("multi");
           connectToJobStream(data.jobId);
+        } else if (data.canResume) {
+          setSearchMode("multi");
+          setResumableJob(data);
         } else if (data.result) {
           setCurrentResults(data.result.leads);
           setCurrentSession(data.result.session);
@@ -775,7 +782,7 @@ export default function MiroscrapePage() {
       const res = await fetch("/api/miroscrape/multi-search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ state: searchState, zipCodes: uniqueZips, businessType: searchBusiness }),
+        body: JSON.stringify({ state: searchState, zipCodes: uniqueZips, businessType: searchBusiness, concurrency }),
       });
 
       const data = await res.json();
@@ -952,28 +959,135 @@ export default function MiroscrapePage() {
               </div>
 
               {searchMode === "multi" && (
-                <div className="flex gap-2">
-                  <Button
-                    className="flex-1"
-                    onClick={startMultiSearch}
-                    disabled={isSearching || !searchState || !multiZips.trim() || !searchBusiness}
-                    data-testid="button-multi-search"
-                  >
-                    {isSearching ? (
-                      <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Auto-Curating...</>
-                    ) : (
-                      <><Layers className="w-4 h-4 mr-2" /> Auto-Curate All Zip Codes</>
-                    )}
-                  </Button>
-                  {isSearching && activeJobId && (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3">
+                    <Label className="text-sm font-medium whitespace-nowrap">Concurrency</Label>
+                    <Select value={String(concurrency)} onValueChange={(v) => setConcurrency(Number(v))} disabled={isSearching}>
+                      <SelectTrigger className="w-24" data-testid="select-concurrency">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="5">5</SelectItem>
+                        <SelectItem value="10">10</SelectItem>
+                        <SelectItem value="15">15</SelectItem>
+                        <SelectItem value="20">20</SelectItem>
+                        <SelectItem value="25">25</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <span className="text-xs text-muted-foreground">parallel zip codes</span>
+                  </div>
+                  <div className="flex gap-2">
                     <Button
-                      variant="destructive"
-                      onClick={stopMultiSearch}
-                      data-testid="button-stop-search"
+                      className="flex-1"
+                      onClick={startMultiSearch}
+                      disabled={isSearching || !searchState || !multiZips.trim() || !searchBusiness}
+                      data-testid="button-multi-search"
                     >
-                      <Square className="w-4 h-4 mr-2" /> Stop
+                      {isSearching ? (
+                        <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Auto-Curating...</>
+                      ) : (
+                        <><Layers className="w-4 h-4 mr-2" /> Auto-Curate All Zip Codes</>
+                      )}
                     </Button>
-                  )}
+                    {isSearching && activeJobId && (
+                      <Button
+                        variant="destructive"
+                        onClick={stopMultiSearch}
+                        data-testid="button-stop-search"
+                      >
+                        <Square className="w-4 h-4 mr-2" /> Stop
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {searchMode === "multi" && resumableJob && !isSearching && (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 space-y-3" data-testid="resume-card">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-sm font-semibold flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-400" />
+                        Interrupted Job — {resumableJob.businessType} in {resumableJob.state}
+                      </h3>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {resumableJob.completedZips || 0} of {resumableJob.totalZips} zips completed · {resumableJob.totalResults || 0} leads found
+                        {resumableJob.failedZips > 0 && ` · ${resumableJob.failedZips} failed`}
+                      </p>
+                    </div>
+                    <Badge variant="outline" className="text-amber-400">{resumableJob.status}</Badge>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      onClick={async () => {
+                        try {
+                          setIsSearching(true);
+                          setSearchMode("multi");
+                          const res = await apiRequest("POST", `/api/miroscrape/jobs/${resumableJob.dbJobId}/resume`);
+                          const data = await res.json();
+                          setResumableJob(null);
+                          connectToJobStream(data.jobId);
+                          toast({ title: "Resuming", description: `Continuing with ${data.remainingZips} remaining zip codes...` });
+                        } catch (err: any) {
+                          setIsSearching(false);
+                          toast({ title: "Resume failed", description: err.message, variant: "destructive" });
+                        }
+                      }}
+                      data-testid="button-resume-job"
+                    >
+                      <TrendingUp className="w-3.5 h-3.5 mr-1.5" /> Resume
+                    </Button>
+                    {resumableJob.totalResults > 0 && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={async () => {
+                          try {
+                            const res = await fetch(`/api/miroscrape/jobs/db/${resumableJob.dbJobId}/results`, { credentials: "include" });
+                            if (!res.ok) throw new Error("Failed to load results");
+                            const data = await res.json();
+                            setCurrentResults(data.leads);
+                            setMultiStats({ totalZips: resumableJob.totalZips, totalFound: data.leads.length, duplicatesRemoved: 0, uniqueResults: data.leads.length });
+                            setMultiSessionIds(resumableJob.sessionIds || []);
+                            setResumableJob(null);
+                            setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
+                          } catch (err: any) {
+                            toast({ title: "Error", description: err.message, variant: "destructive" });
+                          }
+                        }}
+                        data-testid="button-view-partial"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" /> View {resumableJob.totalResults} Leads
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={async () => {
+                        try {
+                          const res = await fetch(`/api/miroscrape/jobs/${resumableJob.dbJobId}/logs`, { credentials: "include" });
+                          if (res.ok) {
+                            const data = await res.json();
+                            setZipLogsData(data);
+                            setShowZipLogs(true);
+                          }
+                        } catch {}
+                      }}
+                      data-testid="button-view-logs"
+                    >
+                      <History className="w-3.5 h-3.5 mr-1.5" /> View Logs
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-muted-foreground"
+                      onClick={() => setResumableJob(null)}
+                      data-testid="button-dismiss-resume"
+                    >
+                      Dismiss
+                    </Button>
+                  </div>
                 </div>
               )}
             </>
@@ -1485,6 +1599,70 @@ export default function MiroscrapePage() {
           </DialogContent>
         </Dialog>
       )}
+
+      <Dialog open={showZipLogs} onOpenChange={setShowZipLogs}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-auto">
+          <DialogHeader>
+            <DialogTitle>Job Zip Logs</DialogTitle>
+          </DialogHeader>
+          {zipLogsData && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                <div className="rounded-lg border p-3 text-center">
+                  <div className="text-lg font-bold">{zipLogsData.completedZips}</div>
+                  <div className="text-xs text-muted-foreground">Completed</div>
+                </div>
+                <div className="rounded-lg border p-3 text-center">
+                  <div className="text-lg font-bold">{zipLogsData.failedZips}</div>
+                  <div className="text-xs text-muted-foreground">Failed</div>
+                </div>
+                <div className="rounded-lg border p-3 text-center">
+                  <div className="text-lg font-bold">{zipLogsData.totalResults}</div>
+                  <div className="text-xs text-muted-foreground">Leads Found</div>
+                </div>
+                <div className="rounded-lg border p-3 text-center">
+                  <div className="text-lg font-bold">{zipLogsData.totalZips - zipLogsData.completedZips - zipLogsData.failedZips}</div>
+                  <div className="text-xs text-muted-foreground">Remaining</div>
+                </div>
+              </div>
+              {zipLogsData.error && (
+                <div className="text-sm text-red-400 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4" /> {zipLogsData.error}
+                </div>
+              )}
+              <div className="space-y-1 max-h-[400px] overflow-auto">
+                <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">Per-Zip Details</div>
+                {Array.isArray(zipLogsData.zipLogs) && zipLogsData.zipLogs.length > 0 ? (
+                  <div className="space-y-1">
+                    {zipLogsData.zipLogs.map((log: any, i: number) => (
+                      <div key={i} className={`flex items-center justify-between text-xs px-2 py-1.5 rounded ${log.status === "completed" ? "bg-green-500/10" : "bg-red-500/10"}`}>
+                        <div className="flex items-center gap-2">
+                          <span className={`w-2 h-2 rounded-full ${log.status === "completed" ? "bg-green-500" : "bg-red-500"}`} />
+                          <span className="font-mono">{log.zip}</span>
+                          <span className="text-muted-foreground">{log.leadsFound} leads</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {log.error && <span className="text-red-400 truncate max-w-[200px]">{log.error}</span>}
+                          <span className="text-muted-foreground">
+                            {(() => {
+                              const start = new Date(log.startTime).getTime();
+                              const end = new Date(log.endTime).getTime();
+                              const secs = Math.round((end - start) / 1000);
+                              return secs > 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
+                            })()}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">No zip logs available yet.</p>
+                )}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

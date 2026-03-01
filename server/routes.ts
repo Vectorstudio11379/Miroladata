@@ -8584,13 +8584,14 @@ ${signature}`;
       return res.status(409).json({ message: "A scrape job is already running", jobId: existingJob.jobId });
     }
 
-    const job = createJob(req.session.userId!, state, cleanZips, businessType);
+    const concurrency = req.body.concurrency ? Math.min(Math.max(Number(req.body.concurrency), 1), 25) : undefined;
+    const job = await createJob(req.session.userId!, state, cleanZips, businessType, undefined, concurrency);
 
     runJob(job.jobId).catch((err) => {
       console.error("[ScrapeJob] Unhandled error in job:", err);
     });
 
-    res.json({ jobId: job.jobId, totalZips: cleanZips.length });
+    res.json({ jobId: job.jobId, totalZips: cleanZips.length, dbJobId: job.dbJobId });
   });
 
   app.get("/api/miroscrape/jobs/active", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
@@ -8599,6 +8600,7 @@ ${signature}`;
     if (activeJob) {
       return res.json({
         jobId: activeJob.jobId,
+        dbJobId: activeJob.dbJobId,
         status: activeJob.status,
         currentZipIndex: activeJob.currentZipIndex,
         totalZips: activeJob.totalZips,
@@ -8607,12 +8609,14 @@ ${signature}`;
         businessType: activeJob.businessType,
         state: activeJob.state,
         startedAt: activeJob.startedAt.toISOString(),
+        zipsCompleted: activeJob.zipsCompleted,
       });
     }
     const recentJob = getRecentJobForUser(req.session.userId!);
     if (recentJob && recentJob.status !== "running") {
       return res.json({
         jobId: recentJob.jobId,
+        dbJobId: recentJob.dbJobId,
         status: recentJob.status,
         currentZipIndex: recentJob.currentZipIndex,
         totalZips: recentJob.totalZips,
@@ -8622,9 +8626,96 @@ ${signature}`;
         state: recentJob.state,
         startedAt: recentJob.startedAt.toISOString(),
         result: recentJob.result,
+        zipsCompleted: recentJob.zipsCompleted,
       });
     }
+
+    const dbJob = await storage.getActiveScrapeJob(req.session.userId!);
+    if (dbJob) {
+      return res.json({
+        dbJobId: dbJob.id,
+        status: dbJob.status,
+        totalZips: dbJob.zipCodes.length,
+        businessType: dbJob.businessType,
+        state: dbJob.state,
+        startedAt: dbJob.startedAt?.toISOString() || dbJob.createdAt.toISOString(),
+        completedZips: dbJob.completedZips?.length || 0,
+        failedZips: dbJob.failedZips?.length || 0,
+        totalResults: dbJob.totalResults || 0,
+        sessionIds: dbJob.sessionIds || [],
+        zipsCompleted: (dbJob.completedZips?.length || 0) + (dbJob.failedZips?.length || 0),
+        canResume: dbJob.status === "paused" || dbJob.status === "failed" || dbJob.status === "stopped",
+      });
+    }
+
     res.json(null);
+  });
+
+  app.post("/api/miroscrape/jobs/:dbJobId/resume", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const { resumeJob } = await import("./scrape-jobs");
+      const job = await resumeJob(Number(req.params.dbJobId), req.session.userId!);
+      if (!job) {
+        return res.status(400).json({ message: "Cannot resume this job. It may already be running or fully completed." });
+      }
+      res.json({ jobId: job.jobId, dbJobId: job.dbJobId, totalZips: job.totalZips, remainingZips: job.zipCodes.length });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/miroscrape/jobs/:dbJobId/logs", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const dbJob = await storage.getScrapeJob(Number(req.params.dbJobId));
+      if (!dbJob) return res.status(404).json({ message: "Job not found" });
+      if (dbJob.userId !== req.session.userId!) return res.status(403).json({ message: "Access denied" });
+      res.json({
+        id: dbJob.id,
+        state: dbJob.state,
+        businessType: dbJob.businessType,
+        status: dbJob.status,
+        totalZips: dbJob.zipCodes.length,
+        completedZips: dbJob.completedZips?.length || 0,
+        failedZips: dbJob.failedZips?.length || 0,
+        totalResults: dbJob.totalResults || 0,
+        duplicatesRemoved: dbJob.duplicatesRemoved || 0,
+        concurrency: dbJob.concurrency,
+        zipLogs: dbJob.zipLogs || [],
+        error: dbJob.error,
+        startedAt: dbJob.startedAt?.toISOString(),
+        completedAt: dbJob.completedAt?.toISOString(),
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/miroscrape/jobs/db/:dbJobId/results", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const dbJob = await storage.getScrapeJob(Number(req.params.dbJobId));
+      if (!dbJob) return res.status(404).json({ message: "Job not found" });
+      if (dbJob.userId !== req.session.userId!) return res.status(403).json({ message: "Access denied" });
+      if (!dbJob.sessionIds || dbJob.sessionIds.length === 0) {
+        return res.json({ job: dbJob, leads: [] });
+      }
+      const allLeads: any[] = [];
+      for (const sid of dbJob.sessionIds) {
+        const sessionLeads = await storage.getScrapedLeads(sid);
+        allLeads.push(...sessionLeads);
+      }
+      const seen = new Set<string>();
+      const leads: any[] = [];
+      for (const lead of allLeads) {
+        const key = `${(lead.businessName || "").toLowerCase().trim()}|${(lead.phone || "").replace(/\D/g, "")}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          leads.push(lead);
+        }
+      }
+      res.json({ job: dbJob, leads });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
   });
 
   app.get("/api/miroscrape/jobs/:jobId/status", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {

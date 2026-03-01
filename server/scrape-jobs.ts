@@ -33,8 +33,19 @@ export interface ScrapeJobResult {
   };
 }
 
+export interface ZipLogEntry {
+  zip: string;
+  status: "completed" | "failed" | "skipped";
+  startTime: string;
+  endTime: string;
+  leadsFound: number;
+  error?: string;
+  sessionId?: number;
+}
+
 export interface ScrapeJob {
   jobId: string;
+  dbJobId: number | null;
   userId: number;
   state: string;
   zipCodes: string[];
@@ -51,6 +62,7 @@ export interface ScrapeJob {
   completedAt: Date | null;
   stopRequested: boolean;
   zipsCompleted: number;
+  concurrency: number;
 }
 
 const jobs = new Map<string, ScrapeJob>();
@@ -88,19 +100,49 @@ function emitProgress(jobId: string, event: ScrapeJobProgress) {
 
 const queueItemJobMap = new Map<string, number>();
 
-export function createJob(
+const DEFAULT_CONCURRENCY = 10;
+const MAX_CONCURRENCY = 25;
+const ZIP_TIMEOUT_MS = 120000;
+
+export async function createJob(
   userId: number,
   state: string,
   zipCodes: string[],
   businessType: string,
-  queueItemId?: number
-): ScrapeJob {
+  queueItemId?: number,
+  concurrency?: number
+): Promise<ScrapeJob> {
   const uniqueZips = Array.from(new Set(zipCodes));
   const dupsRemoved = zipCodes.length - uniqueZips.length;
+  const jobConcurrency = Math.min(Math.max(concurrency || DEFAULT_CONCURRENCY, 1), MAX_CONCURRENCY);
 
   const jobId = generateJobId();
+
+  let dbJobId: number | null = null;
+  try {
+    const dbJob = await storage.createScrapeJob({
+      userId,
+      state,
+      businessType,
+      zipCodes: uniqueZips,
+      completedZips: [],
+      failedZips: [],
+      sessionIds: [],
+      totalResults: 0,
+      duplicatesRemoved: 0,
+      status: "running",
+      concurrency: jobConcurrency,
+      zipLogs: [],
+      startedAt: new Date(),
+    });
+    dbJobId = dbJob.id;
+  } catch (err) {
+    console.error("[ScrapeJob] Failed to create DB job record:", err);
+  }
+
   const job: ScrapeJob = {
     jobId,
+    dbJobId,
     userId,
     state,
     zipCodes: uniqueZips,
@@ -119,6 +161,7 @@ export function createJob(
     completedAt: null,
     stopRequested: false,
     zipsCompleted: 0,
+    concurrency: jobConcurrency,
   };
 
   jobs.set(jobId, job);
@@ -211,21 +254,93 @@ export function subscribeToJob(
   };
 }
 
-const ZIP_CONCURRENCY = 10;
+async function persistZipResult(
+  job: ScrapeJob,
+  zip: string,
+  status: "completed" | "failed",
+  sessionId: number | undefined,
+  leadsFound: number,
+  startTime: Date,
+  error?: string
+) {
+  if (!job.dbJobId) return;
+  const logEntry: ZipLogEntry = {
+    zip,
+    status,
+    startTime: startTime.toISOString(),
+    endTime: new Date().toISOString(),
+    leadsFound,
+    error,
+    sessionId,
+  };
+  try {
+    const dbJob = await storage.getScrapeJob(job.dbJobId);
+    if (!dbJob) return;
+
+    const completedZips = [...(dbJob.completedZips || [])];
+    const failedZips = [...(dbJob.failedZips || [])];
+    const sessionIds = [...(dbJob.sessionIds || [])];
+    const zipLogs = [...((dbJob.zipLogs as ZipLogEntry[]) || [])];
+
+    if (status === "completed") {
+      if (!completedZips.includes(zip)) completedZips.push(zip);
+    } else {
+      if (!failedZips.includes(zip)) failedZips.push(zip);
+    }
+    if (sessionId && !sessionIds.includes(sessionId)) sessionIds.push(sessionId);
+    zipLogs.push(logEntry);
+
+    await storage.updateScrapeJob(job.dbJobId, {
+      completedZips,
+      failedZips,
+      sessionIds,
+      totalResults: (dbJob.totalResults || 0) + leadsFound,
+      zipLogs,
+    });
+  } catch (err) {
+    console.error("[ScrapeJob] Failed to persist zip result:", err);
+  }
+}
 
 export async function runJob(jobId: string): Promise<void> {
   const job = jobs.get(jobId);
   if (!job) return;
 
   const { state, zipCodes, businessType, userId } = job;
+  const concurrency = job.concurrency;
 
   const allSessionIds: number[] = [];
   const allLeads: any[] = [];
   let duplicatesRemoved = 0;
   let zipsCompleted = 0;
   const failedZips: string[] = [];
+  const crossZipDedupKeys = new Set<string>();
+  const isResumed = job.zipsCompleted > 0 && job.dbJobId;
 
   try {
+    if (isResumed && job.dbJobId) {
+      const dbJob = await storage.getScrapeJob(job.dbJobId);
+      if (dbJob) {
+        const priorSessionIds = dbJob.sessionIds || [];
+        allSessionIds.push(...priorSessionIds);
+        for (const sid of priorSessionIds) {
+          try {
+            const session = await storage.getScrapeSession(sid);
+            if (session) {
+              const leads = await storage.getScrapedLeads(sid);
+              for (const lead of leads) {
+                allLeads.push(lead);
+                const key = `${(lead.businessName || "").toLowerCase().trim()}|${(lead.phone || "").replace(/\D/g, "")}`;
+                crossZipDedupKeys.add(key);
+              }
+            }
+          } catch {}
+        }
+        zipsCompleted = dbJob.completedZips?.length || 0;
+        console.log(`[ScrapeJob] Resume: seeded ${allLeads.length} leads, ${crossZipDedupKeys.size} dedup keys from ${priorSessionIds.length} prior sessions`);
+      }
+    }
+
     const { runScrape, expandKeywords } = await import("./miroscrape");
 
     emitProgress(jobId, {
@@ -255,7 +370,7 @@ export async function runJob(jobId: string): Promise<void> {
         leads: uniqueLeads,
         sessionIds: allSessionIds,
         stats: {
-          totalZips: zipCodes.length,
+          totalZips: job.totalZips,
           totalFound: allLeads.length,
           duplicatesRemoved: dupsRemoved,
           uniqueResults: uniqueLeads.length,
@@ -272,7 +387,7 @@ export async function runJob(jobId: string): Promise<void> {
       };
     }
 
-    if (job.stopRequested) { buildPartialResult(); finishJob(job, "stopped"); return; }
+    if (job.stopRequested) { buildPartialResult(); await finishJob(job, "stopped"); return; }
 
     const feedback = await storage.getKeywordFeedback(businessType);
     const cachedKeywords = await expandKeywords(businessType, feedback);
@@ -281,7 +396,7 @@ export async function runJob(jobId: string): Promise<void> {
       phase: "keywords_ready",
       current: 0,
       total: zipCodes.length,
-      message: `Keywords ready: ${cachedKeywords.join(", ")}. Starting ${zipCodes.length} zip codes (${ZIP_CONCURRENCY} at a time)...`,
+      message: `Keywords ready: ${cachedKeywords.join(", ")}. Starting ${zipCodes.length} zip codes (${concurrency} at a time)...`,
       currentZip: 0,
       totalZips: zipCodes.length,
       zipsCompleted: 0,
@@ -289,6 +404,8 @@ export async function runJob(jobId: string): Promise<void> {
 
     async function processZip(zip: string, index: number, isRetry = false): Promise<void> {
       if (job.stopRequested) return;
+
+      const zipStartTime = new Date();
 
       emitProgress(jobId, {
         phase: isRetry ? "retry_zip_start" : "zip_start",
@@ -315,7 +432,6 @@ export async function runJob(jobId: string): Promise<void> {
       allSessionIds.push(session.id);
 
       try {
-        const ZIP_TIMEOUT_MS = 180000;
         let zipTimer: ReturnType<typeof setTimeout> | null = null;
         const scrapePromise = runScrape(session.id, state, zip, businessType, userId, (progress) => {
           emitProgress(jobId, {
@@ -338,19 +454,30 @@ export async function runJob(jobId: string): Promise<void> {
         }
 
         const leads = await storage.getScrapedLeads(session.id);
-        allLeads.push(...leads);
+        let newLeads = 0;
+        for (const lead of leads) {
+          const key = `${(lead.businessName || "").toLowerCase().trim()}|${(lead.phone || "").replace(/\D/g, "")}`;
+          if (!crossZipDedupKeys.has(key)) {
+            crossZipDedupKeys.add(key);
+            allLeads.push(lead);
+            newLeads++;
+          }
+        }
 
         if (!isRetry) {
           zipsCompleted++;
           job.zipsCompleted = zipsCompleted;
         }
+
+        await persistZipResult(job, zip, "completed", session.id, leads.length, zipStartTime);
+
         emitProgress(jobId, {
           phase: isRetry ? "retry_zip_complete" : "zip_complete",
           current: zipsCompleted,
           total: zipCodes.length,
           message: isRetry
-            ? `Retry succeeded for zip ${zip} (${leads.length} leads found)`
-            : `Completed zip ${zip} — ${zipsCompleted}/${zipCodes.length} done (${leads.length} leads found)`,
+            ? `Retry succeeded for zip ${zip} (${leads.length} leads, ${newLeads} new)`
+            : `Completed zip ${zip} — ${zipsCompleted}/${zipCodes.length} done (${leads.length} leads, ${newLeads} new)`,
           currentZip: index + 1,
           totalZips: zipCodes.length,
           zip,
@@ -366,6 +493,9 @@ export async function runJob(jobId: string): Promise<void> {
           ? `Retry failed for zip ${zip}: ${zipErr.message}`
           : `Error on zip ${zip}: ${zipErr.message}`;
         job.errors.push(errMsg);
+
+        await persistZipResult(job, zip, "failed", session.id, 0, zipStartTime, zipErr.message);
+
         emitProgress(jobId, {
           phase: "zip_error",
           current: zipsCompleted,
@@ -380,16 +510,16 @@ export async function runJob(jobId: string): Promise<void> {
       }
     }
 
-    for (let i = 0; i < zipCodes.length; i += ZIP_CONCURRENCY) {
-      if (job.stopRequested) { buildPartialResult(); finishJob(job, "stopped"); return; }
+    for (let i = 0; i < zipCodes.length; i += concurrency) {
+      if (job.stopRequested) { buildPartialResult(); await finishJob(job, "stopped"); return; }
 
-      const batch = zipCodes.slice(i, i + ZIP_CONCURRENCY);
+      const batch = zipCodes.slice(i, i + concurrency);
       await Promise.allSettled(
         batch.map((zip, batchIdx) => processZip(zip, i + batchIdx))
       );
     }
 
-    if (job.stopRequested) { buildPartialResult(); finishJob(job, "stopped"); return; }
+    if (job.stopRequested) { buildPartialResult(); await finishJob(job, "stopped"); return; }
 
     if (failedZips.length > 0 && !job.stopRequested) {
       const retryZips = [...failedZips];
@@ -405,10 +535,10 @@ export async function runJob(jobId: string): Promise<void> {
         zipsCompleted,
       });
 
-      for (let i = 0; i < retryZips.length; i += ZIP_CONCURRENCY) {
-        if (job.stopRequested) { buildPartialResult(); finishJob(job, "stopped"); return; }
+      for (let i = 0; i < retryZips.length; i += concurrency) {
+        if (job.stopRequested) { buildPartialResult(); await finishJob(job, "stopped"); return; }
 
-        const batch = retryZips.slice(i, i + ZIP_CONCURRENCY);
+        const batch = retryZips.slice(i, i + concurrency);
         await Promise.allSettled(
           batch.map((zip, batchIdx) => {
             const originalIndex = zipCodes.indexOf(zip);
@@ -423,7 +553,7 @@ export async function runJob(jobId: string): Promise<void> {
       console.log(`[ScrapeJob] ${permanentlyFailedZips.length} zip(s) failed after retry: ${permanentlyFailedZips.join(", ")}`);
     }
 
-    if (job.stopRequested) { buildPartialResult(); finishJob(job, "stopped"); return; }
+    if (job.stopRequested) { buildPartialResult(); await finishJob(job, "stopped"); return; }
 
     emitProgress(jobId, {
       phase: "deduplicating",
@@ -447,11 +577,12 @@ export async function runJob(jobId: string): Promise<void> {
       }
     }
 
+    const totalZipCount = job.totalZips;
     const result: ScrapeJobResult = {
       leads: uniqueLeads,
       sessionIds: allSessionIds,
       stats: {
-        totalZips: zipCodes.length,
+        totalZips: totalZipCount,
         totalFound: allLeads.length,
         duplicatesRemoved,
         uniqueResults: uniqueLeads.length,
@@ -472,15 +603,15 @@ export async function runJob(jobId: string): Promise<void> {
 
     emitProgress(jobId, {
       phase: "complete",
-      current: zipCodes.length,
-      total: zipCodes.length,
-      message: `Completed! Found ${uniqueLeads.length} unique businesses across ${zipCodes.length} zip codes (${duplicatesRemoved} duplicates removed)`,
-      currentZip: zipCodes.length,
-      totalZips: zipCodes.length,
-      zipsCompleted: zipCodes.length,
+      current: totalZipCount,
+      total: totalZipCount,
+      message: `Completed! Found ${uniqueLeads.length} unique businesses across ${totalZipCount} zip codes (${duplicatesRemoved} duplicates removed)`,
+      currentZip: totalZipCount,
+      totalZips: totalZipCount,
+      zipsCompleted: totalZipCount,
     });
 
-    finishJob(job, "completed");
+    await finishJob(job, "completed");
   } catch (err: any) {
     console.error("[ScrapeJob] Fatal error:", err);
     job.errors.push(err.message);
@@ -492,7 +623,7 @@ export async function runJob(jobId: string): Promise<void> {
       message: `Search failed: ${err.message}`,
     });
 
-    finishJob(job, "failed");
+    await finishJob(job, "failed");
   }
 }
 
@@ -505,10 +636,28 @@ async function finishJob(job: ScrapeJob, status: "completed" | "failed" | "stopp
       phase: "stopped",
       current: job.currentZipIndex,
       total: job.totalZips,
-      message: `Search stopped after ${job.currentZipIndex} of ${job.totalZips} zip codes`,
+      message: `Search stopped after ${job.zipsCompleted} of ${job.totalZips} zip codes`,
       currentZip: job.currentZipIndex,
       totalZips: job.totalZips,
     });
+  }
+
+  if (job.dbJobId) {
+    try {
+      const updateData: any = {
+        status,
+        completedAt: new Date(),
+      };
+      if (job.result) {
+        updateData.duplicatesRemoved = job.result.stats.duplicatesRemoved;
+      }
+      if (status === "failed") {
+        updateData.error = job.errors.join("; ") || "Unknown error";
+      }
+      await storage.updateScrapeJob(job.dbJobId, updateData);
+    } catch (err) {
+      console.error("[ScrapeJob] Failed to update DB job on finish:", err);
+    }
   }
 
   const queueItemId = queueItemJobMap.get(job.jobId);
@@ -558,11 +707,92 @@ export async function startQueueForUser(userId: number): Promise<ScrapeJob | nul
   });
   if (!claimed || claimed.status !== "running") return null;
 
-  const job = createJob(userId, nextItem.state, nextItem.zipCodes, nextItem.businessType, nextItem.id);
+  const job = await createJob(userId, nextItem.state, nextItem.zipCodes, nextItem.businessType, nextItem.id);
 
   await storage.updateScrapeQueueItem(nextItem.id, { jobId: job.jobId });
 
   runJob(job.jobId);
+
+  return job;
+}
+
+export async function markInterruptedJobsAsPaused(): Promise<number> {
+  try {
+    const runningJobs = await storage.getPausedScrapeJobs();
+    let count = 0;
+    for (const dbJob of runningJobs) {
+      await storage.updateScrapeJob(dbJob.id, { status: "paused" });
+      count++;
+      console.log(`[ScrapeJob] Marked interrupted job ${dbJob.id} (${dbJob.businessType} in ${dbJob.state}) as paused — ${dbJob.completedZips?.length || 0}/${dbJob.zipCodes.length} zips done`);
+    }
+    return count;
+  } catch (err) {
+    console.error("[ScrapeJob] Error marking interrupted jobs as paused:", err);
+    return 0;
+  }
+}
+
+export async function resumeJob(dbJobId: number, userId: number): Promise<ScrapeJob | null> {
+  const dbJob = await storage.getScrapeJob(dbJobId);
+  if (!dbJob) return null;
+  if (dbJob.userId !== userId) return null;
+  if (dbJob.status !== "paused" && dbJob.status !== "failed" && dbJob.status !== "stopped") return null;
+
+  const existingActive = getActiveJobForUser(userId);
+  if (existingActive) return null;
+
+  const completedSet = new Set(dbJob.completedZips || []);
+  const remainingZips = dbJob.zipCodes.filter(z => !completedSet.has(z));
+
+  if (remainingZips.length === 0) {
+    await storage.updateScrapeJob(dbJobId, { status: "completed", completedAt: new Date() });
+    return null;
+  }
+
+  await storage.updateScrapeJob(dbJobId, {
+    status: "running",
+    failedZips: [],
+    startedAt: new Date(),
+  });
+
+  const jobId = generateJobId();
+  const job: ScrapeJob = {
+    jobId,
+    dbJobId,
+    userId: dbJob.userId,
+    state: dbJob.state,
+    zipCodes: remainingZips,
+    businessType: dbJob.businessType,
+    status: "running",
+    currentZipIndex: 0,
+    totalZips: dbJob.zipCodes.length,
+    currentPhase: "resuming",
+    currentMessage: `Resuming: ${completedSet.size} zips done, ${remainingZips.length} remaining...`,
+    events: [],
+    errors: [],
+    result: null,
+    startedAt: new Date(),
+    completedAt: null,
+    stopRequested: false,
+    zipsCompleted: completedSet.size,
+    concurrency: dbJob.concurrency || DEFAULT_CONCURRENCY,
+  };
+
+  jobs.set(jobId, job);
+
+  emitProgress(jobId, {
+    phase: "resuming",
+    current: completedSet.size,
+    total: dbJob.zipCodes.length,
+    message: job.currentMessage,
+    currentZip: completedSet.size,
+    totalZips: dbJob.zipCodes.length,
+    zipsCompleted: completedSet.size,
+  });
+
+  runJob(jobId).catch((err) => {
+    console.error("[ScrapeJob] Unhandled error in resumed job:", err);
+  });
 
   return job;
 }

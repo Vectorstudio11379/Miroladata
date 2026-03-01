@@ -152,6 +152,14 @@ app.use((req, res, next) => {
         }
       });
       log("Billing cron job scheduled (daily at 8:00 AM)", "billing");
+
+      import("./scrape-jobs").then(({ markInterruptedJobsAsPaused }) => {
+        markInterruptedJobsAsPaused().then((count) => {
+          if (count > 0) {
+            log(`Marked ${count} interrupted scrape job(s) as paused`, "scrape");
+          }
+        });
+      }).catch(() => {});
     },
   );
 })();

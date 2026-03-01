@@ -1073,6 +1073,30 @@ export const insertScrapeQueueSchema = createInsertSchema(scrapeQueue).omit({ id
 export type InsertScrapeQueue = z.infer<typeof insertScrapeQueueSchema>;
 export type ScrapeQueueItem = typeof scrapeQueue.$inferSelect;
 
+export const scrapeJobs = pgTable("scrape_jobs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  userId: integer("user_id").references(() => users.id).notNull(),
+  state: text("state").notNull(),
+  businessType: text("business_type").notNull(),
+  zipCodes: text("zip_codes").array().notNull(),
+  completedZips: text("completed_zips").array().notNull().default([]),
+  failedZips: text("failed_zips").array().notNull().default([]),
+  sessionIds: integer("session_ids").array().notNull().default([]),
+  totalResults: integer("total_results").notNull().default(0),
+  duplicatesRemoved: integer("duplicates_removed").notNull().default(0),
+  status: text("status").notNull().default("pending"),
+  concurrency: integer("concurrency").notNull().default(10),
+  error: text("error"),
+  zipLogs: jsonb("zip_logs").notNull().default([]),
+  startedAt: timestamp("started_at"),
+  completedAt: timestamp("completed_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertScrapeJobSchema = createInsertSchema(scrapeJobs).omit({ id: true, createdAt: true });
+export type InsertScrapeJob = z.infer<typeof insertScrapeJobSchema>;
+export type ScrapeJobRecord = typeof scrapeJobs.$inferSelect;
+
 export const keywordFeedback = pgTable("keyword_feedback", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   businessType: text("business_type").notNull(),
