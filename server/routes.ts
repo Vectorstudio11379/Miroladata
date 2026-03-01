@@ -8617,6 +8617,15 @@ ${signature}`;
     res.json({ success: true });
   });
 
+  app.get("/api/ringcentral/widget-config", requireAuth, async (_req: Request, res: Response) => {
+    const clientId = process.env.RINGCENTRAL_CLIENT_ID || "";
+    const appServer = process.env.RINGCENTRAL_SERVER_URL || "https://platform.ringcentral.com";
+    if (!clientId) {
+      return res.status(500).json({ message: "RingCentral client ID not configured" });
+    }
+    res.json({ clientId, appServer });
+  });
+
   app.get("/api/ringcentral/auth-url", requireAuth, async (req: Request, res: Response) => {
     try {
       const origin = req.query.origin as string;

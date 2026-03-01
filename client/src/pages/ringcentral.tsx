@@ -20,8 +20,9 @@ import {
   MessageSquare, RefreshCw, Loader2, Link2, Link2Off,
   Send, Clock, BarChart3, Hash, Voicemail, Search, Building2, Users,
   AlertTriangle, FileText, Upload, Plus, ArrowLeft,
-  Pause, Play, MicOff, Mic, Timer,
+  Pause, Play, MicOff, Mic, Timer, Globe,
 } from "lucide-react";
+import { useRcSoftphone } from "@/lib/rc-softphone-context";
 import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
@@ -536,6 +537,9 @@ function formatDuration(ms: number): string {
 
 function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneNumbers: RCPhoneNumber[] }) {
   const { toast } = useToast();
+  const { isWidgetReady, isWidgetLoggedIn, dialNumber: softphoneDial } = useRcSoftphone();
+  const softphoneAvailable = isWidgetReady && isWidgetLoggedIn;
+  const [callMode, setCallMode] = useState<"softphone" | "ringout">("softphone");
   const [fromNumber, setFromNumber] = useState(defaultNumber);
   const [toNumber, setToNumber] = useState("");
   const [callStatus, setCallStatus] = useState<string | null>(null);
@@ -547,6 +551,8 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const durationRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const sseActiveRef = useRef(false);
+
+  const effectiveMode = softphoneAvailable ? callMode : "ringout";
 
   useEffect(() => {
     fetch("/api/ringcentral/active-call", { credentials: "include" })
@@ -777,37 +783,75 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
-          <p className="font-medium text-foreground mb-1">How RingOut works:</p>
-          <p>1. Click Call — RingCentral rings your phone (From Number) first</p>
-          <p>2. Answer your phone — it will automatically connect to the destination</p>
-          <p>3. The call is recorded if your RingCentral account has recording enabled</p>
-        </div>
+        {softphoneAvailable && (
+          <div className="flex items-center gap-2 p-2 bg-muted/30 rounded-lg" data-testid="dialer-mode-selector">
+            <Button
+              variant={effectiveMode === "softphone" ? "default" : "outline"}
+              size="sm"
+              onClick={() => setCallMode("softphone")}
+              className="flex-1 gap-1.5"
+              data-testid="button-mode-softphone"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              Browser Call
+            </Button>
+            <Button
+              variant={effectiveMode === "ringout" ? "default" : "outline"}
+              size="sm"
+              onClick={() => setCallMode("ringout")}
+              className="flex-1 gap-1.5"
+              data-testid="button-mode-ringout"
+            >
+              <Phone className="w-3.5 h-3.5" />
+              RingOut
+            </Button>
+          </div>
+        )}
 
-        <div>
-          <Label>From Number</Label>
-          {phoneNumbers.length > 0 ? (
-            <Select value={fromNumber} onValueChange={setFromNumber}>
-              <SelectTrigger data-testid="select-dialer-from">
-                <SelectValue placeholder="Select number" />
-              </SelectTrigger>
-              <SelectContent>
-                {phoneNumbers.map((pn, idx) => (
-                  <SelectItem key={idx} value={pn.phoneNumber}>
-                    {pn.phoneNumber}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
-            <Input
-              value={fromNumber}
-              onChange={(e) => setFromNumber(e.target.value)}
-              placeholder="Your phone number"
-              data-testid="input-dialer-from"
-            />
-          )}
-        </div>
+        {effectiveMode === "softphone" ? (
+          <div className="bg-green-500/10 border border-green-500/20 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
+            <p className="font-medium text-green-400 mb-1 flex items-center gap-1.5">
+              <Globe className="w-3.5 h-3.5" />
+              Browser Softphone Active
+            </p>
+            <p>Calls connect directly in your browser — no phone ringing needed.</p>
+            <p>Audio uses your computer's microphone and speakers.</p>
+          </div>
+        ) : (
+          <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
+            <p className="font-medium text-foreground mb-1">How RingOut works:</p>
+            <p>1. Click Call — RingCentral rings your phone (From Number) first</p>
+            <p>2. Answer your phone — it will automatically connect to the destination</p>
+            <p>3. The call is recorded if your RingCentral account has recording enabled</p>
+          </div>
+        )}
+
+        {effectiveMode === "ringout" && (
+          <div>
+            <Label>From Number</Label>
+            {phoneNumbers.length > 0 ? (
+              <Select value={fromNumber} onValueChange={setFromNumber}>
+                <SelectTrigger data-testid="select-dialer-from">
+                  <SelectValue placeholder="Select number" />
+                </SelectTrigger>
+                <SelectContent>
+                  {phoneNumbers.map((pn, idx) => (
+                    <SelectItem key={idx} value={pn.phoneNumber}>
+                      {pn.phoneNumber}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input
+                value={fromNumber}
+                onChange={(e) => setFromNumber(e.target.value)}
+                placeholder="Your phone number"
+                data-testid="input-dialer-from"
+              />
+            )}
+          </div>
+        )}
         <div>
           <Label>To Number</Label>
           <Input
@@ -894,19 +938,35 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
           </div>
         )}
 
-        <Button
-          className="w-full"
-          onClick={() => callMutation.mutate()}
-          disabled={!toNumber || callMutation.isPending || !!callStatus}
-          data-testid="button-make-call"
-        >
-          {callMutation.isPending ? (
-            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-          ) : (
-            <Phone className="w-4 h-4 mr-2" />
-          )}
-          {callMutation.isPending ? "Initiating..." : "Call"}
-        </Button>
+        {effectiveMode === "softphone" ? (
+          <Button
+            className="w-full"
+            onClick={() => {
+              if (!toNumber) return;
+              softphoneDial(toNumber);
+              toast({ title: "Dialing via browser...", description: `Calling ${toNumber} through softphone` });
+            }}
+            disabled={!toNumber}
+            data-testid="button-make-call"
+          >
+            <Globe className="w-4 h-4 mr-2" />
+            Call via Browser
+          </Button>
+        ) : (
+          <Button
+            className="w-full"
+            onClick={() => callMutation.mutate()}
+            disabled={!toNumber || callMutation.isPending || !!callStatus}
+            data-testid="button-make-call"
+          >
+            {callMutation.isPending ? (
+              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+            ) : (
+              <Phone className="w-4 h-4 mr-2" />
+            )}
+            {callMutation.isPending ? "Initiating..." : "Call via RingOut"}
+          </Button>
+        )}
       </CardContent>
     </Card>
   );

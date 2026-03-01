@@ -48,6 +48,8 @@ import ApplicationScreenerPage from "@/pages/application-screener";
 import PreferencesPage from "@/pages/preferences";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ActiveCallBar } from "@/components/active-call-bar";
+import { RcSoftphone } from "@/components/rc-softphone";
+import { RcSoftphoneProvider } from "@/lib/rc-softphone-context";
 
 function ChangeUsernameScreen() {
   const [newUsername, setNewUsername] = useState("");
@@ -170,6 +172,7 @@ function AuthenticatedLayout() {
   };
 
   return (
+    <RcSoftphoneProvider>
     <SidebarProvider style={style as React.CSSProperties}>
       <ActiveCallBar />
       <div className="flex h-screen w-full">
@@ -219,7 +222,9 @@ function AuthenticatedLayout() {
           </main>
         </div>
       </div>
+      <RcSoftphone />
     </SidebarProvider>
+    </RcSoftphoneProvider>
   );
 }
 

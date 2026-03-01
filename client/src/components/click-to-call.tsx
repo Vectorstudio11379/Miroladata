@@ -2,13 +2,14 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useRcSoftphone } from "@/lib/rc-softphone-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Phone, MessageSquare, Loader2 } from "lucide-react";
+import { Phone, MessageSquare, Loader2, Globe } from "lucide-react";
 
 type RCStatus = { connected: boolean };
 type RCPhoneNumber = { phoneNumber: string; usageType: string; type: string };
@@ -20,6 +21,8 @@ interface ClickToCallProps {
 
 export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
   const { toast } = useToast();
+  const { isWidgetReady, isWidgetLoggedIn, dialNumber } = useRcSoftphone();
+  const softphoneAvailable = isWidgetReady && isWidgetLoggedIn;
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState("call");
   const [smsText, setSmsText] = useState("");
@@ -65,7 +68,7 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
     onError: (err: Error) => toast({ title: "SMS failed", description: err.message, variant: "destructive" }),
   });
 
-  if (!status?.connected) {
+  if (!status?.connected && !softphoneAvailable) {
     return null;
   }
 
@@ -105,35 +108,54 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
               <div className="text-sm text-muted-foreground">
                 Calling: <span className="font-mono font-medium text-foreground">{phoneNumber}</span>
               </div>
-              <div className="text-xs text-muted-foreground bg-muted/50 rounded p-2">
-                Your RingCentral phone will ring first. Answer it to connect to the destination.
-              </div>
-              {phoneNumbers && phoneNumbers.length > 1 && (
-                <div>
-                  <label className="text-xs text-muted-foreground">From number</label>
-                  <Select value={fromNumber || phoneNumbers[0]?.phoneNumber} onValueChange={setFromNumber}>
-                    <SelectTrigger data-testid="select-from-number-call">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {phoneNumbers.map((pn) => (
-                        <SelectItem key={pn.phoneNumber} value={pn.phoneNumber}>
-                          {pn.phoneNumber}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+              {softphoneAvailable ? (
+                <>
+                  <div className="text-xs text-muted-foreground bg-green-500/10 border border-green-500/20 rounded p-2 flex items-center gap-2">
+                    <Globe className="w-3.5 h-3.5 text-green-500 shrink-0" />
+                    Call will connect directly in your browser via the softphone.
+                  </div>
+                  <Button
+                    className="w-full"
+                    onClick={() => { dialNumber(phoneNumber); setOpen(false); toast({ title: "Dialing...", description: `Calling ${contactName || phoneNumber} via browser softphone` }); }}
+                    data-testid="button-initiate-call"
+                  >
+                    <Phone className="w-4 h-4 mr-2" />
+                    Call via Browser
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <div className="text-xs text-muted-foreground bg-muted/50 rounded p-2">
+                    Your RingCentral phone will ring first. Answer it to connect to the destination.
+                  </div>
+                  {phoneNumbers && phoneNumbers.length > 1 && (
+                    <div>
+                      <label className="text-xs text-muted-foreground">From number</label>
+                      <Select value={fromNumber || phoneNumbers[0]?.phoneNumber} onValueChange={setFromNumber}>
+                        <SelectTrigger data-testid="select-from-number-call">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {phoneNumbers.map((pn) => (
+                            <SelectItem key={pn.phoneNumber} value={pn.phoneNumber}>
+                              {pn.phoneNumber}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                  <Button
+                    className="w-full"
+                    onClick={() => callMutation.mutate()}
+                    disabled={callMutation.isPending}
+                    data-testid="button-initiate-call"
+                  >
+                    {callMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Phone className="w-4 h-4 mr-2" />}
+                    Call via RingOut
+                  </Button>
+                </>
               )}
-              <Button
-                className="w-full"
-                onClick={() => callMutation.mutate()}
-                disabled={callMutation.isPending}
-                data-testid="button-initiate-call"
-              >
-                {callMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Phone className="w-4 h-4 mr-2" />}
-                Call Now
-              </Button>
             </TabsContent>
 
             <TabsContent value="sms" className="space-y-4 mt-4">

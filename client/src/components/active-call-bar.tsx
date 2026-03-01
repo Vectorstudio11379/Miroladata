@@ -3,9 +3,10 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useSSE } from "@/hooks/use-sse";
 import { useToast } from "@/hooks/use-toast";
+import { useRcSoftphone } from "@/lib/rc-softphone-context";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
-import { Phone, PhoneOff, Pause, Play, MicOff, Mic, Loader2, Timer, Circle, AlertTriangle, Wrench } from "lucide-react";
+import { Phone, PhoneOff, Pause, Play, MicOff, Mic, Loader2, Timer, Circle, AlertTriangle, Wrench, Globe } from "lucide-react";
 
 type ActiveCallState = {
   telephonySessionId: string;
@@ -33,12 +34,15 @@ function formatDuration(ms: number): string {
 export function ActiveCallBar() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
+  const { activeWidgetCall, hangupWidgetCall, holdWidgetCall, muteWidgetCall } = useRcSoftphone();
   const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null);
   const [callDuration, setCallDuration] = useState(0);
   const [holdPending, setHoldPending] = useState(false);
   const [mutePending, setMutePending] = useState(false);
   const [recoverPending, setRecoverPending] = useState(false);
+  const [widgetDuration, setWidgetDuration] = useState(0);
   const durationRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const widgetDurationRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const { data: status } = useQuery<{ connected: boolean }>({
     queryKey: ["/api/ringcentral/status"],
@@ -55,6 +59,21 @@ export function ActiveCallBar() {
       })
       .catch(() => {});
   }, [status?.connected]);
+
+  useEffect(() => {
+    const isWidgetConnected = activeWidgetCall && (activeWidgetCall.status === "Connected" || activeWidgetCall.status === "Hold");
+    if (isWidgetConnected) {
+      if (widgetDurationRef.current) clearInterval(widgetDurationRef.current);
+      const start = activeWidgetCall.startTime || Date.now();
+      widgetDurationRef.current = setInterval(() => {
+        setWidgetDuration(Date.now() - start);
+      }, 1000);
+    } else {
+      if (widgetDurationRef.current) clearInterval(widgetDurationRef.current);
+      setWidgetDuration(0);
+    }
+    return () => { if (widgetDurationRef.current) clearInterval(widgetDurationRef.current); };
+  }, [activeWidgetCall?.status, activeWidgetCall?.startTime]);
 
   useEffect(() => {
     if (activeCall?.connectedAt) {
@@ -79,6 +98,71 @@ export function ActiveCallBar() {
   }, []);
 
   useSSE({ rc_call_state: handleCallState });
+
+  const hasWidgetCall = activeWidgetCall && activeWidgetCall.status !== "Disconnected";
+
+  if (hasWidgetCall) {
+    const wHold = activeWidgetCall.isOnHold || activeWidgetCall.status === "Hold";
+    const wMute = activeWidgetCall.isMuted || false;
+    const wStatus = wHold ? "On Hold" : activeWidgetCall.status;
+    const wConnected = activeWidgetCall.status === "Connected" || activeWidgetCall.status === "Hold";
+    const wDisplayNumber = activeWidgetCall.direction === "Outbound" ? activeWidgetCall.toNumber : activeWidgetCall.fromNumber;
+
+    return (
+      <div
+        className="w-full bg-green-600 text-white px-4 py-2 flex items-center justify-between cursor-pointer shrink-0"
+        onClick={() => setLocation("/ringcentral")}
+        data-testid="active-call-bar"
+      >
+        <div className="flex items-center gap-3">
+          <Globe className="w-4 h-4 animate-pulse" />
+          <span className="text-sm font-medium">
+            {wStatus} · {wDisplayNumber || "Unknown"}
+          </span>
+          <span className="text-xs bg-green-500/30 px-1.5 py-0.5 rounded">Browser</span>
+          {wMute && <span className="text-xs bg-white/20 px-1.5 py-0.5 rounded">Muted</span>}
+          {wConnected && widgetDuration > 0 && (
+            <span className="text-xs flex items-center gap-1 opacity-80">
+              <Timer className="w-3 h-3" />
+              {formatDuration(widgetDuration)}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          {wConnected && (
+            <>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-white"
+                onClick={() => holdWidgetCall(!wHold)}
+                data-testid="callbar-hold"
+              >
+                {wHold ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-white"
+                onClick={() => muteWidgetCall(!wMute)}
+                data-testid="callbar-mute"
+              >
+                {wMute ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+              </Button>
+            </>
+          )}
+          <Button
+            variant="destructive"
+            size="icon"
+            onClick={() => hangupWidgetCall()}
+            data-testid="callbar-hangup"
+          >
+            <PhoneOff className="w-3.5 h-3.5" />
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (!activeCall) return null;
 
