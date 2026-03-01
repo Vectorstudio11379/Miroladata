@@ -7,7 +7,6 @@ import bcrypt from "bcryptjs";
 import multer from "multer";
 import Papa from "papaparse";
 import { screenRow, checkDuplicates } from "./rules-engine";
-import { checkWrongState, checkCleanerDuplicate, checkWrongBusinessType } from "./cleaner-engine";
 import { STATE_ABBREVIATIONS, STATE_NAME_TO_ABBR } from "./us-geo-data";
 import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema, insertWalkthroughSchema, insertSalespersonProfileSchema, insertSowAreaSchema, insertSowTaskSchema, ringcentralCallLogs, ringcentralVoicemails, mirobrainUsageLogs, mirobrainKnowledge } from "@shared/schema";
 import { randomUUID } from "crypto";
@@ -2287,6 +2286,8 @@ export async function registerRoutes(
 
   app.post("/api/cleaner/jobs/:id/run", requireVirtualAccess("TOOLS", "sheet_cleaner", "EDIT"), async (req: Request, res: Response) => {
     try {
+      const { runCleanerJobInBackground, isCleanerJobRunning } = await import("./cleaner-job-runner");
+
       const job = await storage.getCleaningJob(Number(req.params.id));
       if (!job) return res.status(404).json({ message: "Job not found" });
       const user = await storage.getUser(req.session.userId!);
@@ -2294,90 +2295,50 @@ export async function registerRoutes(
         return res.status(403).json({ message: "Access denied" });
       }
 
+      if (isCleanerJobRunning(job.id)) {
+        return res.status(409).json({ message: "Job is already running" });
+      }
+
       await storage.updateCleaningJob(job.id, { status: "running" } as any);
-
-      const allRows = await storage.getAllCleaningJobRows(job.id);
-      const checks = (job.checksEnabled as any) || { wrongState: true, duplicates: true, wrongBusinessType: true };
-
-      let keywords: any[] = [];
-      if (checks.wrongBusinessType) {
-        keywords = await storage.getBusinessTypeKeywords();
-      }
-
-      let cleanCount = 0;
-      let flaggedCount = 0;
-      let duplicatesCount = 0;
-      let wrongStateCount = 0;
-      let wrongBusinessCount = 0;
-
-      const processedRows: { index: number; id: number; data: Record<string, string> }[] = [];
-
-      for (let i = 0; i < allRows.length; i++) {
-        const row = allRows[i];
-        const reasons: Array<{ type: string; message: string; metadata?: Record<string, any> }> = [];
-        let matchedRowId: number | null = null;
-
-        if (checks.wrongState && job.targetState) {
-          const stateResult = checkWrongState(row.data as Record<string, string>, job.targetState);
-          if (stateResult) {
-            reasons.push(stateResult);
-            wrongStateCount++;
-          }
-        }
-
-        if (checks.duplicates) {
-          const dupResult = checkCleanerDuplicate(
-            row.data as Record<string, string>,
-            i,
-            processedRows
-          );
-          if (dupResult.isDuplicate && dupResult.reason) {
-            reasons.push(dupResult.reason);
-            matchedRowId = dupResult.matchedRowId ?? null;
-            duplicatesCount++;
-          }
-        }
-
-        if (checks.wrongBusinessType && job.targetBusinessType) {
-          const bizResult = checkWrongBusinessType(
-            row.data as Record<string, string>,
-            job.targetBusinessType,
-            keywords
-          );
-          if (bizResult) {
-            reasons.push(bizResult);
-            wrongBusinessCount++;
-          }
-        }
-
-        const resultStatus = reasons.length > 0 ? "flagged" : "clean";
-        if (resultStatus === "clean") cleanCount++;
-        else flaggedCount++;
-
-        await storage.updateCleaningJobRow(row.id, {
-          resultStatus,
-          reasons,
-          matchedRowId,
-        } as any);
-
-        processedRows.push({ index: i, id: row.id, data: row.data as Record<string, string> });
-      }
-
-      await storage.updateCleaningJob(job.id, {
-        status: "completed",
-        cleanRows: cleanCount,
-        flaggedRows: flaggedCount,
-        duplicatesCount,
-        wrongStateCount,
-        wrongBusinessCount,
-        totalRows: allRows.length,
-        completedAt: new Date(),
-      } as any);
-
-      const updated = await storage.getCleaningJob(job.id);
-      res.json(updated);
+      runCleanerJobInBackground(job.id, req.session.userId!);
+      res.json({ status: "running", jobId: job.id });
     } catch (err: any) {
-      await storage.updateCleaningJob(Number(req.params.id), { status: "failed" } as any);
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/cleaner/jobs/:id/progress", requireVirtualAccess("TOOLS", "sheet_cleaner", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const { getCleanerJobProgress } = await import("./cleaner-job-runner");
+      const progress = getCleanerJobProgress(Number(req.params.id));
+      if (progress) {
+        return res.json(progress);
+      }
+      const job = await storage.getCleaningJob(Number(req.params.id));
+      if (!job) return res.status(404).json({ message: "Job not found" });
+      res.json({
+        jobId: job.id,
+        processed: job.totalRows || 0,
+        total: job.totalRows || 0,
+        cleanCount: job.cleanRows || 0,
+        flaggedCount: job.flaggedRows || 0,
+        status: job.status,
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/cleaner/jobs/:id/cancel", requireVirtualAccess("TOOLS", "sheet_cleaner", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const { cancelCleanerJob } = await import("./cleaner-job-runner");
+      const cancelled = cancelCleanerJob(Number(req.params.id));
+      if (cancelled) {
+        res.json({ status: "cancelling" });
+      } else {
+        res.status(404).json({ message: "No running job found to cancel" });
+      }
+    } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
   });

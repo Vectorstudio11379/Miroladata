@@ -13,6 +13,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Database:** PostgreSQL with Drizzle ORM.
 -   **Access Control:** Implements Role-Based Access Control (RBAC) with granular permissions and account request workflows.
 -   **Data Management:** Features section-based data organization, inline spreadsheet-like editing, configurable CSV operations, and a rules engine for data screening.
+-   **Sheet Cleaner (Background Job):** CSV curation runs as a non-blocking background job (`server/cleaner-job-runner.ts`) with paginated row loading (500/page), batched DB writes (50/batch), `setImmediate()` event-loop yields, SSE progress broadcasting (`cleaner_job_progress` event), memory monitoring, cancellation support, and structured `[CLEANER]` logging. The HTTP endpoint returns immediately; progress is tracked via SSE + polling fallback.
 -   **Duplicate Detection:** Multi-location-aware duplicate detection to segregate clean and flagged data.
 -   **Hierarchical Data Organization:** Data sheets are organized into Collections with many-to-many relationships and navigated via a hierarchical sidebar grouped by STATES and BUSINESSES.
 -   **Operational Modules:** Includes dedicated modules for Accounts, Partners, Complaints, Sales, and a Sales Calendar with timezone conversion.

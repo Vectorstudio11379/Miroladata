@@ -89,6 +89,10 @@ export function broadcastRcStatusChange(userId: number, data: { connected: boole
   sendToUser(userId, "rc_status_change", data);
 }
 
+export function broadcastCleanerProgress(userId: number, data: { jobId: number; processed: number; total: number; cleanCount: number; flaggedCount: number; status: string }) {
+  sendToUser(userId, "cleaner_job_progress", data);
+}
+
 setInterval(() => {
   const now = Date.now();
   for (const [key, entry] of typingState.entries()) {

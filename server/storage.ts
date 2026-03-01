@@ -182,6 +182,9 @@ export interface IStorage {
   getCleaningJobRows(jobId: number, options: { status?: string; bucket?: string; page: number; pageSize: number }): Promise<{ rows: CleaningJobRow[]; total: number }>;
   getCleaningJobBucketCounts(jobId: number): Promise<{ clean: number; flagged: number; wrongState: number; duplicates: number; wrongBusiness: number }>;
   getAllCleaningJobRows(jobId: number): Promise<CleaningJobRow[]>;
+  getCleaningJobRowsPaginated(jobId: number, offset: number, limit: number): Promise<CleaningJobRow[]>;
+  getCleaningJobRowCount(jobId: number): Promise<number>;
+  batchUpdateCleaningJobRows(updates: Array<{id: number, resultStatus: string, reasons: any[], matchedRowId: number | null}>): Promise<void>;
   updateCleaningJobRow(id: number, data: Partial<CleaningJobRow>): Promise<CleaningJobRow | undefined>;
   deleteCleaningJobRows(jobId: number): Promise<void>;
   deleteCleaningJobRow(jobId: number, rowId: number): Promise<void>;
@@ -986,6 +989,36 @@ export class DatabaseStorage implements IStorage {
 
   async getAllCleaningJobRows(jobId: number): Promise<CleaningJobRow[]> {
     return db.select().from(cleaningJobRows).where(eq(cleaningJobRows.jobId, jobId)).orderBy(cleaningJobRows.id);
+  }
+
+  async getCleaningJobRowsPaginated(jobId: number, offset: number, limit: number): Promise<CleaningJobRow[]> {
+    return db.select().from(cleaningJobRows)
+      .where(eq(cleaningJobRows.jobId, jobId))
+      .orderBy(cleaningJobRows.id)
+      .offset(offset)
+      .limit(limit);
+  }
+
+  async getCleaningJobRowCount(jobId: number): Promise<number> {
+    const [result] = await db.select({ count: sql<number>`count(*)::int` }).from(cleaningJobRows).where(eq(cleaningJobRows.jobId, jobId));
+    return result?.count || 0;
+  }
+
+  async batchUpdateCleaningJobRows(updates: Array<{id: number, resultStatus: string, reasons: any[], matchedRowId: number | null}>): Promise<void> {
+    if (updates.length === 0) return;
+    const CHUNK = 50;
+    for (let i = 0; i < updates.length; i += CHUNK) {
+      const chunk = updates.slice(i, i + CHUNK);
+      await db.transaction(async (tx) => {
+        for (const u of chunk) {
+          await tx.update(cleaningJobRows).set({
+            resultStatus: u.resultStatus,
+            reasons: u.reasons as any,
+            matchedRowId: u.matchedRowId,
+          } as any).where(eq(cleaningJobRows.id, u.id));
+        }
+      });
+    }
   }
 
   async updateCleaningJobRow(id: number, data: Partial<CleaningJobRow>): Promise<CleaningJobRow | undefined> {

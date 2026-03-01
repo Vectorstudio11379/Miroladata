@@ -498,38 +498,140 @@ function ConfigureStep({ jobId, onNext, onBack }: { jobId: number; onNext: () =>
 }
 
 function RunningStep({ jobId, onComplete }: { jobId: number; onComplete: () => void }) {
-  const runMutation = useMutation({
+  const { toast } = useToast();
+  const [progress, setProgress] = useState<{ processed: number; total: number; cleanCount: number; flaggedCount: number; status: string }>({
+    processed: 0, total: 0, cleanCount: 0, flaggedCount: 0, status: "starting",
+  });
+  const startedRef = useRef(false);
+  const completedRef = useRef(false);
+
+  const handleComplete = useCallback(() => {
+    if (completedRef.current) return;
+    completedRef.current = true;
+    queryClient.removeQueries({ queryKey: ["/api/cleaner/jobs", jobId, "rows"] });
+    queryClient.removeQueries({ queryKey: ["/api/cleaner/jobs", jobId] });
+    queryClient.removeQueries({ queryKey: [`/api/cleaner/jobs/${jobId}/counts`] });
+    queryClient.invalidateQueries({ queryKey: ["/api/cleaner/jobs"] });
+    onComplete();
+  }, [jobId, onComplete]);
+
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+
+    apiRequest("POST", `/api/cleaner/jobs/${jobId}/run`)
+      .then(r => r.json())
+      .then(data => {
+        if (data.status === "running") {
+          setProgress(p => ({ ...p, status: "running" }));
+        }
+      })
+      .catch((err: any) => {
+        if (err?.message?.includes("already running")) {
+          setProgress(p => ({ ...p, status: "running" }));
+        } else {
+          toast({ title: "Failed to start cleaner", description: err.message, variant: "destructive" });
+          handleComplete();
+        }
+      });
+  }, [jobId, handleComplete, toast]);
+
+  useEffect(() => {
+    const es = new EventSource("/api/events", { withCredentials: true });
+    const handler = (e: MessageEvent) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.jobId === jobId) {
+          setProgress({ processed: data.processed, total: data.total, cleanCount: data.cleanCount, flaggedCount: data.flaggedCount, status: data.status });
+          if (data.status === "completed" || data.status === "failed" || data.status === "cancelled") {
+            if (data.status === "failed") {
+              toast({ title: "Cleaner job failed", variant: "destructive" });
+            }
+            if (data.status === "cancelled") {
+              toast({ title: "Cleaner job cancelled" });
+            }
+            handleComplete();
+          }
+        }
+      } catch {}
+    };
+    es.addEventListener("cleaner_job_progress", handler);
+    return () => { es.removeEventListener("cleaner_job_progress", handler); es.close(); };
+  }, [jobId, handleComplete, toast]);
+
+  useEffect(() => {
+    const interval = setInterval(async () => {
+      if (completedRef.current) return;
+      try {
+        const res = await fetch(`/api/cleaner/jobs/${jobId}/progress`, { credentials: "include" });
+        if (res.ok) {
+          const data = await res.json();
+          setProgress({ processed: data.processed, total: data.total, cleanCount: data.cleanCount, flaggedCount: data.flaggedCount, status: data.status });
+          if (data.status === "completed" || data.status === "failed" || data.status === "cancelled") {
+            handleComplete();
+          }
+        }
+      } catch {}
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [jobId, handleComplete]);
+
+  const cancelMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", `/api/cleaner/jobs/${jobId}/run`);
+      const res = await apiRequest("POST", `/api/cleaner/jobs/${jobId}/cancel`);
       return res.json();
-    },
-    onSuccess: () => {
-      queryClient.removeQueries({ queryKey: ["/api/cleaner/jobs", jobId, "rows"] });
-      queryClient.removeQueries({ queryKey: ["/api/cleaner/jobs", jobId] });
-      queryClient.removeQueries({ queryKey: [`/api/cleaner/jobs/${jobId}/counts`] });
-      queryClient.invalidateQueries({ queryKey: ["/api/cleaner/jobs"] });
-      onComplete();
-    },
-    onError: (err: any) => {
-      queryClient.removeQueries({ queryKey: ["/api/cleaner/jobs", jobId, "rows"] });
-      queryClient.removeQueries({ queryKey: ["/api/cleaner/jobs", jobId] });
-      queryClient.removeQueries({ queryKey: [`/api/cleaner/jobs/${jobId}/counts`] });
-      onComplete();
     },
   });
 
-  if (!runMutation.isPending && !runMutation.isSuccess && !runMutation.isError) {
-    runMutation.mutate();
-  }
+  const pct = progress.total > 0 ? Math.round((progress.processed / progress.total) * 100) : 0;
 
   return (
     <div className="p-3 sm:p-4 md:p-6 max-w-3xl mx-auto">
       <Card>
-        <CardContent className="p-12 text-center">
+        <CardContent className="p-8 sm:p-12 text-center">
           <Loader2 className="w-12 h-12 mx-auto text-primary animate-spin mb-4" />
-          <h2 className="text-xl font-bold mb-2">Running Cleaner</h2>
-          <p className="text-muted-foreground">Checking rows for wrong state, duplicates, and business type mismatches...</p>
-          <p className="text-sm text-muted-foreground mt-2">This may take a moment for large files</p>
+          <h2 className="text-xl font-bold mb-2" data-testid="text-running-title">Running Cleaner</h2>
+          <p className="text-muted-foreground mb-4">Checking rows for wrong state, duplicates, and business type mismatches...</p>
+
+          {progress.total > 0 && (
+            <div className="space-y-3 mb-4" data-testid="cleaner-progress">
+              <div className="w-full bg-muted rounded-full h-3 overflow-hidden">
+                <div
+                  className="bg-primary h-3 rounded-full transition-all duration-500"
+                  style={{ width: `${pct}%` }}
+                  data-testid="progress-bar"
+                />
+              </div>
+              <p className="text-sm font-medium" data-testid="text-progress">
+                {progress.processed.toLocaleString()} / {progress.total.toLocaleString()} rows ({pct}%)
+              </p>
+              <div className="flex justify-center gap-4 text-sm text-muted-foreground">
+                <span className="flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-green-500" />
+                  {progress.cleanCount.toLocaleString()} clean
+                </span>
+                <span className="flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5 text-yellow-500" />
+                  {progress.flaggedCount.toLocaleString()} flagged
+                </span>
+              </div>
+            </div>
+          )}
+
+          {progress.total === 0 && (
+            <p className="text-sm text-muted-foreground mb-4">Preparing to process rows...</p>
+          )}
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => cancelMutation.mutate()}
+            disabled={cancelMutation.isPending || completedRef.current}
+            data-testid="button-cancel-cleaner"
+          >
+            <X className="w-4 h-4 mr-1" />
+            Cancel
+          </Button>
         </CardContent>
       </Card>
     </div>
