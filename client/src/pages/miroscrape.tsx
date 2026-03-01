@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from "@/components/ui/alert-dialog";
 import { Progress } from "@/components/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -131,11 +132,25 @@ function BatchQueueBuilder({ onViewResults }: { onViewResults: (queueItemId: num
   const [taskState, setTaskState] = useState("");
   const [taskZips, setTaskZips] = useState("");
   const [taskBusiness, setTaskBusiness] = useState("");
+  const [stoppedItem, setStoppedItem] = useState<QueueItem | null>(null);
+  const prevItemsRef = useRef<QueueItem[]>([]);
 
   const { data: queueItems, isLoading: queueLoading } = useQuery<QueueItem[]>({
     queryKey: ["/api/miroscrape/queue"],
     refetchInterval: 5000,
   });
+
+  useEffect(() => {
+    if (!queueItems) return;
+    const prevItems = prevItemsRef.current;
+    const prevStatusMap = new Map(prevItems.map(i => [i.id, i.status]));
+    for (const item of queueItems) {
+      if (item.status === "stopped" && prevStatusMap.get(item.id) === "running") {
+        setStoppedItem(item);
+      }
+    }
+    prevItemsRef.current = queueItems;
+  }, [queueItems]);
 
   const submitMutation = useMutation({
     mutationFn: async (batchTasks: BatchTask[]) => {
@@ -167,6 +182,20 @@ function BatchQueueBuilder({ onViewResults }: { onViewResults: (queueItemId: num
     },
     onError: (err: any) => {
       toast({ title: "Error removing task", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const stopMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiRequest("POST", `/api/miroscrape/queue/${id}/stop`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/miroscrape/queue"] });
+      toast({ title: "Stopping...", description: "The scraping task is being stopped. Partial results will be saved." });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error stopping task", description: err.message, variant: "destructive" });
     },
   });
 
@@ -294,8 +323,9 @@ function BatchQueueBuilder({ onViewResults }: { onViewResults: (queueItemId: num
           </h3>
           <div className="space-y-2">
             {queueItems.map((item) => {
-              const statusColor = item.status === "completed" ? "text-green-500" : item.status === "running" ? "text-amber-500" : item.status === "failed" ? "text-red-500" : "text-muted-foreground";
-              const statusBg = item.status === "completed" ? "bg-green-500/10 border-green-500/30" : item.status === "running" ? "bg-amber-500/10 border-amber-500/30" : item.status === "failed" ? "bg-red-500/10 border-red-500/30" : "bg-muted/30 border-border/50";
+              const statusColor = item.status === "completed" ? "text-green-500" : item.status === "running" ? "text-amber-500" : item.status === "stopped" ? "text-orange-400" : item.status === "failed" ? "text-red-500" : "text-muted-foreground";
+              const statusBg = item.status === "completed" ? "bg-green-500/10 border-green-500/30" : item.status === "running" ? "bg-amber-500/10 border-amber-500/30" : item.status === "stopped" ? "bg-orange-500/10 border-orange-500/30" : item.status === "failed" ? "bg-red-500/10 border-red-500/30" : "bg-muted/30 border-border/50";
+              const hasResults = item.sessionIds && item.sessionIds.length > 0;
               return (
                 <div key={item.id} className={`rounded-lg px-4 py-3 border ${statusBg}`} data-testid={`queue-item-${item.id}`}>
                   <div className="flex items-center justify-between">
@@ -312,12 +342,28 @@ function BatchQueueBuilder({ onViewResults }: { onViewResults: (queueItemId: num
                       )}
                     </div>
                     <div className="flex items-center gap-2">
-                      {item.status === "completed" && item.sessionIds && item.sessionIds.length > 0 && (
+                      {item.status === "running" && (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          onClick={() => stopMutation.mutate(item.id)}
+                          disabled={stopMutation.isPending}
+                          data-testid={`button-stop-queue-${item.id}`}
+                        >
+                          {stopMutation.isPending ? (
+                            <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                          ) : (
+                            <Square className="w-3.5 h-3.5 mr-1.5" />
+                          )}
+                          Stop
+                        </Button>
+                      )}
+                      {(item.status === "completed" || item.status === "stopped") && hasResults && (
                         <Button size="sm" variant="outline" onClick={() => onViewResults(item.id, item)} data-testid={`button-view-results-${item.id}`}>
                           <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" /> View Results
                         </Button>
                       )}
-                      {(item.status === "pending" || item.status === "completed" || item.status === "failed") && (
+                      {item.status !== "running" && (
                         <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => deleteMutation.mutate(item.id)} data-testid={`button-delete-queue-${item.id}`}>
                           <Trash2 className="w-3.5 h-3.5" />
                         </Button>
@@ -335,6 +381,48 @@ function BatchQueueBuilder({ onViewResults }: { onViewResults: (queueItemId: num
           </div>
         </div>
       ) : null}
+
+      <AlertDialog open={!!stoppedItem} onOpenChange={(open) => { if (!open) setStoppedItem(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Task Stopped</AlertDialogTitle>
+            <AlertDialogDescription>
+              {stoppedItem && (
+                <>
+                  <strong>{stoppedItem.businessType}</strong> in <strong>{stoppedItem.state}</strong> was stopped.
+                  {stoppedItem.totalResults && stoppedItem.totalResults > 0 ? (
+                    <> Found <strong>{stoppedItem.totalResults}</strong> leads from partial scraping. Would you like to keep or discard these results?</>
+                  ) : (
+                    <> No leads were found before stopping. You can discard this task.</>
+                  )}
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              onClick={() => {
+                if (stoppedItem) deleteMutation.mutate(stoppedItem.id);
+                setStoppedItem(null);
+              }}
+              data-testid="button-discard-stopped"
+            >
+              <Trash2 className="w-3.5 h-3.5 mr-1.5" /> Discard
+            </AlertDialogCancel>
+            {stoppedItem && stoppedItem.totalResults && stoppedItem.totalResults > 0 && stoppedItem.sessionIds && stoppedItem.sessionIds.length > 0 && (
+              <AlertDialogAction
+                onClick={() => {
+                  if (stoppedItem) onViewResults(stoppedItem.id, stoppedItem);
+                  setStoppedItem(null);
+                }}
+                data-testid="button-view-stopped-leads"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" /> View Leads
+              </AlertDialogAction>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -372,6 +460,7 @@ export default function MiroscrapePage() {
   const [elapsedTime, setElapsedTime] = useState<number>(0);
   const [estimatedRemaining, setEstimatedRemaining] = useState<number | null>(null);
   const tableScrollRef = useRef<HTMLDivElement>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
 
   const { data: sessions, isLoading: sessionsLoading } = useQuery<ScrapeSession[]>({
     queryKey: ["/api/miroscrape/sessions"],
@@ -386,7 +475,7 @@ export default function MiroscrapePage() {
     enabled: !!viewingSessionId,
   });
 
-  const { data: queueResultsData } = useQuery<{ queueItem: QueueItem; leads: ScrapedLead[] }>({
+  const { data: queueResultsData, isLoading: queueResultsLoading, error: queueResultsError } = useQuery<{ queueItem: QueueItem; leads: ScrapedLead[] }>({
     queryKey: ["/api/miroscrape/queue", viewingQueueId, "results"],
     queryFn: async () => {
       const res = await fetch(`/api/miroscrape/queue/${viewingQueueId}/results`, { credentials: "include" });
@@ -895,6 +984,11 @@ export default function MiroscrapePage() {
                 setViewingQueueItem(item);
                 setViewingSessionId(null);
                 setShowHistory(false);
+                setCurrentResults(null);
+                setCurrentSession(null);
+                setTimeout(() => {
+                  resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }, 500);
               }}
             />
           )}
@@ -938,7 +1032,25 @@ export default function MiroscrapePage() {
         </CardContent>
       </Card>
 
-      {((displaySession && displayLeads) || (viewingQueueId && queueResultsData && queueResultsData.leads)) && (
+      <div ref={resultsRef} />
+      {viewingQueueId && queueResultsLoading && (
+        <Card>
+          <CardContent className="p-6 flex items-center gap-3">
+            <Loader2 className="w-5 h-5 animate-spin text-primary" />
+            <span className="text-sm text-muted-foreground">Loading batch results...</span>
+          </CardContent>
+        </Card>
+      )}
+      {viewingQueueId && queueResultsError && (
+        <Card>
+          <CardContent className="p-6 flex items-center gap-3 text-red-400">
+            <AlertCircle className="w-5 h-5" />
+            <span className="text-sm">Failed to load results. The batch data may no longer be available.</span>
+            <Button variant="ghost" size="sm" onClick={() => setViewingQueueId(null)}>Dismiss</Button>
+          </CardContent>
+        </Card>
+      )}
+      {((displaySession && displayLeads) || (viewingQueueId && !queueResultsLoading && !queueResultsError && queueResultsData && queueResultsData.leads)) && (
         <div className="space-y-4">
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div className="flex items-center gap-3 flex-wrap">

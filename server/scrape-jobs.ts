@@ -172,6 +172,23 @@ export function stopJob(jobId: string): boolean {
   return true;
 }
 
+export function stopQueueJob(queueItemId: number): boolean {
+  for (const [jobId, qid] of queueItemJobMap.entries()) {
+    if (qid === queueItemId) {
+      return stopJob(jobId);
+    }
+  }
+  for (const job of jobs.values()) {
+    if (job.status === "running") {
+      const mappedQueueId = queueItemJobMap.get(job.jobId);
+      if (mappedQueueId === queueItemId) {
+        return stopJob(job.jobId);
+      }
+    }
+  }
+  return false;
+}
+
 export function subscribeToJob(
   jobId: string,
   fromIndex: number,
@@ -498,17 +515,17 @@ async function finishJob(job: ScrapeJob, status: "completed" | "failed" | "stopp
   if (queueItemId) {
     queueItemJobMap.delete(job.jobId);
     try {
-      const queueStatus = status === "completed" ? "completed" : status === "stopped" ? "failed" : "failed";
+      const queueStatus = status === "completed" ? "completed" : status === "stopped" ? "stopped" : "failed";
       const updateData: any = {
         status: queueStatus,
         completedAt: new Date(),
       };
-      if (status === "completed" && job.result) {
+      if (job.result) {
         updateData.sessionIds = job.result.sessionIds;
         updateData.totalResults = job.result.stats.uniqueResults;
       }
-      if (status !== "completed") {
-        updateData.error = status === "stopped" ? "Stopped by user" : (job.errors.join("; ") || "Unknown error");
+      if (status === "failed") {
+        updateData.error = job.errors.join("; ") || "Unknown error";
       }
       await storage.updateScrapeQueueItem(queueItemId, updateData);
 

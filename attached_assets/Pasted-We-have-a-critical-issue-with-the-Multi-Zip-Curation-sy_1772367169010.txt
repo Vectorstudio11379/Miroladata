@@ -1,0 +1,170 @@
+We have a critical issue with the Multi-Zip Curation system.
+
+❌ Current Problems:
+
+I attempted to curate ~600 zip codes.
+
+The process stopped at 98% with ~10 zip codes remaining.
+
+After refreshing the app the next morning, ALL results were gone.
+
+Google API calls were still consumed — meaning I paid for the requests but the data was not saved.
+
+This is unacceptable because it causes:
+
+Financial loss (Google API usage costs)
+
+Lost processing time
+
+Lost curated data
+
+✅ REQUIRED FIXES (DO ALL OF THESE)
+1️⃣ Persistent Saving (CRITICAL)
+
+Implement real-time incremental saving.
+
+After EACH zip code is successfully curated:
+
+Immediately save results to the database.
+
+Do NOT wait until the entire batch finishes.
+
+If the process stops at 98%, I should still have 98% of the data saved.
+
+No data should ever disappear after refresh.
+
+Add:
+
+Atomic database writes per zip
+
+Auto-commit after each zip
+
+No in-memory-only storage
+
+2️⃣ Resume Capability (VERY IMPORTANT)
+
+If a batch fails:
+
+System should detect which zip codes are already completed.
+
+On restart, it should resume ONLY remaining zip codes.
+
+Do NOT re-run completed ones.
+
+Store job state in DB (job_id, completed_zips, failed_zips, remaining_zips).
+
+3️⃣ Performance Upgrade – Must Handle 2,000 Zip Codes
+
+Upgrade Multi-Zip to:
+
+Handle 2,000+ zip codes
+
+Process zip codes in parallel (safe concurrency)
+
+Use controlled async batching (e.g. 10–25 concurrent requests max to avoid rate limits)
+
+Each zip should take only a few seconds max.
+
+If a zip is taking too long:
+
+Add timeout handling
+
+Skip and log error
+
+Continue processing remaining zips
+
+DO NOT freeze the entire batch because one zip is slow.
+
+4️⃣ Speed Optimization
+
+Optimize Google API usage:
+
+Remove redundant API calls.
+
+Cache duplicate business results within the same batch.
+
+Avoid duplicate queries for overlapping radius searches.
+
+Use batching where possible.
+
+Each zip code should:
+
+Query
+
+Process
+
+Save
+
+Move on immediately
+
+Target:
+⚡ 1 zip = a few seconds max
+⚡ 600 zips should not take excessively long
+⚡ 2,000 zips should run reliably without crashing
+
+5️⃣ Progress Protection
+
+Upgrade progress system so:
+
+Progress bar reflects real-time DB completion.
+
+Even if the UI refreshes, progress is pulled from DB.
+
+Job status should be:
+
+Running
+
+Paused
+
+Failed
+
+Completed
+
+6️⃣ Failure Logging
+
+Add structured logging:
+
+For each zip:
+
+Start time
+
+Completion time
+
+Success or failure
+
+API cost estimate
+
+If job fails:
+
+Show reason
+
+Show last completed zip
+
+Allow resume button
+
+7️⃣ DO NOT CHANGE DATA CURATION LOGIC
+
+IMPORTANT:
+
+Do NOT modify the actual business filtering logic.
+
+Do NOT change how leads are extracted.
+
+Only improve performance, stability, persistence, and scaling.
+
+🎯 FINAL EXPECTATION
+
+After this update:
+
+Multi-Zip should never lose data.
+
+It should handle 2,000 zip codes safely.
+
+It should resume on failure.
+
+It should be significantly faster.
+
+It should not waste Google API money.
+
+Confirm architecture plan before implementing.
+Then implement carefully without breaking the current working functionality.

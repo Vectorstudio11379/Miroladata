@@ -8976,6 +8976,27 @@ ${signature}`;
     }
   });
 
+  app.post("/api/miroscrape/queue/:id/stop", requireVirtualAccess("TOOLS", "miroscrape", "VIEW"), async (req: Request, res: Response) => {
+    try {
+      const item = await storage.getScrapeQueueItem(Number(req.params.id));
+      if (!item) return res.status(404).json({ message: "Queue item not found" });
+      if (item.userId !== req.session.userId!) return res.status(403).json({ message: "Not your queue item" });
+      if (item.status !== "running") return res.status(400).json({ message: "Task is not running" });
+
+      const { stopQueueJob, stopJob } = await import("./scrape-jobs");
+      let stopped = stopQueueJob(item.id);
+      if (!stopped && item.jobId) {
+        stopped = stopJob(item.jobId);
+      }
+      if (!stopped) {
+        return res.status(409).json({ message: "Could not stop the task — it may have already finished." });
+      }
+      res.json({ success: true, message: "Stop requested" });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   // ==================== MiroChat Routes ====================
 
   app.get("/api/chat/designations", requireAuth, async (req: Request, res: Response) => {
