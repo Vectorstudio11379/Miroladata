@@ -9688,7 +9688,8 @@ ${signature}`;
       const synced = await rcModule.syncCallLogs(req.session.userId!, daysBack);
       res.json({ synced });
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      const parsed = rcModule.parseRcError(err);
+      res.status(parsed.statusCode).json({ message: parsed.message });
     }
   });
 
@@ -9698,7 +9699,8 @@ ${signature}`;
       const synced = await rcModule.syncSmsMessages(req.session.userId!, daysBack);
       res.json({ synced });
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      const parsed = rcModule.parseRcError(err);
+      res.status(parsed.statusCode).json({ message: parsed.message });
     }
   });
 
@@ -9730,7 +9732,8 @@ ${signature}`;
       const synced = await rcModule.syncVoicemails(req.session.userId!, daysBack);
       res.json({ synced });
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      const parsed = rcModule.parseRcError(err);
+      res.status(parsed.statusCode).json({ message: parsed.message });
     }
   });
 
@@ -9771,7 +9774,8 @@ ${signature}`;
       const synced = await rcModule.syncFaxLogs(req.session.userId!, daysBack);
       res.json({ synced });
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      const parsed = rcModule.parseRcError(err);
+      res.status(parsed.statusCode).json({ message: parsed.message });
     }
   });
 
@@ -9792,6 +9796,15 @@ ${signature}`;
     try {
       const result = await rcModule.validateScopes(req.session.userId!);
       res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/health", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const health = await rcModule.getHealthStatus(req.session.userId!);
+      res.json(health);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -9854,6 +9867,11 @@ ${signature}`;
             broadcastRcUpdate(uid, { type: "voicemail", synced });
           }).catch((err: any) =>
             console.error(`[RC WEBHOOK] Voicemail sync failed for user ${uid}:`, err.message)
+          );
+          rcModule.syncFaxLogs(uid, 1).then((synced) => {
+            broadcastRcUpdate(uid, { type: "fax", synced });
+          }).catch((err: any) =>
+            console.error(`[RC WEBHOOK] Fax sync failed for user ${uid}:`, err.message)
           );
         }
       }
@@ -10091,13 +10109,17 @@ ${signature}`;
 
   // =================== RINGCENTRAL AUTO-SYNC ===================
   const RC_SYNC_INTERVAL_MS = 5 * 60 * 1000;
+  let rcWebhookCheckCounter = 0;
 
   setInterval(async () => {
+    const syncStart = Date.now();
     try {
       await rcModule.proactiveTokenRefresh();
 
       const connectedUserIds = await rcModule.getConnectedUserIds();
       if (connectedUserIds.length === 0) return;
+
+      console.log(`[RC SYNC] Auto-sync cycle starting for ${connectedUserIds.length} user(s)`);
 
       for (const userId of connectedUserIds) {
         try {
@@ -10106,7 +10128,7 @@ ${signature}`;
             console.log(`[RC SYNC] Synced ${synced} calls for user ${userId}`);
           }
         } catch (err: any) {
-          console.error(`[RC SYNC] Call sync failed for user ${userId}:`, err.message);
+          console.error(`[RC SYNC] Call sync failed for user ${userId}: ${err.message}`);
         }
         try {
           const smsSynced = await rcModule.syncSmsMessages(userId, 7);
@@ -10114,7 +10136,7 @@ ${signature}`;
             console.log(`[RC SYNC] Synced ${smsSynced} SMS for user ${userId}`);
           }
         } catch (err: any) {
-          console.error(`[RC SYNC] SMS sync failed for user ${userId}:`, err.message);
+          console.error(`[RC SYNC] SMS sync failed for user ${userId}: ${err.message}`);
         }
         try {
           const vmSynced = await rcModule.syncVoicemails(userId, 7);
@@ -10122,7 +10144,7 @@ ${signature}`;
             console.log(`[RC SYNC] Synced ${vmSynced} voicemails for user ${userId}`);
           }
         } catch (err: any) {
-          console.error(`[RC SYNC] Voicemail sync failed for user ${userId}:`, err.message);
+          console.error(`[RC SYNC] Voicemail sync failed for user ${userId}: ${err.message}`);
         }
         try {
           const faxSynced = await rcModule.syncFaxLogs(userId, 7);
@@ -10130,15 +10152,56 @@ ${signature}`;
             console.log(`[RC SYNC] Synced ${faxSynced} faxes for user ${userId}`);
           }
         } catch (err: any) {
-          console.error(`[RC SYNC] Fax sync failed for user ${userId}:`, err.message);
+          console.error(`[RC SYNC] Fax sync failed for user ${userId}: ${err.message}`);
         }
       }
+
+      rcWebhookCheckCounter++;
+      if (rcWebhookCheckCounter >= 12) {
+        rcWebhookCheckCounter = 0;
+        try {
+          const adminUsers = await db.select({ id: users.id }).from(users).where(eq(users.role, "admin"));
+          for (const admin of adminUsers) {
+            const isConnected = connectedUserIds.includes(admin.id);
+            if (!isConnected) continue;
+            const subs = await rcModule.getWebhookSubscriptions(admin.id);
+            const activeSubs = subs.filter((s: any) => s.status === "Active");
+            if (activeSubs.length === 0) {
+              console.log(`[RC WEBHOOK] No active webhook subscriptions found for admin ${admin.id} — auto-renewal skipped (must be created manually)`);
+            } else {
+              const expiringSoon = activeSubs.filter((s: any) => {
+                if (!s.expirationTime) return false;
+                return new Date(s.expirationTime).getTime() - Date.now() < 24 * 60 * 60 * 1000;
+              });
+              if (expiringSoon.length > 0) {
+                console.log(`[RC WEBHOOK] ${expiringSoon.length} webhook(s) expiring soon for admin ${admin.id}`);
+                for (const sub of expiringSoon) {
+                  try {
+                    await rcModule.deleteWebhookSubscription(admin.id, sub.id);
+                    const webhookUrl = sub.deliveryMode?.address;
+                    if (webhookUrl) {
+                      await rcModule.createWebhookSubscription(admin.id, webhookUrl);
+                      console.log(`[RC WEBHOOK] Auto-renewed webhook subscription for admin ${admin.id}`);
+                    }
+                  } catch (renewErr: any) {
+                    console.error(`[RC WEBHOOK] Auto-renewal failed for admin ${admin.id}: ${renewErr.message}`);
+                  }
+                }
+              }
+            }
+          }
+        } catch (webhookErr: any) {
+          console.error(`[RC WEBHOOK] Webhook health check failed: ${webhookErr.message}`);
+        }
+      }
+
+      console.log(`[RC SYNC] Auto-sync cycle completed (${Date.now() - syncStart}ms)`);
     } catch (err) {
       console.error("[RC SYNC] Auto-sync check failed:", err);
     }
   }, RC_SYNC_INTERVAL_MS);
 
-  console.log("[RC SYNC] Auto-sync started (5-min interval)");
+  console.log("[RC SYNC] Auto-sync started (5-min interval, webhook check every ~60min)");
 
   // ==================== HR INTERVIEWS ====================
 

@@ -23,6 +23,40 @@ const RC_SERVER = process.env.RINGCENTRAL_SERVER_URL || "https://platform.ringce
 const RC_CLIENT_ID = process.env.RINGCENTRAL_CLIENT_ID || "";
 const RC_CLIENT_SECRET = process.env.RINGCENTRAL_CLIENT_SECRET || "";
 
+export class RcError extends Error {
+  public statusCode: number;
+  public userMessage: string;
+  constructor(message: string, statusCode: number = 500) {
+    super(message);
+    this.name = "RcError";
+    this.statusCode = statusCode;
+    this.userMessage = RcError.humanize(message, statusCode);
+  }
+  static humanize(message: string, statusCode: number): string {
+    if (statusCode === 401 || message.includes("session expired") || message.includes("not connected"))
+      return "RingCentral session expired. Please reconnect your account.";
+    if (statusCode === 403)
+      return "Permission denied. Check your RingCentral account permissions.";
+    if (statusCode === 404)
+      return "Resource not found in RingCentral.";
+    if (statusCode === 429)
+      return "Rate limited by RingCentral. Please wait a moment and try again.";
+    if (statusCode >= 500)
+      return "RingCentral server error. Please try again in a few minutes.";
+    if (message.includes("network error"))
+      return "Could not reach RingCentral. Check your internet connection.";
+    return message;
+  }
+}
+
+export function parseRcError(err: any): { message: string; statusCode: number } {
+  if (err instanceof RcError) return { message: err.userMessage, statusCode: err.statusCode };
+  const msg = err?.message || "Unknown error";
+  if (msg.includes("not connected") || msg.includes("session expired"))
+    return { message: "RingCentral session expired. Please reconnect your account.", statusCode: 401 };
+  return { message: msg, statusCode: 500 };
+}
+
 function getBasicAuth(): string {
   return Buffer.from(`${RC_CLIENT_ID}:${RC_CLIENT_SECRET}`).toString("base64");
 }
@@ -141,8 +175,8 @@ async function refreshToken(token: RingcentralToken): Promise<RingcentralToken> 
 }
 
 export async function getConnectedUserIds(): Promise<number[]> {
-  const tokens = await db.select({ userId: ringcentralTokens.userId }).from(ringcentralTokens);
-  return tokens.map(t => t.userId);
+  const tokens = await db.select({ userId: ringcentralTokens.userId, needsReauth: ringcentralTokens.needsReauth }).from(ringcentralTokens);
+  return tokens.filter(t => !t.needsReauth).map(t => t.userId);
 }
 
 export async function getValidToken(userId: number): Promise<string> {
@@ -195,7 +229,7 @@ export async function makeApiCall(
     } catch (err: any) {
       const elapsed = Date.now() - start;
       console.error(`[RC API] ${method} ${shortEndpoint} NETWORK_ERROR (${elapsed}ms, attempt ${attempt}/${MAX_RETRIES}): ${err.message}`);
-      if (attempt === MAX_RETRIES) throw new Error(`RingCentral network error after ${MAX_RETRIES} attempts: ${err.message}`);
+      if (attempt === MAX_RETRIES) throw new RcError(`RingCentral network error after ${MAX_RETRIES} attempts: ${err.message}`, 503);
       await sleep(1000 * Math.pow(2, attempt - 1));
       continue;
     }
@@ -222,7 +256,7 @@ export async function makeApiCall(
 
     const errorText = await response.text();
     console.error(`[RC API] ${method} ${shortEndpoint} ${response.status} FAILED (${elapsed}ms): ${errorText.slice(0, 500)}`);
-    throw new Error(`RingCentral API error: ${response.status} ${errorText}`);
+    throw new RcError(`RingCentral API error: ${response.status} ${errorText.slice(0, 200)}`, response.status);
   }
 
   throw new Error(`RingCentral API call exhausted all retries`);
@@ -283,7 +317,8 @@ export async function sendSms(
         status: result.messageStatus || "sent",
         sentAt: new Date(),
       });
-    } catch (e) {
+    } catch (e: any) {
+      console.error(`[RC SMS] Failed to log outbound SMS: ${e.message}`);
     }
   }
 
@@ -397,6 +432,9 @@ async function processCallTranscription(callLogId: number, userId: number, recor
 }
 
 export async function syncCallLogs(userId: number, daysBack: number = 7): Promise<number> {
+  const start = Date.now();
+  console.log(`[RC SYNC] syncCallLogs started for user ${userId} (${daysBack} days back)`);
+
   const dateFrom = new Date();
   dateFrom.setDate(dateFrom.getDate() - daysBack);
 
@@ -406,13 +444,22 @@ export async function syncCallLogs(userId: number, daysBack: number = 7): Promis
     view: "Detailed",
   });
 
-  const data = await makeApiCall(
-    userId,
-    "GET",
-    `/account/~/extension/~/call-log?${params.toString()}`
-  );
+  let data: any;
+  try {
+    data = await makeApiCall(
+      userId,
+      "GET",
+      `/account/~/extension/~/call-log?${params.toString()}`
+    );
+  } catch (err: any) {
+    console.error(`[RC SYNC] syncCallLogs API call failed for user ${userId}: ${err.message}`);
+    throw err;
+  }
 
-  if (!data || !data.records) return 0;
+  if (!data || !Array.isArray(data.records)) {
+    console.log(`[RC SYNC] syncCallLogs: no records returned for user ${userId} (${Date.now() - start}ms)`);
+    return 0;
+  }
 
   const [allSetters, allAccounts, allPartners] = await Promise.all([
     db.select({ id: salesAppointmentMembers.id, phone: salesAppointmentMembers.phone }).from(salesAppointmentMembers),
@@ -485,7 +532,9 @@ export async function syncCallLogs(userId: number, daysBack: number = 7): Promis
       }).returning();
 
       if (recordingUrl && inserted) {
-        processCallTranscription(inserted.id, userId, recordingUrl).catch(() => {});
+        processCallTranscription(inserted.id, userId, recordingUrl).catch((e) =>
+          console.error(`[RC SYNC] Transcription queue failed for call ${inserted.id}: ${e.message}`)
+        );
         notifyRecordingAvailable({
           id: inserted.id,
           direction: inserted.direction,
@@ -493,18 +542,23 @@ export async function syncCallLogs(userId: number, daysBack: number = 7): Promis
           toNumber: inserted.toNumber,
           contactName: inserted.contactName,
           duration: inserted.duration,
-        }).catch(() => {});
+        }).catch((e) => console.error(`[RC SYNC] Recording notification failed for call ${inserted.id}: ${e.message}`));
       }
 
       synced++;
-    } catch (e) {
+    } catch (e: any) {
+      console.error(`[RC SYNC] Failed to insert call record ${rcCallId}: ${e.message}`);
     }
   }
 
+  console.log(`[RC SYNC] syncCallLogs completed for user ${userId}: ${synced} new records from ${data.records.length} total (${Date.now() - start}ms)`);
   return synced;
 }
 
 export async function syncSmsMessages(userId: number, daysBack: number = 7): Promise<number> {
+  const start = Date.now();
+  console.log(`[RC SYNC] syncSmsMessages started for user ${userId} (${daysBack} days back)`);
+
   const dateFrom = new Date();
   dateFrom.setDate(dateFrom.getDate() - daysBack);
 
@@ -517,11 +571,15 @@ export async function syncSmsMessages(userId: number, daysBack: number = 7): Pro
   let data: any;
   try {
     data = await makeApiCall(userId, "GET", `/account/~/extension/~/message-store?${params.toString()}`);
-  } catch {
-    return 0;
+  } catch (err: any) {
+    console.error(`[RC SYNC] syncSmsMessages API call failed for user ${userId}: ${err.message}`);
+    throw err;
   }
 
-  if (!data || !data.records) return 0;
+  if (!data || !Array.isArray(data.records)) {
+    console.log(`[RC SYNC] syncSmsMessages: no records returned for user ${userId} (${Date.now() - start}ms)`);
+    return 0;
+  }
 
   let synced = 0;
 
@@ -554,13 +612,19 @@ export async function syncSmsMessages(userId: number, daysBack: number = 7): Pro
       });
 
       synced++;
-    } catch {}
+    } catch (e: any) {
+      console.error(`[RC SYNC] Failed to insert SMS record ${rcMessageId}: ${e.message}`);
+    }
   }
 
+  console.log(`[RC SYNC] syncSmsMessages completed for user ${userId}: ${synced} new records from ${data.records.length} total (${Date.now() - start}ms)`);
   return synced;
 }
 
 export async function syncVoicemails(userId: number, daysBack: number = 7): Promise<number> {
+  const start = Date.now();
+  console.log(`[RC SYNC] syncVoicemails started for user ${userId} (${daysBack} days back)`);
+
   const dateFrom = new Date();
   dateFrom.setDate(dateFrom.getDate() - daysBack);
 
@@ -573,11 +637,15 @@ export async function syncVoicemails(userId: number, daysBack: number = 7): Prom
   let data: any;
   try {
     data = await makeApiCall(userId, "GET", `/account/~/extension/~/message-store?${params.toString()}`);
-  } catch {
-    return 0;
+  } catch (err: any) {
+    console.error(`[RC SYNC] syncVoicemails API call failed for user ${userId}: ${err.message}`);
+    throw err;
   }
 
-  if (!data || !data.records) return 0;
+  if (!data || !Array.isArray(data.records)) {
+    console.log(`[RC SYNC] syncVoicemails: no records returned for user ${userId} (${Date.now() - start}ms)`);
+    return 0;
+  }
 
   let synced = 0;
 
@@ -609,9 +677,12 @@ export async function syncVoicemails(userId: number, daysBack: number = 7): Prom
         receivedAt: record.creationTime ? new Date(record.creationTime) : undefined,
       });
       synced++;
-    } catch {}
+    } catch (e: any) {
+      console.error(`[RC SYNC] Failed to insert voicemail record ${rcMessageId}: ${e.message}`);
+    }
   }
 
+  console.log(`[RC SYNC] syncVoicemails completed for user ${userId}: ${synced} new records from ${data.records.length} total (${Date.now() - start}ms)`);
   return synced;
 }
 
@@ -805,6 +876,9 @@ export async function sendFax(
 }
 
 export async function syncFaxLogs(userId: number, daysBack: number = 7): Promise<number> {
+  const start = Date.now();
+  console.log(`[RC SYNC] syncFaxLogs started for user ${userId} (${daysBack} days back)`);
+
   const dateFrom = new Date();
   dateFrom.setDate(dateFrom.getDate() - daysBack);
 
@@ -817,11 +891,15 @@ export async function syncFaxLogs(userId: number, daysBack: number = 7): Promise
   let data: any;
   try {
     data = await makeApiCall(userId, "GET", `/account/~/extension/~/message-store?${params.toString()}`);
-  } catch {
-    return 0;
+  } catch (err: any) {
+    console.error(`[RC SYNC] syncFaxLogs API call failed for user ${userId}: ${err.message}`);
+    throw err;
   }
 
-  if (!data || !data.records) return 0;
+  if (!data || !Array.isArray(data.records)) {
+    console.log(`[RC SYNC] syncFaxLogs: no records returned for user ${userId} (${Date.now() - start}ms)`);
+    return 0;
+  }
 
   let synced = 0;
 
@@ -852,9 +930,12 @@ export async function syncFaxLogs(userId: number, daysBack: number = 7): Promise
         sentAt: record.creationTime ? new Date(record.creationTime) : undefined,
       });
       synced++;
-    } catch {}
+    } catch (e: any) {
+      console.error(`[RC SYNC] Failed to insert fax record ${rcMessageId}: ${e.message}`);
+    }
   }
 
+  console.log(`[RC SYNC] syncFaxLogs completed for user ${userId}: ${synced} new records from ${data.records.length} total (${Date.now() - start}ms)`);
   return synced;
 }
 
@@ -992,4 +1073,90 @@ export async function deleteWebhookSubscription(userId: number, subscriptionId: 
   } catch (err: any) {
     console.error(`[RC WEBHOOK] Failed to delete subscription ${subscriptionId}: ${err.message}`);
   }
+}
+
+export async function checkWebhookHealth(userId: number, expectedWebhookUrl: string): Promise<{
+  healthy: boolean;
+  activeCount: number;
+  expiringSoon: boolean;
+  details: string;
+}> {
+  try {
+    const subs = await getWebhookSubscriptions(userId);
+    const matching = subs.filter((s: any) => s.deliveryMode?.address === expectedWebhookUrl);
+    const active = matching.filter((s: any) => s.status === "Active");
+    const expiringSoon = active.some((s: any) => {
+      if (!s.expirationTime) return false;
+      const exp = new Date(s.expirationTime).getTime();
+      return exp - Date.now() < 24 * 60 * 60 * 1000;
+    });
+
+    if (active.length === 0) {
+      return { healthy: false, activeCount: 0, expiringSoon: false, details: "No active webhook subscriptions found" };
+    }
+    if (expiringSoon) {
+      return { healthy: true, activeCount: active.length, expiringSoon: true, details: "Webhook active but expiring within 24 hours" };
+    }
+    return { healthy: true, activeCount: active.length, expiringSoon: false, details: "Webhook healthy" };
+  } catch (err: any) {
+    return { healthy: false, activeCount: 0, expiringSoon: false, details: `Failed to check webhooks: ${err.message}` };
+  }
+}
+
+export async function getHealthStatus(userId: number): Promise<{
+  connection: { connected: boolean; needsReauth: boolean; rcUserId?: string };
+  token: { valid: boolean; expiresIn?: number };
+  permissions: { valid: boolean; missing: string[] };
+  diagnostics: string[];
+}> {
+  const diagnostics: string[] = [];
+
+  const connection = await getRcConnectionStatus(userId);
+  if (!connection.connected) {
+    diagnostics.push("RingCentral is not connected");
+    return {
+      connection: { connected: false, needsReauth: connection.needsReauth || false },
+      token: { valid: false },
+      permissions: { valid: false, missing: [] },
+      diagnostics,
+    };
+  }
+  if (connection.needsReauth) {
+    diagnostics.push("RingCentral session expired — reconnection required");
+  }
+
+  let tokenValid = false;
+  let expiresIn: number | undefined;
+  try {
+    const [token] = await db.select().from(ringcentralTokens).where(eq(ringcentralTokens.userId, userId));
+    if (token) {
+      expiresIn = Math.max(0, Math.round((token.expiresAt.getTime() - Date.now()) / 1000));
+      tokenValid = expiresIn > 60 && !token.needsReauth;
+      if (expiresIn < 300) diagnostics.push(`Token expiring soon (${expiresIn}s remaining)`);
+    }
+  } catch {
+    diagnostics.push("Could not check token status");
+  }
+
+  let permissionsValid = false;
+  let missingPerms: string[] = [];
+  try {
+    const perms = await validateScopes(userId);
+    permissionsValid = perms.valid;
+    missingPerms = perms.missing;
+    if (perms.missing.length > 0) {
+      diagnostics.push(`Missing permissions: ${perms.missing.join(", ")}`);
+    }
+  } catch {
+    diagnostics.push("Could not validate permissions");
+  }
+
+  if (diagnostics.length === 0) diagnostics.push("All systems operational");
+
+  return {
+    connection: { connected: connection.connected, needsReauth: connection.needsReauth || false, rcUserId: connection.rcUserId },
+    token: { valid: tokenValid, expiresIn },
+    permissions: { valid: permissionsValid, missing: missingPerms },
+    diagnostics,
+  };
 }
