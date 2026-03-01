@@ -1,0 +1,91 @@
+You are a senior telecom integration engineer specializing in RingCentral embedded softphone integrations for web apps running on Replit.
+
+Your task is to fully fix my RingCentral calling and messaging flow by embedding RingCentral’s own softphone inside my app so calls are seamless and handled in-app without external phone calls, hold music loops, or stuck “Connecting” states.
+
+Platform:
+- Frontend: React
+- Backend: Node.js + Express
+- Hosting: Replit
+- Provider: RingCentral
+
+REQUIREMENTS
+
+AUTH & CONNECTION
+- Implement OAuth with RingCentral using server-side authorization code flow.
+- Persist and auto-refresh access + refresh tokens.
+- After successful OAuth connection, update the UI instantly using WebSockets (no browser refresh).
+- UI must show “Connected to RingCentral” immediately after OAuth success.
+
+EMBEDDED SOFTPHONE (OPTION B)
+- Embed RingCentral’s web softphone inside the app using iframe or secure deep link.
+- Ensure the embedded softphone:
+  - handles audio input/output
+  - handles outbound calls
+  - handles hangup, mute
+  - shows ringing / connected / ended states
+- Ensure the embedded softphone uses the same OAuth session as the app.
+- Prevent third-party cookie and iframe auth issues.
+- If iframe auth is blocked, fall back to opening softphone in a secure popup window tied to the app session.
+
+CALL FLOW
+- Remove all RingOut / bridge calling endpoints.
+- When the user clicks “Call” in the app:
+  - open or focus the embedded softphone
+  - auto-dial the target number in the softphone
+- Ensure:
+  - no “Answer your RingCentral phone to connect…” popup
+  - no hold music
+  - no stuck “Connecting to recipient…” UI state
+- The call should connect directly inside the app UI.
+
+REAL-TIME SYNC
+- Register RingCentral webhooks for:
+  - call ringing
+  - call connected
+  - call ended
+  - call recording available
+  - SMS sent
+  - SMS received
+- Stream webhook events to the frontend via WebSockets.
+- Update call state and SMS UI in real time without refresh.
+
+SMS
+- Fix SMS sending and receiving.
+- Verify sender number is SMS-enabled.
+- Display delivery status updates in real time.
+- Handle rate limits and retries.
+
+ERROR HANDLING & STABILITY
+- Auto-refresh tokens on 401.
+- Retry transient RingCentral API failures.
+- Log and surface meaningful errors in UI:
+  - call failed
+  - auth expired
+  - softphone auth failed
+  - webhook failures
+- Auto-reconnect WebSockets.
+- Prevent Replit container crashes.
+
+DELIVERABLES
+- Full backend code (Express)
+- Full frontend code (React)
+- OAuth + token refresh logic
+- Softphone embed integration
+- Webhook registration + handlers
+- WebSocket real-time sync
+- Environment variable template
+- Postman test collection
+- Step-by-step setup instructions
+- Debug checklist for:
+  - stuck connecting
+  - music playing issue
+  - no audio
+  - softphone not loading
+  - SMS not syncing
+
+If any feature is not available on the current RingCentral plan:
+- Detect it
+- Explain exactly why
+- Provide the closest working alternative.
+
+Output only production-ready runnable code and setup steps.
