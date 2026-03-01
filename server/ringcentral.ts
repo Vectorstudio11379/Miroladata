@@ -1,3 +1,17 @@
+/**
+ * RingCentral Integration Module
+ * 
+ * PLATFORM CONSTRAINTS:
+ * - RingOut = server-side telephony. The web app initiates two-leg calls via RingCentral's
+ *   infrastructure. There is NO in-browser audio — audio flows between RC servers and phone endpoints.
+ * - True in-app audio (softphone) requires RingCentral's WebRTC SDK, which is a separate product
+ *   and not part of the standard REST API / RingOut flow.
+ * - One-way audio or hold-music-only issues are typically caused by network/device problems on the
+ *   phone endpoint, or a stuck RingOut leg where one party wasn't properly bridged.
+ * - What we CAN do: detect hold/disconnect states via Call Control API, poll telephony sessions for
+ *   party status, auto-unhold stuck calls, auto-start recordings, and surface diagnostics.
+ * - Auto-recording depends on the RC account having recording permissions enabled at the account level.
+ */
 import { db } from "./db";
 import { eq, and, sql } from "drizzle-orm";
 import {
@@ -271,11 +285,13 @@ export async function makeCall(
   fromNumber: string,
   toNumber: string
 ): Promise<any> {
+  console.log(`[RC CALL] SETUP: userId=${userId} from=${fromNumber} to=${toNumber}`);
   const result = await makeApiCall(userId, "POST", "/account/~/extension/~/ring-out", {
     from: { phoneNumber: fromNumber },
     to: { phoneNumber: toNumber },
     playPrompt: false,
   });
+  console.log(`[RC CALL] RINGOUT_INITIATED: userId=${userId} ringOutId=${result?.id || "unknown"} sessionId=${result?.status?.callId || "unknown"}`);
   return result;
 }
 
@@ -306,6 +322,8 @@ export type ActiveCallState = {
   muted: boolean;
   recordingActive: boolean;
   ringOutSessionId?: string;
+  otherPartyStatus?: string;
+  mediaWarning?: string;
 };
 
 const activeCallsByUser = new Map<number, ActiveCallState>();
@@ -320,6 +338,7 @@ export function updateActiveCall(userId: number, state: ActiveCallState) {
 
 export function clearActiveCall(userId: number) {
   activeCallsByUser.delete(userId);
+  stopSessionPolling(userId);
 }
 
 export function processWebhookTelephonyEvent(userId: number, body: any): ActiveCallState | null {
@@ -349,7 +368,14 @@ export function processWebhookTelephonyEvent(userId: number, body: any): ActiveC
   const existing = activeCallsByUser.get(userId);
 
   if (partyStatus === "Disconnected" || partyStatus === "Gone") {
+    const duration = existing?.connectedAt ? Math.round((Date.now() - existing.connectedAt) / 1000) : 0;
+    console.log(`[RC CALL] END: sessionId=${telephonySessionId} duration=${duration}s result=completed`);
     activeCallsByUser.delete(userId);
+    stopSessionPolling(userId);
+    autoRecordedSessions.delete(telephonySessionId);
+    holdTimestamps.delete(`${telephonySessionId}_other`);
+    holdTimestamps.delete(`${telephonySessionId}_own`);
+    holdTimestamps.delete(`${telephonySessionId}_proceeding`);
     return {
       telephonySessionId,
       partyId: partyId || existing?.partyId || "",
@@ -365,6 +391,9 @@ export function processWebhookTelephonyEvent(userId: number, body: any): ActiveC
     };
   }
 
+  const otherParty = parties.find((p: any) => p.id !== ownParty.id);
+  const otherPartyRawStatus = otherParty ? (typeof otherParty.status === "object" ? (otherParty.status?.code || "Unknown") : (otherParty.status || "Unknown")) : "Unknown";
+
   const callState: ActiveCallState = {
     telephonySessionId,
     partyId: partyId || existing?.partyId || "",
@@ -378,10 +407,241 @@ export function processWebhookTelephonyEvent(userId: number, body: any): ActiveC
     muted: ownParty.muted ?? existing?.muted ?? false,
     recordingActive: recording,
     ringOutSessionId: existing?.ringOutSessionId,
+    otherPartyStatus: otherPartyRawStatus,
   };
 
+  console.log(`[RC CALL] PARTY_STATUS: sessionId=${telephonySessionId} partyId=${partyId} status=${partyStatus} otherParty=${otherPartyRawStatus} hold=${callState.onHold} muted=${callState.muted} recording=${recording}`);
+
   activeCallsByUser.set(userId, callState);
+  if (!activeSessionPollers.has(userId) && (partyStatus === "Answered" || partyStatus === "Proceeding" || partyStatus === "Setup")) {
+    startSessionPolling(userId);
+  }
+
   return callState;
+}
+
+export async function getActiveSessionInfo(userId: number, telephonySessionId: string): Promise<any> {
+  try {
+    return await makeApiCall(userId, "GET", `/account/~/telephony/sessions/${telephonySessionId}`);
+  } catch (err: any) {
+    if (err.statusCode === 404) return null;
+    throw err;
+  }
+}
+
+export async function getActiveCalls(userId: number): Promise<any[]> {
+  try {
+    const data = await makeApiCall(userId, "GET", "/account/~/extension/~/active-calls");
+    return data?.records || [];
+  } catch {
+    return [];
+  }
+}
+
+export async function startRecording(userId: number, telephonySessionId: string, partyId: string): Promise<any> {
+  console.log(`[RC RECORDING] AUTO_START: sessionId=${telephonySessionId} partyId=${partyId}`);
+  try {
+    const result = await makeApiCall(userId, "POST", `/account/~/telephony/sessions/${telephonySessionId}/parties/${partyId}/recordings`);
+    console.log(`[RC RECORDING] STARTED: sessionId=${telephonySessionId} recordingId=${result?.id || "unknown"}`);
+    return result;
+  } catch (err: any) {
+    console.warn(`[RC RECORDING] FAILED: sessionId=${telephonySessionId} reason=${err.message}`);
+    return null;
+  }
+}
+
+export async function pauseRecording(userId: number, telephonySessionId: string, partyId: string, recordingId: string): Promise<any> {
+  console.log(`[RC RECORDING] PAUSED: sessionId=${telephonySessionId} recordingId=${recordingId}`);
+  try {
+    return await makeApiCall(userId, "PATCH", `/account/~/telephony/sessions/${telephonySessionId}/parties/${partyId}/recordings/${recordingId}`, { active: false });
+  } catch (err: any) {
+    console.warn(`[RC RECORDING] PAUSE_FAILED: sessionId=${telephonySessionId} reason=${err.message}`);
+    return null;
+  }
+}
+
+export async function resumeRecording(userId: number, telephonySessionId: string, partyId: string, recordingId: string): Promise<any> {
+  console.log(`[RC RECORDING] RESUMED: sessionId=${telephonySessionId} recordingId=${recordingId}`);
+  try {
+    return await makeApiCall(userId, "PATCH", `/account/~/telephony/sessions/${telephonySessionId}/parties/${partyId}/recordings/${recordingId}`, { active: true });
+  } catch (err: any) {
+    console.warn(`[RC RECORDING] RESUME_FAILED: sessionId=${telephonySessionId} reason=${err.message}`);
+    return null;
+  }
+}
+
+const activeSessionPollers = new Map<number, ReturnType<typeof setInterval>>();
+const holdTimestamps = new Map<string, number>();
+const autoRecordedSessions = new Set<string>();
+
+export function startSessionPolling(userId: number) {
+  if (activeSessionPollers.has(userId)) return;
+
+  const poller = setInterval(async () => {
+    const call = activeCallsByUser.get(userId);
+    if (!call) {
+      stopSessionPolling(userId);
+      return;
+    }
+
+    try {
+      const sessionInfo = await getActiveSessionInfo(userId, call.telephonySessionId);
+      if (!sessionInfo || !sessionInfo.parties) {
+        console.log(`[RC CALL] POLL_NO_SESSION: sessionId=${call.telephonySessionId} — session ended, cleaning up`);
+        activeCallsByUser.delete(userId);
+        autoRecordedSessions.delete(call.telephonySessionId);
+        stopSessionPolling(userId);
+        const { broadcastCallState } = await import("./sse");
+        broadcastCallState(userId, { ...call, status: "Disconnected" });
+        return;
+      }
+
+      const parties = sessionInfo.parties;
+      const ownParty = parties.find((p: any) => p.id === call.partyId) || parties.find((p: any) => p.extensionId) || parties[0];
+      const otherParty = parties.find((p: any) => p.id !== call.partyId && p !== ownParty);
+
+      if (!ownParty) return;
+
+      const ownStatus = typeof ownParty.status === "object" ? (ownParty.status?.code || "Unknown") : (ownParty.status || "Unknown");
+      const otherStatus = otherParty ? (typeof otherParty.status === "object" ? (otherParty.status?.code || "Unknown") : (otherParty.status || "Unknown")) : "Unknown";
+      const recording = ownParty.recordings?.some((r: any) => r.active) || false;
+
+      console.log(`[RC CALL] MEDIA_STATE: sessionId=${call.telephonySessionId} hold=${call.onHold} muted=${call.muted} recording=${recording} ownStatus=${ownStatus} otherParty=${otherStatus}`);
+
+      if (ownStatus === "Answered" && otherStatus === "Hold") {
+        const holdKey = `${call.telephonySessionId}_other`;
+        if (!holdTimestamps.has(holdKey)) {
+          holdTimestamps.set(holdKey, Date.now());
+        } else if (Date.now() - holdTimestamps.get(holdKey)! > 15000) {
+          console.warn(`[RC CALL] STUCK_DETECTED: sessionId=${call.telephonySessionId} type=other_party_hold duration=${Math.round((Date.now() - holdTimestamps.get(holdKey)!) / 1000)}s`);
+          call.mediaWarning = "Other party appears stuck on hold";
+          activeCallsByUser.set(userId, call);
+          const { broadcastCallState } = await import("./sse");
+          broadcastCallState(userId, call);
+        }
+      } else {
+        holdTimestamps.delete(`${call.telephonySessionId}_other`);
+        if (call.mediaWarning === "Other party appears stuck on hold") {
+          call.mediaWarning = undefined;
+          activeCallsByUser.set(userId, call);
+        }
+      }
+
+      if (ownStatus === "Hold" && !call.onHold) {
+        const holdKey = `${call.telephonySessionId}_own`;
+        if (!holdTimestamps.has(holdKey)) {
+          holdTimestamps.set(holdKey, Date.now());
+        } else if (Date.now() - holdTimestamps.get(holdKey)! > 15000) {
+          console.warn(`[RC CALL] STUCK_DETECTED: sessionId=${call.telephonySessionId} type=unexpected_hold duration=${Math.round((Date.now() - holdTimestamps.get(holdKey)!) / 1000)}s`);
+          call.onHold = true;
+          call.mediaWarning = "Call was unexpectedly placed on hold";
+          activeCallsByUser.set(userId, call);
+          const { broadcastCallState } = await import("./sse");
+          broadcastCallState(userId, call);
+        }
+      } else {
+        holdTimestamps.delete(`${call.telephonySessionId}_own`);
+        if (call.mediaWarning === "Call was unexpectedly placed on hold") {
+          call.mediaWarning = undefined;
+          activeCallsByUser.set(userId, call);
+        }
+      }
+
+      if (ownStatus === "Proceeding") {
+        const proceedKey = `${call.telephonySessionId}_proceeding`;
+        if (!holdTimestamps.has(proceedKey)) {
+          holdTimestamps.set(proceedKey, Date.now());
+        } else if (Date.now() - holdTimestamps.get(proceedKey)! > 60000) {
+          console.warn(`[RC CALL] STUCK_DETECTED: sessionId=${call.telephonySessionId} type=proceeding_stuck duration=60s`);
+        }
+      } else {
+        holdTimestamps.delete(`${call.telephonySessionId}_proceeding`);
+      }
+
+      if (ownStatus === "Answered" && otherStatus === "Answered" && !recording && !autoRecordedSessions.has(call.telephonySessionId)) {
+        autoRecordedSessions.add(call.telephonySessionId);
+        const recordResult = await startRecording(userId, call.telephonySessionId, call.partyId);
+        if (recordResult) {
+          call.recordingActive = true;
+          activeCallsByUser.set(userId, call);
+          const { broadcastCallState } = await import("./sse");
+          broadcastCallState(userId, call);
+        }
+      }
+
+      if (recording !== call.recordingActive) {
+        call.recordingActive = recording;
+      }
+
+      if (ownStatus === "Disconnected" || ownStatus === "Gone") {
+        console.log(`[RC CALL] END: sessionId=${call.telephonySessionId} duration=${call.connectedAt ? Math.round((Date.now() - call.connectedAt) / 1000) : 0}s result=completed`);
+        activeCallsByUser.delete(userId);
+        autoRecordedSessions.delete(call.telephonySessionId);
+        stopSessionPolling(userId);
+        const { broadcastCallState } = await import("./sse");
+        broadcastCallState(userId, { ...call, status: "Disconnected" });
+        return;
+      }
+
+      call.otherPartyStatus = otherStatus;
+      activeCallsByUser.set(userId, call);
+
+    } catch (err: any) {
+      console.warn(`[RC CALL] POLL_ERROR: sessionId=${call.telephonySessionId} error=${err.message}`);
+    }
+  }, 10000);
+
+  activeSessionPollers.set(userId, poller);
+  console.log(`[RC CALL] Session polling started for user ${userId}`);
+}
+
+export function stopSessionPolling(userId: number) {
+  const poller = activeSessionPollers.get(userId);
+  if (poller) {
+    clearInterval(poller);
+    activeSessionPollers.delete(userId);
+    console.log(`[RC CALL] Session polling stopped for user ${userId}`);
+  }
+}
+
+export async function recoverStuckCall(userId: number): Promise<{ action: string; success: boolean; message: string }> {
+  const call = activeCallsByUser.get(userId);
+  if (!call) return { action: "none", success: false, message: "No active call found" };
+
+  try {
+    const sessionInfo = await getActiveSessionInfo(userId, call.telephonySessionId);
+    if (!sessionInfo?.parties) return { action: "none", success: false, message: "Could not retrieve session info" };
+
+    const ownParty = sessionInfo.parties.find((p: any) => p.id === call.partyId);
+    const ownStatus = ownParty ? (typeof ownParty.status === "object" ? ownParty.status?.code : ownParty.status) : null;
+
+    if (ownStatus === "Hold") {
+      console.log(`[RC CALL] RECOVERY: sessionId=${call.telephonySessionId} action=auto_unhold`);
+      await unholdCall(userId, call.telephonySessionId, call.partyId);
+      call.onHold = false;
+      activeCallsByUser.set(userId, call);
+      return { action: "auto_unhold", success: true, message: "Call was on hold — unhold executed" };
+    }
+
+    for (const party of sessionInfo.parties) {
+      if (party.id === call.partyId) continue;
+      const pStatus = typeof party.status === "object" ? party.status?.code : party.status;
+      if (pStatus === "Hold") {
+        console.log(`[RC CALL] RECOVERY: sessionId=${call.telephonySessionId} action=unhold_other_party partyId=${party.id}`);
+        try {
+          await makeApiCall(userId, "POST", `/account/~/telephony/sessions/${call.telephonySessionId}/parties/${party.id}/unhold`);
+          return { action: "unhold_other_party", success: true, message: "Other party was on hold — unhold executed" };
+        } catch (err: any) {
+          return { action: "unhold_other_party", success: false, message: `Failed to unhold other party: ${err.message}` };
+        }
+      }
+    }
+
+    return { action: "none", success: true, message: `Call appears normal — own status: ${ownStatus}` };
+  } catch (err: any) {
+    console.error(`[RC CALL] RECOVERY_FAILED: sessionId=${call.telephonySessionId} error=${err.message}`);
+    return { action: "check_failed", success: false, message: `Recovery check failed: ${err.message}` };
+  }
 }
 
 export async function holdCall(userId: number, telephonySessionId: string, partyId: string): Promise<any> {
@@ -400,26 +660,182 @@ export async function hangupCall(userId: number, telephonySessionId: string, par
   return makeApiCall(userId, "DELETE", `/account/~/telephony/sessions/${telephonySessionId}/parties/${partyId}`);
 }
 
+export function validateE164(phoneNumber: string): { valid: boolean; normalized: string; error?: string } {
+  if (!phoneNumber || typeof phoneNumber !== "string") {
+    return { valid: false, normalized: "", error: "Phone number is required" };
+  }
+
+  let cleaned = phoneNumber.trim().replace(/[\s\-\(\)\.]/g, "");
+
+  if (cleaned.startsWith("+1") && cleaned.length === 12 && /^\+1\d{10}$/.test(cleaned)) {
+    return { valid: true, normalized: cleaned };
+  }
+
+  if (cleaned.startsWith("1") && cleaned.length === 11 && /^1\d{10}$/.test(cleaned)) {
+    return { valid: true, normalized: `+${cleaned}` };
+  }
+
+  const digitsOnly = cleaned.replace(/\D/g, "");
+
+  if (digitsOnly.length === 10 && /^\d{10}$/.test(digitsOnly)) {
+    return { valid: true, normalized: `+1${digitsOnly}` };
+  }
+
+  if (digitsOnly.length === 11 && digitsOnly.startsWith("1")) {
+    return { valid: true, normalized: `+${digitsOnly}` };
+  }
+
+  if (cleaned.startsWith("+") && /^\+\d{10,15}$/.test(cleaned)) {
+    return { valid: true, normalized: cleaned };
+  }
+
+  return {
+    valid: false,
+    normalized: "",
+    error: `Invalid phone number format: "${phoneNumber}". Expected E.164 format (+1XXXXXXXXXX) or 10-digit US number.`,
+  };
+}
+
+export async function validateSmsCapability(userId: number): Promise<{
+  capable: boolean;
+  smsEnabled: boolean;
+  fromNumbers: string[];
+  error?: string;
+}> {
+  try {
+    const extensionData = await makeApiCall(userId, "GET", "/account/~/extension/~");
+    const serviceFeatures = extensionData?.serviceFeatures || [];
+    const smsFeature = serviceFeatures.find((f: any) => f.featureName === "SMS");
+    const smsEnabled = smsFeature ? smsFeature.enabled : false;
+
+    if (!smsEnabled) {
+      return {
+        capable: false,
+        smsEnabled: false,
+        fromNumbers: [],
+        error: "SMS is not enabled on this RingCentral extension. Contact your account administrator.",
+      };
+    }
+
+    let fromNumbers: string[] = [];
+    try {
+      const phoneData = await makeApiCall(userId, "GET", "/account/~/extension/~/phone-number");
+      if (phoneData?.records) {
+        fromNumbers = phoneData.records
+          .filter((pn: any) => {
+            const features = pn.features || [];
+            return features.includes("SmsSender");
+          })
+          .map((pn: any) => pn.phoneNumber);
+      }
+    } catch {
+      // Phone number listing failed, not critical
+    }
+
+    return {
+      capable: true,
+      smsEnabled: true,
+      fromNumbers,
+    };
+  } catch (err: any) {
+    return {
+      capable: false,
+      smsEnabled: false,
+      fromNumbers: [],
+      error: `Failed to check SMS capability: ${err.message}`,
+    };
+  }
+}
+
+export function parseSmsErrorResponse(result: any): { errorCode?: string; errorMessage?: string; isCarrierFiltered: boolean; isOptedOut: boolean; isNotSmsCapable: boolean } {
+  const errorCode = result?.errorCode || result?.errors?.[0]?.errorCode || undefined;
+  const errorMessage = result?.message || result?.errors?.[0]?.message || undefined;
+
+  const isCarrierFiltered = errorCode === "CMN-408" || errorCode === "MSG-240" ||
+    (errorMessage && /carrier|filter|block/i.test(errorMessage));
+
+  const isOptedOut = errorCode === "MSG-245" || errorCode === "MSG-246" ||
+    (errorMessage && /opt.?out|unsubscrib/i.test(errorMessage));
+
+  const isNotSmsCapable = errorCode === "MSG-241" || errorCode === "MSG-242" ||
+    (errorMessage && /not.*sms.*capable|landline|cannot receive sms/i.test(errorMessage));
+
+  return { errorCode, errorMessage, isCarrierFiltered, isOptedOut, isNotSmsCapable };
+}
+
 export async function sendSms(
   userId: number,
   fromNumber: string,
   toNumber: string,
   text: string
 ): Promise<any> {
-  const result = await makeApiCall(userId, "POST", "/account/~/extension/~/sms", {
-    from: { phoneNumber: fromNumber },
-    to: [{ phoneNumber: toNumber }],
-    text,
-  });
+  const toValidation = validateE164(toNumber);
+  if (!toValidation.valid) {
+    console.log(`[RC SMS] SEND: userId=${userId} from=${fromNumber} to=${toNumber} validation=failed reason=invalid_to`);
+    throw new RcError(toValidation.error || "Invalid recipient phone number", 400);
+  }
+  const normalizedTo = toValidation.normalized;
+
+  const fromValidation = validateE164(fromNumber);
+  if (!fromValidation.valid) {
+    console.log(`[RC SMS] SEND: userId=${userId} from=${fromNumber} to=${toNumber} validation=failed reason=invalid_from`);
+    throw new RcError(fromValidation.error || "Invalid sender phone number", 400);
+  }
+  const normalizedFrom = fromValidation.normalized;
+
+  const capability = await validateSmsCapability(userId);
+  if (!capability.capable) {
+    console.log(`[RC SMS] SEND: userId=${userId} from=${normalizedFrom} to=${normalizedTo} validation=failed reason=no_sms_capability`);
+    throw new RcError(capability.error || "SMS is not available for this account", 403);
+  }
+
+  if (capability.fromNumbers.length > 0 && !capability.fromNumbers.includes(normalizedFrom)) {
+    const availableNumbers = capability.fromNumbers.join(", ");
+    console.log(`[RC SMS] SEND: userId=${userId} from=${normalizedFrom} to=${normalizedTo} validation=failed reason=sender_not_sms_capable`);
+    throw new RcError(
+      `The number ${normalizedFrom} does not have SMS sending capability. Available SMS numbers: ${availableNumbers}`,
+      400
+    );
+  }
+
+  console.log(`[RC SMS] SEND: userId=${userId} from=${normalizedFrom} to=${normalizedTo} validation=passed`);
+
+  let result: any;
+  try {
+    result = await makeApiCall(userId, "POST", "/account/~/extension/~/sms", {
+      from: { phoneNumber: normalizedFrom },
+      to: [{ phoneNumber: normalizedTo }],
+      text,
+    });
+  } catch (err: any) {
+    if (err instanceof RcError && err.statusCode >= 400 && err.statusCode < 500) {
+      const parsed = parseSmsErrorResponse(err);
+      if (parsed.isCarrierFiltered) {
+        console.log(`[RC SMS] ERROR: userId=${userId} to=${normalizedTo} errorCode=carrier_filtered reason=blocked_by_carrier`);
+        throw new RcError(`SMS to ${normalizedTo} was blocked by carrier filtering. The recipient's carrier may be rejecting messages.`, 400);
+      }
+      if (parsed.isOptedOut) {
+        console.log(`[RC SMS] ERROR: userId=${userId} to=${normalizedTo} errorCode=opted_out reason=recipient_opted_out`);
+        throw new RcError(`SMS to ${normalizedTo} failed: recipient has opted out of receiving messages.`, 400);
+      }
+      if (parsed.isNotSmsCapable) {
+        console.log(`[RC SMS] ERROR: userId=${userId} to=${normalizedTo} errorCode=not_sms_capable reason=landline_or_voip`);
+        throw new RcError(`SMS to ${normalizedTo} failed: the number is not SMS-capable (may be a landline).`, 400);
+      }
+      console.log(`[RC SMS] ERROR: userId=${userId} to=${normalizedTo} errorCode=${err.statusCode} reason=${err.message.slice(0, 200)}`);
+    }
+    throw err;
+  }
 
   if (result && result.id) {
+    console.log(`[RC SMS] RESULT: messageId=${result.id} status=${result.messageStatus || "sent"} deliveryState=${result.deliveryState || "unknown"}`);
     try {
       await db.insert(ringcentralSmsLogs).values({
         userId,
         rcMessageId: result.id.toString(),
         direction: "outbound",
-        fromNumber,
-        toNumber,
+        fromNumber: normalizedFrom,
+        toNumber: normalizedTo,
         messageText: text,
         status: result.messageStatus || "sent",
         sentAt: new Date(),
@@ -1280,4 +1696,267 @@ export async function getHealthStatus(userId: number): Promise<{
     permissions: { valid: permissionsValid, missing: missingPerms },
     diagnostics,
   };
+}
+
+export async function healthCheckTokens(): Promise<{
+  healthy: boolean;
+  checks: Array<{
+    userId: number;
+    connected: boolean;
+    needsReauth: boolean;
+    tokenValid: boolean;
+    expiresIn: number | null;
+    refreshCapable: boolean;
+    rcUserId: string | null;
+    lastRefreshedAt: string | null;
+  }>;
+  diagnostics: string[];
+}> {
+  const diagnostics: string[] = [];
+  const checks: Array<{
+    userId: number;
+    connected: boolean;
+    needsReauth: boolean;
+    tokenValid: boolean;
+    expiresIn: number | null;
+    refreshCapable: boolean;
+    rcUserId: string | null;
+    lastRefreshedAt: string | null;
+  }> = [];
+
+  try {
+    const allTokens = await db.select().from(ringcentralTokens);
+
+    if (allTokens.length === 0) {
+      diagnostics.push("No connected RingCentral users found");
+      return { healthy: true, checks: [], diagnostics };
+    }
+
+    let allHealthy = true;
+
+    for (const token of allTokens) {
+      const expiresIn = Math.max(0, Math.round((token.expiresAt.getTime() - Date.now()) / 1000));
+      const tokenValid = expiresIn > 60 && !token.needsReauth;
+      const refreshCapable = !!token.refreshToken && token.refreshToken.length > 0;
+
+      if (!tokenValid) allHealthy = false;
+      if (token.needsReauth) {
+        diagnostics.push(`User ${token.userId}: requires re-authentication`);
+      } else if (expiresIn < 300) {
+        diagnostics.push(`User ${token.userId}: token expiring soon (${expiresIn}s remaining)`);
+      }
+      if (!refreshCapable) {
+        diagnostics.push(`User ${token.userId}: no refresh token available`);
+      }
+
+      checks.push({
+        userId: token.userId,
+        connected: !token.needsReauth,
+        needsReauth: token.needsReauth || false,
+        tokenValid,
+        expiresIn,
+        refreshCapable,
+        rcUserId: token.rcUserId || null,
+        lastRefreshedAt: token.lastRefreshedAt ? token.lastRefreshedAt.toISOString() : null,
+      });
+    }
+
+    if (diagnostics.length === 0) diagnostics.push("All tokens are valid and healthy");
+
+    return { healthy: allHealthy, checks, diagnostics };
+  } catch (err: any) {
+    diagnostics.push(`Failed to check tokens: ${err.message}`);
+    return { healthy: false, checks: [], diagnostics };
+  }
+}
+
+export async function healthCheckMedia(): Promise<{
+  healthy: boolean;
+  checks: Array<{
+    userId: number;
+    telephonySessionId: string;
+    partyId: string;
+    status: string;
+    direction: string;
+    fromNumber: string;
+    toNumber: string;
+    onHold: boolean;
+    muted: boolean;
+    recordingActive: boolean;
+    durationSeconds: number;
+    issue: string | null;
+  }>;
+  diagnostics: string[];
+}> {
+  const diagnostics: string[] = [];
+  const checks: Array<{
+    userId: number;
+    telephonySessionId: string;
+    partyId: string;
+    status: string;
+    direction: string;
+    fromNumber: string;
+    toNumber: string;
+    onHold: boolean;
+    muted: boolean;
+    recordingActive: boolean;
+    durationSeconds: number;
+    issue: string | null;
+  }> = [];
+
+  let allHealthy = true;
+  let activeCallCount = 0;
+
+  for (const [userId, call] of activeCallsByUser.entries()) {
+    activeCallCount++;
+    const durationSeconds = Math.round((Date.now() - call.startedAt) / 1000);
+    let issue: string | null = null;
+
+    if (call.onHold && durationSeconds > 15) {
+      issue = "Party on hold for extended duration — possible stuck hold state";
+      allHealthy = false;
+    }
+
+    if (call.status === "Proceeding" && durationSeconds > 60) {
+      issue = "Call stuck in Proceeding state for >60s — possible stuck RingOut leg";
+      allHealthy = false;
+    }
+
+    if (call.status === "Answered" && !call.recordingActive && durationSeconds > 10) {
+      if (!issue) issue = "Call answered but recording not active";
+    }
+
+    if (issue) {
+      diagnostics.push(`User ${userId} session ${call.telephonySessionId}: ${issue}`);
+    }
+
+    checks.push({
+      userId,
+      telephonySessionId: call.telephonySessionId,
+      partyId: call.partyId,
+      status: call.status,
+      direction: call.direction,
+      fromNumber: call.fromNumber,
+      toNumber: call.toNumber,
+      onHold: call.onHold,
+      muted: call.muted,
+      recordingActive: call.recordingActive,
+      durationSeconds,
+      issue,
+    });
+  }
+
+  if (activeCallCount === 0) {
+    diagnostics.push("No active calls");
+  } else if (diagnostics.length === 0) {
+    diagnostics.push(`${activeCallCount} active call(s) — all healthy`);
+  }
+
+  return { healthy: allHealthy, checks, diagnostics };
+}
+
+export async function healthCheckSms(): Promise<{
+  healthy: boolean;
+  checks: Array<{
+    userId: number;
+    smsCapable: boolean;
+    extensionName: string | null;
+    extensionType: string | null;
+    missingPermissions: string[];
+  }>;
+  diagnostics: string[];
+}> {
+  const diagnostics: string[] = [];
+  const checks: Array<{
+    userId: number;
+    smsCapable: boolean;
+    extensionName: string | null;
+    extensionType: string | null;
+    missingPermissions: string[];
+  }> = [];
+
+  let allHealthy = true;
+
+  try {
+    const allTokens = await db.select().from(ringcentralTokens);
+
+    if (allTokens.length === 0) {
+      diagnostics.push("No connected RingCentral users to check SMS capability");
+      return { healthy: true, checks: [], diagnostics };
+    }
+
+    for (const token of allTokens) {
+      if (token.needsReauth) {
+        checks.push({
+          userId: token.userId,
+          smsCapable: false,
+          extensionName: null,
+          extensionType: null,
+          missingPermissions: ["Session expired — cannot verify"],
+        });
+        diagnostics.push(`User ${token.userId}: session expired, cannot verify SMS capability`);
+        allHealthy = false;
+        continue;
+      }
+
+      try {
+        const scopeResult = await validateScopes(token.userId);
+        const smsMissing = ["SMS", "ReadMessages"].filter(s => scopeResult.missing.includes(s));
+        const smsCapable = smsMissing.length === 0;
+
+        if (!smsCapable) {
+          allHealthy = false;
+          diagnostics.push(`User ${token.userId}: SMS not capable — missing ${smsMissing.join(", ")}`);
+        }
+
+        checks.push({
+          userId: token.userId,
+          smsCapable,
+          extensionName: scopeResult.extensionName || null,
+          extensionType: scopeResult.extensionType || null,
+          missingPermissions: smsMissing,
+        });
+      } catch (err: any) {
+        checks.push({
+          userId: token.userId,
+          smsCapable: false,
+          extensionName: null,
+          extensionType: null,
+          missingPermissions: [`Error checking: ${err.message}`],
+        });
+        diagnostics.push(`User ${token.userId}: failed to check SMS capability — ${err.message}`);
+        allHealthy = false;
+      }
+    }
+
+    if (diagnostics.length === 0) diagnostics.push("All connected users have SMS capability");
+
+    return { healthy: allHealthy, checks, diagnostics };
+  } catch (err: any) {
+    diagnostics.push(`Failed to check SMS health: ${err.message}`);
+    return { healthy: false, checks: [], diagnostics };
+  }
+}
+
+export async function healthCheckCombined(): Promise<{
+  healthy: boolean;
+  tokens: Awaited<ReturnType<typeof healthCheckTokens>>;
+  media: Awaited<ReturnType<typeof healthCheckMedia>>;
+  sms: Awaited<ReturnType<typeof healthCheckSms>>;
+  diagnostics: string[];
+}> {
+  const [tokens, media, sms] = await Promise.all([
+    healthCheckTokens(),
+    healthCheckMedia(),
+    healthCheckSms(),
+  ]);
+
+  const healthy = tokens.healthy && media.healthy && sms.healthy;
+  const diagnostics = [
+    ...tokens.diagnostics.map(d => `[tokens] ${d}`),
+    ...media.diagnostics.map(d => `[media] ${d}`),
+    ...sms.diagnostics.map(d => `[sms] ${d}`),
+  ];
+
+  return { healthy, tokens, media, sms, diagnostics };
 }

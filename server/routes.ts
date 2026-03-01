@@ -9855,6 +9855,118 @@ ${signature}`;
     }
   });
 
+  app.get("/api/ringcentral/session/:sessionId", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const sessionInfo = await rcModule.getActiveSessionInfo(req.session.userId!, req.params.sessionId);
+      if (!sessionInfo) {
+        return res.status(404).json({ message: "Session not found" });
+      }
+      res.json(sessionInfo);
+    } catch (err: any) {
+      const { message, statusCode } = rcModule.parseRcError(err);
+      res.status(statusCode).json({ message });
+    }
+  });
+
+  app.get("/api/ringcentral/active-calls", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const calls = await rcModule.getActiveCalls(req.session.userId!);
+      res.json(calls);
+    } catch (err: any) {
+      const { message, statusCode } = rcModule.parseRcError(err);
+      res.status(statusCode).json({ message });
+    }
+  });
+
+  app.post("/api/ringcentral/call-control/:sessionId/recover", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const activeCall = rcModule.getActiveCall(req.session.userId!);
+      if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
+        return res.status(404).json({ action: "none", success: false, message: "No active call found for this session" });
+      }
+      const result = await rcModule.recoverStuckCall(req.session.userId!);
+      res.json(result);
+    } catch (err: any) {
+      const { message, statusCode } = rcModule.parseRcError(err);
+      res.status(statusCode).json({ message });
+    }
+  });
+
+  app.post("/api/ringcentral/call-control/:sessionId/start-recording", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const activeCall = rcModule.getActiveCall(req.session.userId!);
+      if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
+        return res.status(404).json({ message: "No active call found for this session" });
+      }
+      const result = await rcModule.startRecording(req.session.userId!, req.params.sessionId, activeCall.partyId);
+      if (!result) {
+        return res.status(500).json({ message: "Failed to start recording — check account permissions" });
+      }
+      rcModule.updateActiveCall(req.session.userId!, { ...activeCall, recordingActive: true });
+      res.json({ status: "recording", recordingId: result.id });
+    } catch (err: any) {
+      const { message, statusCode } = rcModule.parseRcError(err);
+      res.status(statusCode).json({ message });
+    }
+  });
+
+  app.post("/api/ringcentral/call-control/:sessionId/pause-recording", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const activeCall = rcModule.getActiveCall(req.session.userId!);
+      if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
+        return res.status(404).json({ message: "No active call found for this session" });
+      }
+      const { recordingId } = req.body;
+      if (!recordingId) return res.status(400).json({ message: "recordingId required" });
+      await rcModule.pauseRecording(req.session.userId!, req.params.sessionId, activeCall.partyId, recordingId);
+      rcModule.updateActiveCall(req.session.userId!, { ...activeCall, recordingActive: false });
+      res.json({ status: "paused" });
+    } catch (err: any) {
+      const { message, statusCode } = rcModule.parseRcError(err);
+      res.status(statusCode).json({ message });
+    }
+  });
+
+  app.post("/api/ringcentral/call-control/:sessionId/resume-recording", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const activeCall = rcModule.getActiveCall(req.session.userId!);
+      if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
+        return res.status(404).json({ message: "No active call found for this session" });
+      }
+      const { recordingId } = req.body;
+      if (!recordingId) return res.status(400).json({ message: "recordingId required" });
+      await rcModule.resumeRecording(req.session.userId!, req.params.sessionId, activeCall.partyId, recordingId);
+      rcModule.updateActiveCall(req.session.userId!, { ...activeCall, recordingActive: true });
+      res.json({ status: "recording" });
+    } catch (err: any) {
+      const { message, statusCode } = rcModule.parseRcError(err);
+      res.status(statusCode).json({ message });
+    }
+  });
+
+  app.post("/api/ringcentral/sms/validate", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const { phoneNumber } = req.body;
+      if (!phoneNumber) {
+        return res.status(400).json({ valid: false, error: "Phone number is required" });
+      }
+      const result = rcModule.validateE164(phoneNumber);
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ valid: false, error: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/sms/capability", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const result = await rcModule.validateSmsCapability(req.session.userId!);
+      res.json(result);
+    } catch (err: any) {
+      const parsed = rcModule.parseRcError(err);
+      res.status(parsed.statusCode).json({ capable: false, error: parsed.message });
+    }
+  });
+
   app.post("/api/ringcentral/sms", requireAuth, async (req: Request, res: Response) => {
     try {
       const { fromNumber, toNumber, text } = req.body;
@@ -9864,7 +9976,8 @@ ${signature}`;
       const result = await rcModule.sendSms(req.session.userId!, fromNumber, toNumber, text);
       res.json(result);
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      const parsed = rcModule.parseRcError(err);
+      res.status(parsed.statusCode).json({ message: parsed.message });
     }
   });
 
@@ -9998,8 +10111,35 @@ ${signature}`;
 
   app.get("/api/ringcentral/health", requireAuth, async (req: Request, res: Response) => {
     try {
-      const health = await rcModule.getHealthStatus(req.session.userId!);
-      res.json(health);
+      const combined = await rcModule.healthCheckCombined();
+      res.json(combined);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/health/tokens", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const result = await rcModule.healthCheckTokens();
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/health/media", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const result = await rcModule.healthCheckMedia();
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/health/sms", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const result = await rcModule.healthCheckSms();
+      res.json(result);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

@@ -1073,6 +1073,18 @@ function CallLogsTab() {
   );
 }
 
+function validatePhoneNumber(phone: string): { valid: boolean; error?: string } {
+  if (!phone || typeof phone !== "string") return { valid: false, error: "Phone number is required" };
+  const cleaned = phone.trim().replace(/[\s\-\(\)\.]/g, "");
+  const digitsOnly = cleaned.replace(/\D/g, "");
+  if (cleaned.startsWith("+1") && cleaned.length === 12 && /^\+1\d{10}$/.test(cleaned)) return { valid: true };
+  if (cleaned.startsWith("1") && cleaned.length === 11 && /^1\d{10}$/.test(cleaned)) return { valid: true };
+  if (digitsOnly.length === 10 && /^\d{10}$/.test(digitsOnly)) return { valid: true };
+  if (digitsOnly.length === 11 && digitsOnly.startsWith("1")) return { valid: true };
+  if (cleaned.startsWith("+") && /^\+\d{10,15}$/.test(cleaned)) return { valid: true };
+  return { valid: false, error: "Invalid format. Use +1XXXXXXXXXX or 10-digit US number." };
+}
+
 function SmsTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneNumbers: RCPhoneNumber[] }) {
   const { toast } = useToast();
   const [fromNumber, setFromNumber] = useState(defaultNumber);
@@ -1081,6 +1093,7 @@ function SmsTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneN
   const [showCompose, setShowCompose] = useState(false);
   const [composeToNumber, setComposeToNumber] = useState("");
   const [composeMessage, setComposeMessage] = useState("");
+  const [toNumberError, setToNumberError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const { data: smsLogs, isLoading } = useQuery<RingcentralSmsLog[]>({
@@ -1200,10 +1213,26 @@ function SmsTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneN
               <Label className="text-xs">To</Label>
               <Input
                 value={composeToNumber}
-                onChange={(e) => setComposeToNumber(e.target.value)}
-                placeholder="Recipient phone number"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setComposeToNumber(val);
+                  if (val.trim()) {
+                    const validation = validatePhoneNumber(val);
+                    setToNumberError(validation.valid ? null : (validation.error || null));
+                  } else {
+                    setToNumberError(null);
+                  }
+                }}
+                placeholder="Recipient phone number (e.g. +12125551234)"
                 data-testid="input-compose-to"
+                className={toNumberError ? "border-destructive" : ""}
               />
+              {toNumberError && (
+                <p className="text-xs text-destructive mt-1" data-testid="text-to-number-error">
+                  <AlertTriangle className="w-3 h-3 inline mr-1" />
+                  {toNumberError}
+                </p>
+              )}
             </div>
             <div>
               <Label className="text-xs">Message</Label>
@@ -1217,8 +1246,15 @@ function SmsTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneN
             </div>
             <Button
               className="w-full"
-              onClick={() => sendMutation.mutate({ toNumber: composeToNumber, text: composeMessage })}
-              disabled={!composeToNumber || !composeMessage || sendMutation.isPending}
+              onClick={() => {
+                const validation = validatePhoneNumber(composeToNumber);
+                if (!validation.valid) {
+                  setToNumberError(validation.error || "Invalid phone number");
+                  return;
+                }
+                sendMutation.mutate({ toNumber: composeToNumber, text: composeMessage });
+              }}
+              disabled={!composeToNumber || !composeMessage || sendMutation.isPending || !!toNumberError}
               data-testid="button-send-compose"
             >
               {sendMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
