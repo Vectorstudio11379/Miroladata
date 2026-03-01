@@ -48,6 +48,8 @@ import ApplicationScreenerPage from "@/pages/application-screener";
 import PreferencesPage from "@/pages/preferences";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ActiveCallBar } from "@/components/active-call-bar";
+import { RcSoftphoneProvider } from "@/lib/rc-softphone-context";
+import { RcSoftphone } from "@/components/rc-softphone";
 
 function ChangeUsernameScreen() {
   const [newUsername, setNewUsername] = useState("");
@@ -170,56 +172,59 @@ function AuthenticatedLayout() {
   };
 
   return (
-    <SidebarProvider style={style as React.CSSProperties}>
-      <ActiveCallBar />
-      <div className="flex h-screen w-full">
-        <AppSidebar />
-        <div className="flex flex-col flex-1 min-w-0">
-          <header className="flex items-center gap-2 p-2 border-b shrink-0">
-            <SidebarTrigger data-testid="button-sidebar-toggle" />
-          </header>
-          <main className="flex-1 overflow-auto">
-            <Switch>
-              <Route path="/" component={Dashboard} />
-              <Route path="/sections/new" component={NewSection} />
-              <Route path="/sections/:id" component={SectionView} />
-              <Route path="/sections/:sectionId/tables/:tableId" component={TableView} />
-              <Route path="/collections/:id" component={CollectionView} />
-              <Route path="/accounts" component={AccountsPage} />
-              <Route path="/partners" component={PartnersPage} />
-              <Route path="/complaints" component={ComplaintsPage} />
-              <Route path="/cleaning-calendar" component={CleaningCalendarPage} />
-              <Route path="/sales/appointments" component={AppointmentSettingPage} />
-              <Route path="/sales/physical" component={PhysicalSalesPage} />
-              <Route path="/sales/team" component={SalespeoplePage} />
-              <Route path="/sales/calendar" component={SalesCalendarPage} />
-              <Route path="/sales/follow-ups" component={SalesFollowUpPage} />
-              <Route path="/sales/ng-follow-ups" component={NigerianFollowUpPage} />
-              <Route path="/sales/command-center" component={SetterCommandCenterPage} />
-              <Route path="/mirowatch" component={MirowatchPage} />
-              <Route path="/admin/users" component={AdminUsers} />
-              <Route path="/admin/nigerian-team">{() => <AdminUsers defaultTab="nigerian" />}</Route>
-              <Route path="/admin/fired-members">{() => <AdminUsers defaultTab="fired" />}</Route>
-              <Route path="/miro-map" component={MiroMapPage} />
-              <Route path="/ops/call-log" component={OpsCallLogPage} />
-              <Route path="/ops/final-walkthroughs" component={FinalWalkthroughsPage} />
-              <Route path="/ops/quality-checks" component={QualityChecksPage} />
-              <Route path="/mirobrain" component={MiroBrainPage} />
-              <Route path="/admin/misconduct" component={MisconductTrackerPage} />
-              <Route path="/admin/payment-tracker" component={PaymentTrackerPage} />
-              <Route path="/admin/daily-reports" component={DailyReportsPage} />
-              <Route path="/admin/hr-interviews" component={HrInterviewsPage} />
-              <Route path="/admin/application-screener" component={ApplicationScreenerPage} />
-              <Route path="/chat" component={MiroChatPage} />
-              <Route path="/tasks" component={TasksPage} />
-              <Route path="/ringcentral" component={RingCentralPage} />
-              <Route path="/preferences" component={PreferencesPage} />
-              <Route component={NotFound} />
-            </Switch>
-          </main>
+    <RcSoftphoneProvider>
+      <SidebarProvider style={style as React.CSSProperties}>
+        <ActiveCallBar />
+        <div className="flex h-screen w-full">
+          <AppSidebar />
+          <div className="flex flex-col flex-1 min-w-0">
+            <header className="flex items-center gap-2 p-2 border-b shrink-0">
+              <SidebarTrigger data-testid="button-sidebar-toggle" />
+            </header>
+            <main className="flex-1 overflow-auto">
+              <Switch>
+                <Route path="/" component={Dashboard} />
+                <Route path="/sections/new" component={NewSection} />
+                <Route path="/sections/:id" component={SectionView} />
+                <Route path="/sections/:sectionId/tables/:tableId" component={TableView} />
+                <Route path="/collections/:id" component={CollectionView} />
+                <Route path="/accounts" component={AccountsPage} />
+                <Route path="/partners" component={PartnersPage} />
+                <Route path="/complaints" component={ComplaintsPage} />
+                <Route path="/cleaning-calendar" component={CleaningCalendarPage} />
+                <Route path="/sales/appointments" component={AppointmentSettingPage} />
+                <Route path="/sales/physical" component={PhysicalSalesPage} />
+                <Route path="/sales/team" component={SalespeoplePage} />
+                <Route path="/sales/calendar" component={SalesCalendarPage} />
+                <Route path="/sales/follow-ups" component={SalesFollowUpPage} />
+                <Route path="/sales/ng-follow-ups" component={NigerianFollowUpPage} />
+                <Route path="/sales/command-center" component={SetterCommandCenterPage} />
+                <Route path="/mirowatch" component={MirowatchPage} />
+                <Route path="/admin/users" component={AdminUsers} />
+                <Route path="/admin/nigerian-team">{() => <AdminUsers defaultTab="nigerian" />}</Route>
+                <Route path="/admin/fired-members">{() => <AdminUsers defaultTab="fired" />}</Route>
+                <Route path="/miro-map" component={MiroMapPage} />
+                <Route path="/ops/call-log" component={OpsCallLogPage} />
+                <Route path="/ops/final-walkthroughs" component={FinalWalkthroughsPage} />
+                <Route path="/ops/quality-checks" component={QualityChecksPage} />
+                <Route path="/mirobrain" component={MiroBrainPage} />
+                <Route path="/admin/misconduct" component={MisconductTrackerPage} />
+                <Route path="/admin/payment-tracker" component={PaymentTrackerPage} />
+                <Route path="/admin/daily-reports" component={DailyReportsPage} />
+                <Route path="/admin/hr-interviews" component={HrInterviewsPage} />
+                <Route path="/admin/application-screener" component={ApplicationScreenerPage} />
+                <Route path="/chat" component={MiroChatPage} />
+                <Route path="/tasks" component={TasksPage} />
+                <Route path="/ringcentral" component={RingCentralPage} />
+                <Route path="/preferences" component={PreferencesPage} />
+                <Route component={NotFound} />
+              </Switch>
+            </main>
+          </div>
         </div>
-      </div>
-    </SidebarProvider>
+        <RcSoftphone />
+      </SidebarProvider>
+    </RcSoftphoneProvider>
   );
 }
 

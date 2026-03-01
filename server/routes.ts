@@ -8617,6 +8617,19 @@ ${signature}`;
     res.json({ success: true });
   });
 
+  app.get("/api/ringcentral/widget-config", requireAuth, async (_req: Request, res: Response) => {
+    try {
+      const clientId = process.env.RINGCENTRAL_CLIENT_ID;
+      if (!clientId) {
+        return res.status(500).json({ message: "RingCentral client ID not configured" });
+      }
+      const appServer = process.env.RINGCENTRAL_SERVER || "https://platform.ringcentral.com";
+      res.json({ clientId, appServer });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/ringcentral/auth-url", requireAuth, async (req: Request, res: Response) => {
     try {
       const origin = req.query.origin as string;
@@ -8924,6 +8937,48 @@ ${signature}`;
       }
       const result = await rcModule.sendSms(req.session.userId!, fromNumber, toNumber, text);
       res.json(result);
+    } catch (err: any) {
+      const parsed = rcModule.parseRcError(err);
+      res.status(parsed.statusCode).json({ message: parsed.message });
+    }
+  });
+
+  app.post("/api/ringcentral/sms/bulk", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const { fromNumber, recipients, text } = req.body;
+      if (!fromNumber || !text) {
+        return res.status(400).json({ message: "fromNumber and text are required" });
+      }
+      if (!Array.isArray(recipients) || recipients.length === 0) {
+        return res.status(400).json({ message: "recipients must be a non-empty array of phone numbers" });
+      }
+      if (recipients.length > 100) {
+        return res.status(400).json({ message: "Maximum 100 recipients per bulk send" });
+      }
+      const results: { toNumber: string; success: boolean; error?: string }[] = [];
+      let sent = 0;
+      let failed = 0;
+      for (let i = 0; i < recipients.length; i++) {
+        const toNumber = recipients[i]?.trim();
+        if (!toNumber) {
+          results.push({ toNumber: "(empty)", success: false, error: "Empty phone number" });
+          failed++;
+          continue;
+        }
+        try {
+          await rcModule.sendSms(req.session.userId!, fromNumber, toNumber, text);
+          results.push({ toNumber, success: true });
+          sent++;
+        } catch (err: any) {
+          const parsed = rcModule.parseRcError(err);
+          results.push({ toNumber, success: false, error: parsed.message });
+          failed++;
+        }
+        if (i < recipients.length - 1) {
+          await new Promise(resolve => setTimeout(resolve, 1200));
+        }
+      }
+      res.json({ total: recipients.length, sent, failed, results });
     } catch (err: any) {
       const parsed = rcModule.parseRcError(err);
       res.status(parsed.statusCode).json({ message: parsed.message });

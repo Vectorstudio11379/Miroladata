@@ -20,8 +20,11 @@ import {
   MessageSquare, RefreshCw, Loader2, Link2, Link2Off,
   Send, Clock, BarChart3, Hash, Voicemail, Search, Building2, Users,
   AlertTriangle, FileText, Upload, Plus, ArrowLeft,
-  Pause, Play, MicOff, Mic, Timer,
+  Pause, Play, MicOff, Mic, Timer, Headphones, SendHorizontal,
+  CheckCircle2, XCircle,
 } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useRcSoftphone } from "@/lib/rc-softphone-context";
 import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
@@ -544,9 +547,12 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
   const [callDuration, setCallDuration] = useState(0);
   const [holdPending, setHoldPending] = useState(false);
   const [mutePending, setMutePending] = useState(false);
+  const [useRingOut, setUseRingOut] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const durationRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const sseActiveRef = useRef(false);
+  const { isWidgetReady, isLoggedIn, dialNumber: softphoneDial, activeWidgetCall } = useRcSoftphone();
+  const softphoneAvailable = isWidgetReady && isLoggedIn;
 
   useEffect(() => {
     fetch("/api/ringcentral/active-call", { credentials: "include" })
@@ -777,37 +783,71 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
-          <p className="font-medium text-foreground mb-1">How RingOut works:</p>
-          <p>1. Click Call — RingCentral rings your phone (From Number) first</p>
-          <p>2. Answer your phone — it will automatically connect to the destination</p>
-          <p>3. The call is recorded if your RingCentral account has recording enabled</p>
-        </div>
+        {softphoneAvailable && (
+          <div className="flex items-center gap-2 mb-1">
+            <button
+              onClick={() => setUseRingOut(false)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                !useRingOut ? "bg-red-600 text-white" : "bg-muted text-muted-foreground hover:text-foreground"
+              }`}
+              data-testid="button-mode-softphone"
+            >
+              <Headphones className="w-3.5 h-3.5" /> Browser Call
+            </button>
+            <button
+              onClick={() => setUseRingOut(true)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                useRingOut ? "bg-red-600 text-white" : "bg-muted text-muted-foreground hover:text-foreground"
+              }`}
+              data-testid="button-mode-ringout"
+            >
+              <Phone className="w-3.5 h-3.5" /> RingOut (Phone)
+            </button>
+          </div>
+        )}
 
-        <div>
-          <Label>From Number</Label>
-          {phoneNumbers.length > 0 ? (
-            <Select value={fromNumber} onValueChange={setFromNumber}>
-              <SelectTrigger data-testid="select-dialer-from">
-                <SelectValue placeholder="Select number" />
-              </SelectTrigger>
-              <SelectContent>
-                {phoneNumbers.map((pn, idx) => (
-                  <SelectItem key={idx} value={pn.phoneNumber}>
-                    {pn.phoneNumber}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
-            <Input
-              value={fromNumber}
-              onChange={(e) => setFromNumber(e.target.value)}
-              placeholder="Your phone number"
-              data-testid="input-dialer-from"
-            />
-          )}
-        </div>
+        {(!softphoneAvailable || useRingOut) ? (
+          <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
+            <p className="font-medium text-foreground mb-1">How RingOut works:</p>
+            <p>1. Click Call — RingCentral rings your phone (From Number) first</p>
+            <p>2. Answer your phone — it will automatically connect to the destination</p>
+            <p>3. The call is recorded if your RingCentral account has recording enabled</p>
+          </div>
+        ) : (
+          <div className="bg-green-500/10 border border-green-500/20 rounded-lg p-3 text-xs text-green-400" data-testid="text-dialer-instructions">
+            <p className="font-medium text-green-300 mb-1 flex items-center gap-1.5">
+              <Headphones className="w-3.5 h-3.5" /> Browser Softphone Active
+            </p>
+            <p>Calls connect directly in your browser — no phone needed. Audio is handled via WebRTC.</p>
+          </div>
+        )}
+
+        {(!softphoneAvailable || useRingOut) && (
+          <div>
+            <Label>From Number</Label>
+            {phoneNumbers.length > 0 ? (
+              <Select value={fromNumber} onValueChange={setFromNumber}>
+                <SelectTrigger data-testid="select-dialer-from">
+                  <SelectValue placeholder="Select number" />
+                </SelectTrigger>
+                <SelectContent>
+                  {phoneNumbers.map((pn, idx) => (
+                    <SelectItem key={idx} value={pn.phoneNumber}>
+                      {pn.phoneNumber}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input
+                value={fromNumber}
+                onChange={(e) => setFromNumber(e.target.value)}
+                placeholder="Your phone number"
+                data-testid="input-dialer-from"
+              />
+            )}
+          </div>
+        )}
         <div>
           <Label>To Number</Label>
           <Input
@@ -896,16 +936,25 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
 
         <Button
           className="w-full"
-          onClick={() => callMutation.mutate()}
+          onClick={() => {
+            if (softphoneAvailable && !useRingOut) {
+              softphoneDial(toNumber);
+              toast({ title: "Dialing in browser", description: `Calling ${toNumber} via softphone` });
+            } else {
+              callMutation.mutate();
+            }
+          }}
           disabled={!toNumber || callMutation.isPending || !!callStatus}
           data-testid="button-make-call"
         >
           {callMutation.isPending ? (
             <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+          ) : softphoneAvailable && !useRingOut ? (
+            <Headphones className="w-4 h-4 mr-2" />
           ) : (
             <Phone className="w-4 h-4 mr-2" />
           )}
-          {callMutation.isPending ? "Initiating..." : "Call"}
+          {callMutation.isPending ? "Initiating..." : softphoneAvailable && !useRingOut ? "Call in Browser" : "Call"}
         </Button>
       </CardContent>
     </Card>
@@ -1095,6 +1144,12 @@ function SmsTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneN
   const [composeMessage, setComposeMessage] = useState("");
   const [toNumberError, setToNumberError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [showBulkSms, setShowBulkSms] = useState(false);
+  const [bulkRecipients, setBulkRecipients] = useState("");
+  const [bulkMessage, setBulkMessage] = useState("");
+  const [bulkSending, setBulkSending] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ total: number; sent: number; failed: number } | null>(null);
+  const [bulkResults, setBulkResults] = useState<{ toNumber: string; success: boolean; error?: string }[] | null>(null);
 
   const { data: smsLogs, isLoading } = useQuery<RingcentralSmsLog[]>({
     queryKey: ["/api/ringcentral/sms-logs"],
@@ -1180,6 +1235,9 @@ function SmsTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneN
             SMS Messages
           </CardTitle>
           <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={() => setShowBulkSms(true)} data-testid="button-bulk-sms">
+              <SendHorizontal className="w-3 h-3 mr-1" /> Bulk SMS
+            </Button>
             <Button variant="outline" size="sm" onClick={() => setShowCompose(true)} data-testid="button-new-sms">
               <Plus className="w-3 h-3 mr-1" /> New
             </Button>
@@ -1370,6 +1428,193 @@ function SmsTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneN
           </div>
         </div>
       </CardContent>
+
+      <Dialog open={showBulkSms} onOpenChange={(v) => {
+        if (!bulkSending) {
+          setShowBulkSms(v);
+          if (!v) { setBulkResults(null); setBulkProgress(null); }
+        }
+      }}>
+        <DialogContent className="sm:max-w-lg max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <SendHorizontal className="w-5 h-5 text-primary" />
+              Bulk SMS
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label className="text-xs text-muted-foreground">From Number</Label>
+              {phoneNumbers.length > 0 ? (
+                <Select value={fromNumber} onValueChange={setFromNumber}>
+                  <SelectTrigger data-testid="select-bulk-sms-from">
+                    <SelectValue placeholder="Select number" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {phoneNumbers.map((pn) => (
+                      <SelectItem key={pn.phoneNumber} value={pn.phoneNumber}>
+                        {pn.phoneNumber}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input value={fromNumber} onChange={(e) => setFromNumber(e.target.value)} placeholder="Your phone number" />
+              )}
+            </div>
+            <div>
+              <div className="flex items-center justify-between">
+                <Label className="text-xs text-muted-foreground">Recipients (one per line or comma-separated)</Label>
+                <span className="text-xs text-muted-foreground">
+                  {bulkRecipients.split(/[\n,]+/).filter(n => n.trim()).length} numbers
+                </span>
+              </div>
+              <Textarea
+                placeholder={"+12125551234\n+12125555678\n+12125559012"}
+                value={bulkRecipients}
+                onChange={(e) => setBulkRecipients(e.target.value)}
+                rows={5}
+                className="font-mono text-xs"
+                disabled={bulkSending}
+                data-testid="input-bulk-recipients"
+              />
+            </div>
+            <div>
+              <div className="flex items-center justify-between">
+                <Label className="text-xs text-muted-foreground">Message</Label>
+                <span className="text-xs text-muted-foreground">{bulkMessage.length}/160</span>
+              </div>
+              <Textarea
+                placeholder="Type your message..."
+                value={bulkMessage}
+                onChange={(e) => setBulkMessage(e.target.value)}
+                rows={3}
+                disabled={bulkSending}
+                data-testid="input-bulk-message"
+              />
+            </div>
+
+            {bulkProgress && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Progress</span>
+                  <span>{bulkProgress.sent + bulkProgress.failed} / {bulkProgress.total}</span>
+                </div>
+                <div className="w-full bg-zinc-800 rounded-full h-2">
+                  <div
+                    className="bg-red-600 h-2 rounded-full transition-all"
+                    style={{ width: `${((bulkProgress.sent + bulkProgress.failed) / bulkProgress.total) * 100}%` }}
+                  />
+                </div>
+                <div className="flex gap-4 text-xs">
+                  <span className="text-green-500">{bulkProgress.sent} sent</span>
+                  {bulkProgress.failed > 0 && <span className="text-red-500">{bulkProgress.failed} failed</span>}
+                </div>
+              </div>
+            )}
+
+            {bulkResults && (
+              <div className="border rounded-md max-h-48 overflow-y-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="text-xs">Number</TableHead>
+                      <TableHead className="text-xs">Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {bulkResults.map((r, i) => (
+                      <TableRow key={i}>
+                        <TableCell className="text-xs font-mono py-1.5">{r.toNumber}</TableCell>
+                        <TableCell className="py-1.5">
+                          {r.success ? (
+                            <span className="text-green-500 text-xs flex items-center gap-1">
+                              <CheckCircle2 className="w-3 h-3" /> Sent
+                            </span>
+                          ) : (
+                            <span className="text-red-500 text-xs flex items-center gap-1" title={r.error}>
+                              <XCircle className="w-3 h-3" /> {r.error?.slice(0, 40) || "Failed"}
+                            </span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <Button
+                className="flex-1"
+                disabled={bulkSending || !bulkMessage.trim() || !bulkRecipients.trim() || !fromNumber}
+                onClick={async () => {
+                  const recipients = bulkRecipients
+                    .split(/[\n,]+/)
+                    .map(n => n.trim())
+                    .filter(Boolean);
+                  if (!fromNumber) {
+                    toast({ title: "No sender number", description: "Select a From Number before sending", variant: "destructive" });
+                    return;
+                  }
+                  if (recipients.length === 0) {
+                    toast({ title: "No recipients", description: "Enter at least one phone number", variant: "destructive" });
+                    return;
+                  }
+                  if (recipients.length > 100) {
+                    toast({ title: "Too many recipients", description: "Maximum 100 recipients per batch", variant: "destructive" });
+                    return;
+                  }
+                  setBulkSending(true);
+                  setBulkResults(null);
+                  setBulkProgress({ total: recipients.length, sent: 0, failed: 0 });
+                  try {
+                    const res = await apiRequest("POST", "/api/ringcentral/sms/bulk", {
+                      fromNumber,
+                      recipients,
+                      text: bulkMessage,
+                    });
+                    const data = await res.json();
+                    setBulkResults(data.results);
+                    setBulkProgress({ total: data.total, sent: data.sent, failed: data.failed });
+                    toast({
+                      title: "Bulk SMS complete",
+                      description: `${data.sent} sent, ${data.failed} failed out of ${data.total}`,
+                    });
+                    queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/sms-logs"] });
+                  } catch (err: any) {
+                    toast({ title: "Bulk SMS failed", description: err.message, variant: "destructive" });
+                  } finally {
+                    setBulkSending(false);
+                  }
+                }}
+                data-testid="button-send-bulk-sms"
+              >
+                {bulkSending ? (
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                ) : (
+                  <SendHorizontal className="w-4 h-4 mr-2" />
+                )}
+                {bulkSending ? "Sending..." : `Send to ${bulkRecipients.split(/[\n,]+/).filter(n => n.trim()).length} recipients`}
+              </Button>
+              {bulkResults && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setBulkRecipients("");
+                    setBulkMessage("");
+                    setBulkResults(null);
+                    setBulkProgress(null);
+                  }}
+                  data-testid="button-reset-bulk-sms"
+                >
+                  Reset
+                </Button>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

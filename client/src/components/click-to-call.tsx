@@ -2,13 +2,13 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useRcSoftphone } from "@/lib/rc-softphone-context";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Phone, MessageSquare, Loader2 } from "lucide-react";
+import { Phone, MessageSquare, Loader2, Headphones } from "lucide-react";
 
 type RCStatus = { connected: boolean };
 type RCPhoneNumber = { phoneNumber: string; usageType: string; type: string };
@@ -24,6 +24,9 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
   const [tab, setTab] = useState("call");
   const [smsText, setSmsText] = useState("");
   const [fromNumber, setFromNumber] = useState("");
+  const { isWidgetReady, isLoggedIn, dialNumber } = useRcSoftphone();
+
+  const softphoneAvailable = isWidgetReady && isLoggedIn;
 
   const { data: status } = useQuery<RCStatus>({
     queryKey: ["/api/ringcentral/status"],
@@ -69,6 +72,16 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
     return null;
   }
 
+  const handleCall = () => {
+    if (softphoneAvailable) {
+      dialNumber(phoneNumber);
+      toast({ title: "Dialing in browser", description: `Calling ${contactName || phoneNumber} via softphone` });
+      setOpen(false);
+    } else {
+      callMutation.mutate();
+    }
+  };
+
   return (
     <>
       <Button
@@ -105,10 +118,17 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
               <div className="text-sm text-muted-foreground">
                 Calling: <span className="font-mono font-medium text-foreground">{phoneNumber}</span>
               </div>
-              <div className="text-xs text-muted-foreground bg-muted/50 rounded p-2">
-                Your RingCentral phone will ring first. Answer it to connect to the destination.
-              </div>
-              {phoneNumbers && phoneNumbers.length > 1 && (
+              {softphoneAvailable ? (
+                <div className="text-xs text-green-500 bg-green-500/10 rounded p-2 flex items-center gap-2">
+                  <Headphones className="w-3.5 h-3.5" />
+                  Call will connect directly in your browser via softphone.
+                </div>
+              ) : (
+                <div className="text-xs text-muted-foreground bg-muted/50 rounded p-2">
+                  Your RingCentral phone will ring first. Answer it to connect to the destination.
+                </div>
+              )}
+              {!softphoneAvailable && phoneNumbers && phoneNumbers.length > 1 && (
                 <div>
                   <label className="text-xs text-muted-foreground">From number</label>
                   <Select value={fromNumber || phoneNumbers[0]?.phoneNumber} onValueChange={setFromNumber}>
@@ -127,12 +147,18 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
               )}
               <Button
                 className="w-full"
-                onClick={() => callMutation.mutate()}
+                onClick={handleCall}
                 disabled={callMutation.isPending}
                 data-testid="button-initiate-call"
               >
-                {callMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Phone className="w-4 h-4 mr-2" />}
-                Call Now
+                {callMutation.isPending ? (
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                ) : softphoneAvailable ? (
+                  <Headphones className="w-4 h-4 mr-2" />
+                ) : (
+                  <Phone className="w-4 h-4 mr-2" />
+                )}
+                {softphoneAvailable ? "Call in Browser" : "Call Now"}
               </Button>
             </TabsContent>
 

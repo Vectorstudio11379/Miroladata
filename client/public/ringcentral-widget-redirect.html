@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>RingCentral Auth</title>
+</head>
+<body>
+<script>
+  if (window.opener) {
+    window.opener.postMessage({ type: 'rc-oauth-callback', callbackUri: window.location.href }, '*');
+    window.close();
+  } else if (parent && parent !== window) {
+    parent.postMessage({ type: 'rc-adapter-authorization-code', callbackUri: window.location.href }, '*');
+  }
+</script>
+</body>
+</html>
