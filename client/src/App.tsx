@@ -17,7 +17,6 @@ import SectionView from "@/pages/section-view";
 import TableView from "@/pages/table-view";
 import AdminUsers from "@/pages/admin-users";
 import CollectionView from "@/pages/collection-view";
-import SheetCleaner from "@/pages/sheet-cleaner";
 import AccountsPage from "@/pages/accounts";
 import PartnersPage from "@/pages/partners";
 import ComplaintsPage from "@/pages/complaints";
@@ -36,7 +35,6 @@ import NigerianFollowUpPage from "@/pages/nigerian-follow-up";
 import OpsCallLogPage from "@/pages/ops-call-log";
 import FinalWalkthroughsPage from "@/pages/final-walkthroughs";
 import MiroBrainPage from "@/pages/mirobrain";
-import MiroscrapePage from "@/pages/miroscrape";
 import MisconductTrackerPage from "@/pages/misconduct-tracker";
 import PaymentTrackerPage from "@/pages/payment-tracker";
 import QualityChecksPage from "@/pages/quality-checks";
@@ -187,8 +185,6 @@ function AuthenticatedLayout() {
               <Route path="/sections/:id" component={SectionView} />
               <Route path="/sections/:sectionId/tables/:tableId" component={TableView} />
               <Route path="/collections/:id" component={CollectionView} />
-              <Route path="/cleaner" component={SheetCleaner} />
-              <Route path="/cleaner/:id" component={SheetCleaner} />
               <Route path="/accounts" component={AccountsPage} />
               <Route path="/partners" component={PartnersPage} />
               <Route path="/complaints" component={ComplaintsPage} />
@@ -209,7 +205,6 @@ function AuthenticatedLayout() {
               <Route path="/ops/final-walkthroughs" component={FinalWalkthroughsPage} />
               <Route path="/ops/quality-checks" component={QualityChecksPage} />
               <Route path="/mirobrain" component={MiroBrainPage} />
-              <Route path="/miroscrape" component={MiroscrapePage} />
               <Route path="/admin/misconduct" component={MisconductTrackerPage} />
               <Route path="/admin/payment-tracker" component={PaymentTrackerPage} />
               <Route path="/admin/daily-reports" component={DailyReportsPage} />

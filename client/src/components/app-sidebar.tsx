@@ -32,7 +32,7 @@ import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
-  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, PhoneOutgoing, Phone, Video, Brain, ClipboardCheck, Globe, MessageCircle, Wallet, ListTodo, BarChart3, FileText,
+  TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, PhoneOutgoing, Phone, Video, Brain, ClipboardCheck, MessageCircle, Wallet, ListTodo, BarChart3, FileText,
   Sun, Moon, UserSearch
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
@@ -634,26 +634,6 @@ export function AppSidebar() {
           </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {canSee("TOOLS", "sheet_cleaner") && (
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild tooltip="MiroClean" data-active={location.startsWith("/cleaner")}>
-                  <Link href="/cleaner" data-testid="link-sheet-cleaner" onClick={closeMobileSidebar}>
-                    <Sparkles className="w-4 h-4" />
-                    <span>MiroClean</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              )}
-              {canSee("TOOLS", "miroscrape") && (
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild tooltip="MiroScrape" data-active={location.startsWith("/miroscrape")}>
-                  <Link href="/miroscrape" data-testid="link-miroscrape" onClick={closeMobileSidebar}>
-                    <Globe className="w-4 h-4" />
-                    <span>MiroScrape</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              )}
               {canSee("TOOLS", "mirowatch") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="MiroWatch" data-active={location.startsWith("/mirowatch")}>

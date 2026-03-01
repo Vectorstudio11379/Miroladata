@@ -11,8 +11,6 @@ export const sheetCategoryEnum = pgEnum("sheet_category", ["STATE_SHEET", "BUSIN
 export const accessLevelEnum = pgEnum("access_level", ["NONE", "VIEW", "EDIT"]);
 export const requestStatusEnum = pgEnum("request_status", ["pending", "approved", "declined"]);
 export const collectionTypeEnum = pgEnum("collection_type", ["STATE_DATA_SHEETS", "BUSINESS_DATA_SHEETS"]);
-export const cleaningJobStatusEnum = pgEnum("cleaning_job_status", ["draft", "uploaded", "configured", "running", "completed", "failed"]);
-export const cleaningRowStatusEnum = pgEnum("cleaning_row_status", ["clean", "flagged"]);
 
 export const users = pgTable("users", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
@@ -140,11 +138,9 @@ export const SUBSECTIONS: Record<string, { key: string; label: string }[]> = {
     { key: "manage_all_bookings", label: "Manage All Bookings" },
   ],
   TOOLS: [
-    { key: "sheet_cleaner", label: "Sheet Cleaner" },
     { key: "mirowatch", label: "Mirowatch" },
     { key: "mirobrain", label: "MiroBrain" },
     { key: "mirobrain_teach", label: "MiroBrain Teacher" },
-    { key: "miroscrape", label: "Miroscrape" },
     { key: "miromap", label: "MiroMap" },
     { key: "miromap_accounts", label: "MiroMap: Accounts" },
     { key: "miromap_partners", label: "MiroMap: Partners" },
@@ -188,43 +184,6 @@ export const collectionSheets = pgTable("collection_sheets", {
   unique("collection_sheets_unique").on(table.collectionId, table.tableId),
 ]);
 
-export const cleaningJobs = pgTable("cleaning_jobs", {
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-  createdById: integer("created_by_id").references(() => users.id).notNull(),
-  originalFilename: text("original_filename").notNull(),
-  targetState: text("target_state").notNull(),
-  targetBusinessType: text("target_business_type").notNull(),
-  checksEnabled: jsonb("checks_enabled").$type<{ wrongState: boolean; duplicates: boolean; wrongBusinessType: boolean }>().notNull().default(sql`'{"wrongState":true,"duplicates":true,"wrongBusinessType":true}'::jsonb`),
-  columns: jsonb("columns").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
-  totalRows: integer("total_rows").default(0),
-  cleanRows: integer("clean_rows").default(0),
-  flaggedRows: integer("flagged_rows").default(0),
-  duplicatesCount: integer("duplicates_count").default(0),
-  wrongStateCount: integer("wrong_state_count").default(0),
-  wrongBusinessCount: integer("wrong_business_count").default(0),
-  status: cleaningJobStatusEnum("status").notNull().default("draft"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  completedAt: timestamp("completed_at"),
-});
-
-export const cleaningJobRows = pgTable("cleaning_job_rows", {
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-  jobId: integer("job_id").references(() => cleaningJobs.id, { onDelete: "cascade" }).notNull(),
-  data: jsonb("data").$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
-  resultStatus: cleaningRowStatusEnum("result_status").notNull().default("clean"),
-  reasons: jsonb("reasons").$type<Array<{ type: string; message: string; metadata?: Record<string, any> }>>().notNull().default(sql`'[]'::jsonb`),
-  matchedRowId: integer("matched_row_id"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
-
-export const businessTypeKeywords = pgTable("business_type_keywords", {
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-  businessType: text("business_type").notNull(),
-  keywords: jsonb("keywords").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-}, (table) => [
-  unique("business_type_keywords_type_unique").on(table.businessType),
-]);
 
 export type CleaningScheduleEntry = {
   day: string;
@@ -492,9 +451,6 @@ export const insertPermissionSchema = createInsertSchema(permissions).omit({ id:
 export const insertAccountRequestSchema = createInsertSchema(accountRequests).omit({ id: true, createdAt: true, reviewedAt: true });
 export const insertCollectionSchema = createInsertSchema(collections).omit({ id: true, createdAt: true });
 export const insertCollectionSheetSchema = createInsertSchema(collectionSheets).omit({ id: true, createdAt: true });
-export const insertCleaningJobSchema = createInsertSchema(cleaningJobs).omit({ id: true, createdAt: true, completedAt: true });
-export const insertCleaningJobRowSchema = createInsertSchema(cleaningJobRows).omit({ id: true, createdAt: true });
-export const insertBusinessTypeKeywordSchema = createInsertSchema(businessTypeKeywords).omit({ id: true, createdAt: true });
 export const insertPartnerSchemaValidation = createInsertSchema(partners).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertComplaintSchemaValidation = createInsertSchema(complaints).omit({ id: true, createdAt: true, updatedAt: true });
 
@@ -530,12 +486,6 @@ export type Collection = typeof collections.$inferSelect;
 export type InsertCollection = z.infer<typeof insertCollectionSchema>;
 export type CollectionSheet = typeof collectionSheets.$inferSelect;
 export type InsertCollectionSheet = z.infer<typeof insertCollectionSheetSchema>;
-export type CleaningJob = typeof cleaningJobs.$inferSelect;
-export type InsertCleaningJob = z.infer<typeof insertCleaningJobSchema>;
-export type CleaningJobRow = typeof cleaningJobRows.$inferSelect;
-export type InsertCleaningJobRow = z.infer<typeof insertCleaningJobRowSchema>;
-export type BusinessTypeKeyword = typeof businessTypeKeywords.$inferSelect;
-export type InsertBusinessTypeKeyword = z.infer<typeof insertBusinessTypeKeywordSchema>;
 
 export const insertSalespersonProfileSchemaValidation = createInsertSchema(salespersonProfiles).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertWalkthroughSchemaValidation = createInsertSchema(physicalSalesWalkthroughs).omit({ id: true, createdAt: true, updatedAt: true, proposalGeneratedAt: true });
@@ -1007,104 +957,6 @@ export const mirobrainKnowledge = pgTable("mirobrain_knowledge", {
 
 export type MirobrainKnowledge = typeof mirobrainKnowledge.$inferSelect;
 
-export const scrapeSessions = pgTable("scrape_sessions", {
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-  userId: integer("user_id").references(() => users.id).notNull(),
-  state: text("state").notNull(),
-  zipCode: text("zip_code").notNull(),
-  businessType: text("business_type").notNull(),
-  expandedKeywords: text("expanded_keywords").array().notNull(),
-  totalResults: integer("total_results").default(0).notNull(),
-  status: text("status").notNull().default("running"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
-
-export const insertScrapeSessionSchema = createInsertSchema(scrapeSessions).omit({ id: true, createdAt: true });
-export type InsertScrapeSession = z.infer<typeof insertScrapeSessionSchema>;
-export type ScrapeSession = typeof scrapeSessions.$inferSelect;
-
-export const scrapedLeads = pgTable("scraped_leads", {
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-  sessionId: integer("session_id").references(() => scrapeSessions.id, { onDelete: "cascade" }).notNull(),
-  businessName: text("business_name").notNull(),
-  address: text("address"),
-  city: text("city"),
-  state: text("state"),
-  zipCode: text("zip_code"),
-  phone: text("phone"),
-  email: text("email"),
-  website: text("website"),
-  dmName: text("dm_name"),
-  instagram: text("instagram"),
-  facebook: text("facebook"),
-  linkedin: text("linkedin"),
-  source: text("source").default("google_places"),
-  placeId: text("place_id"),
-  rating: real("rating"),
-  totalRatings: integer("total_ratings"),
-  businessStatus: text("business_status"),
-  googleTypes: text("google_types"),
-  qualityScore: integer("quality_score"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
-
-export const insertScrapedLeadSchema = createInsertSchema(scrapedLeads).omit({ id: true, createdAt: true });
-export type InsertScrapedLead = z.infer<typeof insertScrapedLeadSchema>;
-export type ScrapedLead = typeof scrapedLeads.$inferSelect;
-
-export const scrapeQueue = pgTable("scrape_queue", {
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-  userId: integer("user_id").references(() => users.id).notNull(),
-  state: text("state").notNull(),
-  zipCodes: text("zip_codes").array().notNull(),
-  businessType: text("business_type").notNull(),
-  status: text("status").notNull().default("pending"),
-  priority: integer("priority").notNull().default(0),
-  jobId: text("job_id"),
-  sessionIds: integer("session_ids").array().default([]),
-  totalResults: integer("total_results").default(0),
-  error: text("error"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  startedAt: timestamp("started_at"),
-  completedAt: timestamp("completed_at"),
-});
-
-export const insertScrapeQueueSchema = createInsertSchema(scrapeQueue).omit({ id: true, createdAt: true });
-export type InsertScrapeQueue = z.infer<typeof insertScrapeQueueSchema>;
-export type ScrapeQueueItem = typeof scrapeQueue.$inferSelect;
-
-export const scrapeJobs = pgTable("scrape_jobs", {
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-  userId: integer("user_id").references(() => users.id).notNull(),
-  state: text("state").notNull(),
-  businessType: text("business_type").notNull(),
-  zipCodes: text("zip_codes").array().notNull(),
-  completedZips: text("completed_zips").array().notNull().default([]),
-  failedZips: text("failed_zips").array().notNull().default([]),
-  sessionIds: integer("session_ids").array().notNull().default([]),
-  totalResults: integer("total_results").notNull().default(0),
-  duplicatesRemoved: integer("duplicates_removed").notNull().default(0),
-  status: text("status").notNull().default("pending"),
-  concurrency: integer("concurrency").notNull().default(10),
-  error: text("error"),
-  zipLogs: jsonb("zip_logs").notNull().default([]),
-  startedAt: timestamp("started_at"),
-  completedAt: timestamp("completed_at"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
-
-export const insertScrapeJobSchema = createInsertSchema(scrapeJobs).omit({ id: true, createdAt: true });
-export type InsertScrapeJob = z.infer<typeof insertScrapeJobSchema>;
-export type ScrapeJobRecord = typeof scrapeJobs.$inferSelect;
-
-export const keywordFeedback = pgTable("keyword_feedback", {
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-  businessType: text("business_type").notNull(),
-  keyword: text("keyword").notNull(),
-  useful: boolean("useful").notNull(),
-  userId: integer("user_id").references(() => users.id).notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
 
 export const activeCleans = pgTable("active_cleans", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),

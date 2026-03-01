@@ -2,7 +2,7 @@ import { db } from "./db";
 import { eq, and, sql, desc, asc, count, or } from "drizzle-orm";
 import {
   users, sections, tables, rows, screeningRules, columnMappings, permissions, accountRequests,
-  collections, collectionSheets, cleaningJobs, cleaningJobRows, businessTypeKeywords, cleaningAccounts,
+  collections, collectionSheets, cleaningAccounts,
   partners, complaints, salesAppointmentMembers, salesAppointmentDailyStats,
   salespersonProfiles, physicalSalesWalkthroughs, physicalSalesSowAreas, physicalSalesSowTasks,
   salesBookings, salesBookingRecordings, breakIns, nigerianTeamMembers, activityLogs, walkthroughHistory,
@@ -16,9 +16,6 @@ import {
   type AccountRequest, type InsertAccountRequest,
   type Collection, type InsertCollection,
   type CollectionSheet, type InsertCollectionSheet,
-  type CleaningJob, type InsertCleaningJob,
-  type CleaningJobRow, type InsertCleaningJobRow,
-  type BusinessTypeKeyword, type InsertBusinessTypeKeyword,
   type CleaningAccount, type InsertCleaningAccount,
   type Partner, type InsertPartner,
   type Complaint, type InsertComplaint,
@@ -59,11 +56,6 @@ import {
   qualityChecks, qualityCheckMedia,
   type QualityCheck, type InsertQualityCheck,
   type QualityCheckMedia, type InsertQualityCheckMedia,
-  scrapeSessions, scrapedLeads, keywordFeedback, scrapeQueue, scrapeJobs,
-  type ScrapeSession, type InsertScrapeSession,
-  type ScrapedLead, type InsertScrapedLead,
-  type ScrapeQueueItem, type InsertScrapeQueue,
-  type ScrapeJobRecord, type InsertScrapeJob,
   DEFAULT_LEAD_COLUMNS,
   activeCleans,
   type ActiveClean, type InsertActiveClean,
@@ -172,28 +164,6 @@ export interface IStorage {
     cleanRows: number;
     flaggedRows: number;
   }>;
-
-  createCleaningJob(job: InsertCleaningJob): Promise<CleaningJob>;
-  getCleaningJobs(userId?: number): Promise<CleaningJob[]>;
-  getCleaningJob(id: number): Promise<CleaningJob | undefined>;
-  updateCleaningJob(id: number, data: Partial<CleaningJob>): Promise<CleaningJob | undefined>;
-  deleteCleaningJob(id: number): Promise<void>;
-  createCleaningJobRowsBatch(rowsData: InsertCleaningJobRow[]): Promise<CleaningJobRow[]>;
-  getCleaningJobRows(jobId: number, options: { status?: string; bucket?: string; page: number; pageSize: number }): Promise<{ rows: CleaningJobRow[]; total: number }>;
-  getCleaningJobBucketCounts(jobId: number): Promise<{ clean: number; flagged: number; wrongState: number; duplicates: number; wrongBusiness: number }>;
-  getAllCleaningJobRows(jobId: number): Promise<CleaningJobRow[]>;
-  getCleaningJobRowsPaginated(jobId: number, offset: number, limit: number): Promise<CleaningJobRow[]>;
-  getCleaningJobRowCount(jobId: number): Promise<number>;
-  batchUpdateCleaningJobRows(updates: Array<{id: number, resultStatus: string, reasons: any[], matchedRowId: number | null}>): Promise<void>;
-  updateCleaningJobRow(id: number, data: Partial<CleaningJobRow>): Promise<CleaningJobRow | undefined>;
-  deleteCleaningJobRows(jobId: number): Promise<void>;
-  deleteCleaningJobRow(jobId: number, rowId: number): Promise<void>;
-  deleteCleaningJobRowsByBucket(jobId: number, bucket: string): Promise<number>;
-
-  getBusinessTypeKeywords(): Promise<BusinessTypeKeyword[]>;
-  getBusinessTypeKeyword(businessType: string): Promise<BusinessTypeKeyword | undefined>;
-  upsertBusinessTypeKeyword(data: InsertBusinessTypeKeyword): Promise<BusinessTypeKeyword>;
-  deleteBusinessTypeKeyword(id: number): Promise<void>;
 
   getCleaningAccounts(): Promise<CleaningAccount[]>;
   getCleaningAccount(id: number): Promise<CleaningAccount | undefined>;
@@ -382,31 +352,6 @@ export interface IStorage {
   getQualityCheckMediaItem(id: number): Promise<QualityCheckMedia | undefined>;
   deleteQualityCheckMedia(id: number): Promise<void>;
 
-  createScrapeSession(data: InsertScrapeSession): Promise<ScrapeSession>;
-  getScrapeSession(id: number): Promise<ScrapeSession | undefined>;
-  getScrapeSessions(userId?: number): Promise<ScrapeSession[]>;
-  updateScrapeSession(id: number, data: Partial<ScrapeSession>): Promise<ScrapeSession | undefined>;
-  deleteScrapeSession(id: number): Promise<void>;
-  createScrapedLead(data: InsertScrapedLead): Promise<ScrapedLead>;
-  createScrapedLeads(data: InsertScrapedLead[]): Promise<ScrapedLead[]>;
-  getScrapedLeads(sessionId: number): Promise<ScrapedLead[]>;
-  getKeywordFeedback(businessType: string): Promise<{ keyword: string; useful: boolean }[]>;
-  createKeywordFeedback(data: { businessType: string; keyword: string; useful: boolean; userId: number }): Promise<void>;
-
-  createScrapeQueueItem(data: InsertScrapeQueue): Promise<ScrapeQueueItem>;
-  getScrapeQueueItems(userId: number): Promise<ScrapeQueueItem[]>;
-  getScrapeQueueItem(id: number): Promise<ScrapeQueueItem | undefined>;
-  updateScrapeQueueItem(id: number, data: Partial<ScrapeQueueItem>): Promise<ScrapeQueueItem | undefined>;
-  deleteScrapeQueueItem(id: number): Promise<void>;
-  getNextPendingScrapeQueueItem(userId: number): Promise<ScrapeQueueItem | undefined>;
-
-  createScrapeJob(data: InsertScrapeJob): Promise<ScrapeJobRecord>;
-  getScrapeJob(id: number): Promise<ScrapeJobRecord | undefined>;
-  updateScrapeJob(id: number, data: Partial<ScrapeJobRecord>): Promise<ScrapeJobRecord | undefined>;
-  getScrapeJobsForUser(userId: number): Promise<ScrapeJobRecord[]>;
-  getActiveScrapeJob(userId: number): Promise<ScrapeJobRecord | undefined>;
-  getPausedScrapeJobs(): Promise<ScrapeJobRecord[]>;
-
   getChatConversation(id: number): Promise<ChatConversation | undefined>;
   getChatConversationByParticipants(partnerId: number, teamMemberId: number): Promise<ChatConversation | undefined>;
   getChatConversationsByUser(userId: number): Promise<ChatConversation[]>;
@@ -559,7 +504,6 @@ export class DatabaseStorage implements IStorage {
 
     await db.update(sections).set({ createdById: null }).where(eq(sections.createdById, id));
     await db.update(collections).set({ createdById: null }).where(eq(collections.createdById, id));
-    await db.update(cleaningJobs).set({ createdById: null }).where(eq(cleaningJobs.createdById, id));
     await db.update(cleaningAccounts).set({ createdById: null }).where(eq(cleaningAccounts.createdById, id));
     await db.delete(partners).where(eq(partners.userId, id));
     await db.update(partners).set({ createdById: null }).where(eq(partners.createdById, id));
@@ -880,210 +824,6 @@ export class DatabaseStorage implements IStorage {
       flaggedRows: Number(flaggedCount?.count || 0),
     };
   }
-  async createCleaningJob(job: InsertCleaningJob): Promise<CleaningJob> {
-    const [created] = await db.insert(cleaningJobs).values(job as any).returning();
-    return created;
-  }
-
-  async getCleaningJobs(userId?: number): Promise<CleaningJob[]> {
-    if (userId) {
-      return db.select().from(cleaningJobs).where(eq(cleaningJobs.createdById, userId)).orderBy(desc(cleaningJobs.createdAt));
-    }
-    return db.select().from(cleaningJobs).orderBy(desc(cleaningJobs.createdAt));
-  }
-
-  async getCleaningJob(id: number): Promise<CleaningJob | undefined> {
-    const [job] = await db.select().from(cleaningJobs).where(eq(cleaningJobs.id, id));
-    return job;
-  }
-
-  async updateCleaningJob(id: number, data: Partial<CleaningJob>): Promise<CleaningJob | undefined> {
-    const [updated] = await db.update(cleaningJobs).set(data as any).where(eq(cleaningJobs.id, id)).returning();
-    return updated;
-  }
-
-  async deleteCleaningJob(id: number): Promise<void> {
-    await db.delete(cleaningJobRows).where(eq(cleaningJobRows.jobId, id));
-    await db.delete(cleaningJobs).where(eq(cleaningJobs.id, id));
-  }
-
-  async createCleaningJobRowsBatch(rowsData: InsertCleaningJobRow[]): Promise<CleaningJobRow[]> {
-    if (rowsData.length === 0) return [];
-    const BATCH_SIZE = 500;
-    const allCreated: CleaningJobRow[] = [];
-    for (let i = 0; i < rowsData.length; i += BATCH_SIZE) {
-      const batch = rowsData.slice(i, i + BATCH_SIZE);
-      const created = await db.insert(cleaningJobRows).values(batch as any[]).returning();
-      allCreated.push(...created);
-    }
-    return allCreated;
-  }
-
-  async getCleaningJobRows(jobId: number, options: { status?: string; bucket?: string; page: number; pageSize: number }): Promise<{ rows: CleaningJobRow[]; total: number }> {
-    const conditions = [eq(cleaningJobRows.jobId, jobId)];
-    if (options.status) {
-      conditions.push(eq(cleaningJobRows.resultStatus, options.status as any));
-    }
-
-    let baseQuery = db.select().from(cleaningJobRows).where(and(...conditions));
-    let countQuery = db.select({ count: count() }).from(cleaningJobRows).where(and(...conditions));
-
-    if (options.bucket) {
-      let bucketFilter;
-      if (options.bucket === "wrong_business_type") {
-        bucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' IN ('wrong_business_type', 'needs_review_business_type'))`;
-      } else {
-        bucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE ${options.bucket + '%'})`;
-      }
-      baseQuery = db.select().from(cleaningJobRows).where(and(...conditions, bucketFilter));
-      countQuery = db.select({ count: count() }).from(cleaningJobRows).where(and(...conditions, bucketFilter));
-    }
-
-    const [totalResult] = await countQuery;
-    const total = Number(totalResult?.count || 0);
-
-    const offset = (options.page - 1) * options.pageSize;
-    let rowBucketFilter;
-    if (options.bucket === "wrong_business_type") {
-      rowBucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' IN ('wrong_business_type', 'needs_review_business_type'))`;
-    } else if (options.bucket) {
-      rowBucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE ${options.bucket + '%'})`;
-    }
-    const resultRows = await db.select().from(cleaningJobRows)
-      .where(rowBucketFilter
-        ? and(...conditions, rowBucketFilter)
-        : and(...conditions))
-      .limit(options.pageSize).offset(offset).orderBy(cleaningJobRows.id);
-
-    return { rows: resultRows, total };
-  }
-
-  async getCleaningJobBucketCounts(jobId: number): Promise<{ clean: number; flagged: number; wrongState: number; duplicates: number; wrongBusiness: number }> {
-    const baseCondition = eq(cleaningJobRows.jobId, jobId);
-
-    const [cleanResult] = await db.select({ count: count() }).from(cleaningJobRows)
-      .where(and(baseCondition, eq(cleaningJobRows.resultStatus, "clean")));
-    const [flaggedResult] = await db.select({ count: count() }).from(cleaningJobRows)
-      .where(and(baseCondition, eq(cleaningJobRows.resultStatus, "flagged")));
-
-    const wrongStateFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE 'wrong_state%')`;
-    const [wrongStateResult] = await db.select({ count: count() }).from(cleaningJobRows)
-      .where(and(baseCondition, eq(cleaningJobRows.resultStatus, "flagged"), wrongStateFilter));
-
-    const duplicateFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE '%duplicate%')`;
-    const [duplicateResult] = await db.select({ count: count() }).from(cleaningJobRows)
-      .where(and(baseCondition, eq(cleaningJobRows.resultStatus, "flagged"), duplicateFilter));
-
-    const wrongBizFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' IN ('wrong_business_type', 'needs_review_business_type'))`;
-    const [wrongBizResult] = await db.select({ count: count() }).from(cleaningJobRows)
-      .where(and(baseCondition, eq(cleaningJobRows.resultStatus, "flagged"), wrongBizFilter));
-
-    return {
-      clean: Number(cleanResult?.count || 0),
-      flagged: Number(flaggedResult?.count || 0),
-      wrongState: Number(wrongStateResult?.count || 0),
-      duplicates: Number(duplicateResult?.count || 0),
-      wrongBusiness: Number(wrongBizResult?.count || 0),
-    };
-  }
-
-  async getAllCleaningJobRows(jobId: number): Promise<CleaningJobRow[]> {
-    return db.select().from(cleaningJobRows).where(eq(cleaningJobRows.jobId, jobId)).orderBy(cleaningJobRows.id);
-  }
-
-  async getCleaningJobRowsPaginated(jobId: number, offset: number, limit: number): Promise<CleaningJobRow[]> {
-    return db.select().from(cleaningJobRows)
-      .where(eq(cleaningJobRows.jobId, jobId))
-      .orderBy(cleaningJobRows.id)
-      .offset(offset)
-      .limit(limit);
-  }
-
-  async getCleaningJobRowCount(jobId: number): Promise<number> {
-    const [result] = await db.select({ count: sql<number>`count(*)::int` }).from(cleaningJobRows).where(eq(cleaningJobRows.jobId, jobId));
-    return result?.count || 0;
-  }
-
-  async batchUpdateCleaningJobRows(updates: Array<{id: number, resultStatus: string, reasons: any[], matchedRowId: number | null}>): Promise<void> {
-    if (updates.length === 0) return;
-    const CHUNK = 50;
-    for (let i = 0; i < updates.length; i += CHUNK) {
-      const chunk = updates.slice(i, i + CHUNK);
-      await db.transaction(async (tx) => {
-        for (const u of chunk) {
-          await tx.update(cleaningJobRows).set({
-            resultStatus: u.resultStatus,
-            reasons: u.reasons as any,
-            matchedRowId: u.matchedRowId,
-          } as any).where(eq(cleaningJobRows.id, u.id));
-        }
-      });
-    }
-  }
-
-  async updateCleaningJobRow(id: number, data: Partial<CleaningJobRow>): Promise<CleaningJobRow | undefined> {
-    const [updated] = await db.update(cleaningJobRows).set(data as any).where(eq(cleaningJobRows.id, id)).returning();
-    return updated;
-  }
-
-  async deleteCleaningJobRows(jobId: number): Promise<void> {
-    await db.delete(cleaningJobRows).where(eq(cleaningJobRows.jobId, jobId));
-  }
-
-  async deleteCleaningJobRow(jobId: number, rowId: number): Promise<void> {
-    await db.delete(cleaningJobRows).where(and(eq(cleaningJobRows.id, rowId), eq(cleaningJobRows.jobId, jobId)));
-  }
-
-  async deleteCleaningJobRowsByBucket(jobId: number, bucket: string): Promise<number> {
-    const baseCondition = eq(cleaningJobRows.jobId, jobId);
-
-    if (bucket === "flagged") {
-      const result = await db.delete(cleaningJobRows)
-        .where(and(baseCondition, eq(cleaningJobRows.resultStatus, "flagged")))
-        .returning({ id: cleaningJobRows.id });
-      return result.length;
-    }
-
-    let bucketFilter;
-    if (bucket === "wrong_business_type") {
-      bucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' IN ('wrong_business_type', 'needs_review_business_type'))`;
-    } else if (bucket === "wrong_state") {
-      bucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE 'wrong_state%')`;
-    } else if (bucket === "duplicate") {
-      bucketFilter = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${cleaningJobRows.reasons}) AS r WHERE r->>'type' LIKE '%duplicate%')`;
-    } else {
-      return 0;
-    }
-
-    const result = await db.delete(cleaningJobRows)
-      .where(and(baseCondition, eq(cleaningJobRows.resultStatus, "flagged"), bucketFilter))
-      .returning({ id: cleaningJobRows.id });
-    return result.length;
-  }
-
-  async getBusinessTypeKeywords(): Promise<BusinessTypeKeyword[]> {
-    return db.select().from(businessTypeKeywords).orderBy(businessTypeKeywords.businessType);
-  }
-
-  async getBusinessTypeKeyword(businessType: string): Promise<BusinessTypeKeyword | undefined> {
-    const [kw] = await db.select().from(businessTypeKeywords).where(eq(businessTypeKeywords.businessType, businessType));
-    return kw;
-  }
-
-  async upsertBusinessTypeKeyword(data: InsertBusinessTypeKeyword): Promise<BusinessTypeKeyword> {
-    const existing = await this.getBusinessTypeKeyword(data.businessType);
-    if (existing) {
-      const [updated] = await db.update(businessTypeKeywords).set({ keywords: data.keywords } as any).where(eq(businessTypeKeywords.id, existing.id)).returning();
-      return updated;
-    }
-    const [created] = await db.insert(businessTypeKeywords).values(data as any).returning();
-    return created;
-  }
-
-  async deleteBusinessTypeKeyword(id: number): Promise<void> {
-    await db.delete(businessTypeKeywords).where(eq(businessTypeKeywords.id, id));
-  }
-
   async getCleaningAccounts(): Promise<CleaningAccount[]> {
     return db.select().from(cleaningAccounts).orderBy(desc(cleaningAccounts.createdAt));
   }
@@ -2027,120 +1767,6 @@ export class DatabaseStorage implements IStorage {
     await db.delete(qualityCheckMedia).where(eq(qualityCheckMedia.id, id));
   }
 
-  async createScrapeSession(data: InsertScrapeSession): Promise<ScrapeSession> {
-    const [session] = await db.insert(scrapeSessions).values(data).returning();
-    return session;
-  }
-
-  async getScrapeSession(id: number): Promise<ScrapeSession | undefined> {
-    const [session] = await db.select().from(scrapeSessions).where(eq(scrapeSessions.id, id));
-    return session;
-  }
-
-  async getScrapeSessions(userId?: number): Promise<ScrapeSession[]> {
-    if (userId) {
-      return db.select().from(scrapeSessions).where(eq(scrapeSessions.userId, userId)).orderBy(desc(scrapeSessions.createdAt));
-    }
-    return db.select().from(scrapeSessions).orderBy(desc(scrapeSessions.createdAt));
-  }
-
-  async updateScrapeSession(id: number, data: Partial<ScrapeSession>): Promise<ScrapeSession | undefined> {
-    const [session] = await db.update(scrapeSessions).set(data).where(eq(scrapeSessions.id, id)).returning();
-    return session;
-  }
-
-  async deleteScrapeSession(id: number): Promise<void> {
-    await db.delete(scrapedLeads).where(eq(scrapedLeads.sessionId, id));
-    await db.delete(scrapeSessions).where(eq(scrapeSessions.id, id));
-  }
-
-  async createScrapedLead(data: InsertScrapedLead): Promise<ScrapedLead> {
-    const [lead] = await db.insert(scrapedLeads).values(data).returning();
-    return lead;
-  }
-
-  async createScrapedLeads(data: InsertScrapedLead[]): Promise<ScrapedLead[]> {
-    if (data.length === 0) return [];
-    const leads = await db.insert(scrapedLeads).values(data).returning();
-    return leads;
-  }
-
-  async getScrapedLeads(sessionId: number): Promise<ScrapedLead[]> {
-    return db.select().from(scrapedLeads).where(eq(scrapedLeads.sessionId, sessionId));
-  }
-
-  async getKeywordFeedback(businessType: string): Promise<{ keyword: string; useful: boolean }[]> {
-    const rows = await db.select({ keyword: keywordFeedback.keyword, useful: keywordFeedback.useful })
-      .from(keywordFeedback)
-      .where(eq(keywordFeedback.businessType, businessType.toLowerCase()));
-    return rows;
-  }
-
-  async createKeywordFeedback(data: { businessType: string; keyword: string; useful: boolean; userId: number }): Promise<void> {
-    await db.insert(keywordFeedback).values({ ...data, businessType: data.businessType.toLowerCase() });
-  }
-
-  async createScrapeQueueItem(data: InsertScrapeQueue): Promise<ScrapeQueueItem> {
-    const [item] = await db.insert(scrapeQueue).values(data).returning();
-    return item;
-  }
-
-  async getScrapeQueueItems(userId: number): Promise<ScrapeQueueItem[]> {
-    return db.select().from(scrapeQueue).where(eq(scrapeQueue.userId, userId)).orderBy(scrapeQueue.priority, scrapeQueue.createdAt);
-  }
-
-  async getScrapeQueueItem(id: number): Promise<ScrapeQueueItem | undefined> {
-    const [item] = await db.select().from(scrapeQueue).where(eq(scrapeQueue.id, id));
-    return item;
-  }
-
-  async updateScrapeQueueItem(id: number, data: Partial<ScrapeQueueItem>): Promise<ScrapeQueueItem | undefined> {
-    const [item] = await db.update(scrapeQueue).set(data).where(eq(scrapeQueue.id, id)).returning();
-    return item;
-  }
-
-  async deleteScrapeQueueItem(id: number): Promise<void> {
-    await db.delete(scrapeQueue).where(eq(scrapeQueue.id, id));
-  }
-
-  async getNextPendingScrapeQueueItem(userId: number): Promise<ScrapeQueueItem | undefined> {
-    const [item] = await db.select().from(scrapeQueue)
-      .where(and(eq(scrapeQueue.userId, userId), eq(scrapeQueue.status, "pending")))
-      .orderBy(scrapeQueue.priority, scrapeQueue.createdAt)
-      .limit(1);
-    return item;
-  }
-
-  async createScrapeJob(data: InsertScrapeJob): Promise<ScrapeJobRecord> {
-    const [job] = await db.insert(scrapeJobs).values(data).returning();
-    return job;
-  }
-
-  async getScrapeJob(id: number): Promise<ScrapeJobRecord | undefined> {
-    const [job] = await db.select().from(scrapeJobs).where(eq(scrapeJobs.id, id));
-    return job;
-  }
-
-  async updateScrapeJob(id: number, data: Partial<ScrapeJobRecord>): Promise<ScrapeJobRecord | undefined> {
-    const [job] = await db.update(scrapeJobs).set(data).where(eq(scrapeJobs.id, id)).returning();
-    return job;
-  }
-
-  async getScrapeJobsForUser(userId: number): Promise<ScrapeJobRecord[]> {
-    return db.select().from(scrapeJobs).where(eq(scrapeJobs.userId, userId)).orderBy(desc(scrapeJobs.createdAt));
-  }
-
-  async getActiveScrapeJob(userId: number): Promise<ScrapeJobRecord | undefined> {
-    const [job] = await db.select().from(scrapeJobs)
-      .where(and(eq(scrapeJobs.userId, userId), or(eq(scrapeJobs.status, "running"), eq(scrapeJobs.status, "paused"))))
-      .orderBy(desc(scrapeJobs.createdAt))
-      .limit(1);
-    return job;
-  }
-
-  async getPausedScrapeJobs(): Promise<ScrapeJobRecord[]> {
-    return db.select().from(scrapeJobs).where(eq(scrapeJobs.status, "running"));
-  }
 
   async createActiveClean(data: { partnerId?: number; userId?: number; accountId: number }): Promise<ActiveClean> {
     const [clean] = await db.insert(activeCleans).values({
