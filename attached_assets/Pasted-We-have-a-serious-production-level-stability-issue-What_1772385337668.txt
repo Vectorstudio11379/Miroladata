@@ -1,0 +1,192 @@
+We have a serious production-level stability issue.
+
+What is happening:
+
+10 zip codes → works.
+
+100 zip codes → crashes the app.
+
+After crash → entire app becomes inaccessible (for me and other users).
+
+After some time it comes back (likely container restart).
+
+This strongly indicates memory exhaustion, unbounded concurrency, or main-thread blocking.
+
+The new multi-zip feature may be contributing.
+
+The UI no longer allows 1 zip at a time (minimum is 5).
+
+This must be fixed structurally AND we must evaluate server capacity.
+
+PART 1 – ARCHITECTURE FIX (MANDATORY)
+1️⃣ Restore “1 Zip at a Time” Option
+
+Add a concurrency selector in UI:
+Options: 1, 2, 3, 5, 10, 15, 20
+
+Default must be 1 (safe mode).
+
+Backend must respect this value.
+
+If user selects 1, it must truly process one zip at a time.
+
+2️⃣ Move Data Curation to Background Job System
+
+Data curation must NOT run inside main request cycle.
+
+Implement:
+
+Job creation endpoint → returns job_id immediately.
+
+Background worker processes zips.
+
+Main server remains responsive.
+
+Other users must never be affected.
+
+3️⃣ Strict Concurrency Control
+
+No unbounded Promise.all (or equivalent).
+
+Use controlled batching.
+
+Enforce concurrency limits at worker level.
+
+Even if user selects 10, it must not exceed safe thresholds.
+
+4️⃣ Incremental Saving (No Memory Hoarding)
+
+After each zip completes → immediately save to database.
+
+Do NOT store entire 100-zip result set in memory.
+
+Release memory after each zip.
+
+Track:
+
+completed_zips
+
+failed_zips
+
+remaining_zips
+
+5️⃣ Timeout + Fail-Safe
+
+Each zip must have 10–15 second timeout.
+
+If one zip fails → log it and continue.
+
+One failed zip must NEVER crash entire job.
+
+6️⃣ Global Error Protection
+
+Catch unhandled promise rejections.
+
+Catch fatal exceptions.
+
+Prevent server crash.
+
+If job fails → only job fails, not the server.
+
+7️⃣ Logging + Diagnostics
+
+Log during curation:
+
+Memory usage
+
+CPU usage
+
+Active API calls
+
+DB connection usage
+
+Exact zip where failure occurs
+
+Whether container restarts
+
+PART 2 – SERVER CAPACITY EVALUATION + UPGRADE
+
+We must determine if current server capacity is insufficient.
+
+1️⃣ Diagnose Current Deployment
+
+Identify:
+
+Deployment type (Autoscale / Reserved VM / etc.)
+
+Current CPU allocation
+
+Current RAM allocation
+
+Container memory limit
+
+Whether crashes are caused by OOM (out-of-memory) restarts
+
+Log peak memory usage during:
+
+10 zip test
+
+100 zip test
+
+2️⃣ If Autoscale Deployment
+
+Increase max instance size
+
+Increase RAM allocation
+
+Adjust scaling thresholds
+
+Ensure background workers scale safely
+
+3️⃣ If Reserved VM
+
+Upgrade to higher RAM tier
+
+Increase CPU allocation
+
+Adjust heap/memory limits appropriately
+
+4️⃣ Increase Runtime Memory Limit (If Applicable)
+
+If Node:
+
+Increase max heap size safely.
+
+If Python:
+
+Tune worker process count safely.
+
+Ensure no memory retention leaks.
+
+5️⃣ Even After Upgrade
+
+Capacity increase does NOT replace concurrency control.
+
+Concurrency must remain capped.
+No unbounded parallel processing allowed.
+
+ACCEPTANCE TEST (MUST PASS)
+
+With concurrency set to 1 → 100 zips must run without crashing app.
+
+With concurrency set to 5 → 100 zips must run without crashing app.
+
+App must remain accessible for other users during job.
+
+No container restarts.
+
+Memory usage remains stable.
+
+UI allows selecting 1 zip at a time again.
+
+Before implementing:
+
+Identify exact cause of crash (memory, CPU, DB pool, etc.).
+
+Explain architectural changes being applied.
+
+Explain server upgrade being applied (if needed).
+
+Then implement carefully without breaking working business logic.
+
+This must be treated as a production SaaS stability emergency.
