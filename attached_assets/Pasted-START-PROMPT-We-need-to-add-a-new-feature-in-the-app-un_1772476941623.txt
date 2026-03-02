@@ -1,0 +1,172 @@
+START PROMPT
+
+We need to add a new feature in the app under Operations called Break-Ins (Subcontractor Training & Qualification).
+
+Use the attached checklist as the exact source of fields and sections: “MIROLA CLEANING SERVICES – Subcontractor Training & Qualification Checklist.” 
+
+partner break in checklist
+
+REQUIRED UI FLOW
+
+Add a new sidebar/tab: Operations → Break-Ins
+
+On the Break-Ins page, add a button: “Submit Break-In”
+
+Clicking “Submit Break-In” opens a form/page with:
+
+A) Header fields (required)
+
+Partner (Subcontractor) Dropdown: select from ALL Partners in our system (required)
+
+Trainer (Ops Manager): auto-fill current logged-in user (editable if admin)
+
+Date: auto-fill today (editable)
+
+Account Location / Account Dropdown: select which account/building this break-in is for (required)
+
+B) Checklist sections (exactly matching the PDF)
+
+Create these sections and checklist items exactly:
+
+Standards & Expectations 
+
+partner break in checklist
+
+Restroom Cleaning Inspection 
+
+partner break in checklist
+
+ and continued items 
+
+partner break in checklist
+
+Office Rooms & Work Areas 
+
+partner break in checklist
+
+Staff Kitchen / Break Room 
+
+partner break in checklist
+
+Reception & Entrance Area 
+
+partner break in checklist
+
+Janitorial Closet / Equipment Check 
+
+partner break in checklist
+
+Final Quality Walkthrough + Comments/Corrections + Signature/Approval 
+
+partner break in checklist
+
+C) For EVERY checklist line item
+
+Each checkbox row must include:
+
+Checkbox: Pass/Completed (boolean)
+
+Notes field per item (text, optional)
+Example UI: an “Add note” icon/button that expands a small textbox under that item.
+
+D) Trainer Initials per section
+
+At the end of each section, include:
+
+Trainer Initials field (text) as shown on the checklist 
+
+partner break in checklist
+
+ (and each section’s “Trainer Initials” line)
+
+E) Final section fields
+
+Include:
+
+Final Quality Walkthrough checkboxes 
+
+partner break in checklist
+
+Comments / Corrections (large textarea) 
+
+partner break in checklist
+
+Operations Manager Signature (typed name OR e-signature input) 
+
+partner break in checklist
+
+Date Approved 
+
+partner break in checklist
+
+DATA + RELATIONSHIPS (MANDATORY)
+
+Create a BreakIn record that is linked to:
+
+partner_id (the subcontractor being trained)
+
+trainer_user_id (ops manager who performed break-in)
+
+account_id (account/building)
+
+date/time
+
+the full checklist responses (including per-item notes)
+
+This break-in must be viewable from:
+
+The Break-Ins page (list + search + filter)
+
+The Partner profile (show all break-ins for that partner)
+
+The Account profile (show all break-ins done for that account)
+
+BREAK-IN LIST PAGE REQUIREMENTS
+
+On Operations → Break-Ins:
+
+Table/list of break-ins with columns:
+
+Date
+
+Partner
+
+Account
+
+Trainer
+
+Status (Completed / Approved / Needs Corrections)
+
+Click into a break-in to view full details.
+
+Ability to export/print to PDF in the same layout as the checklist (optional but preferred).
+
+VALIDATION / QUALITY RULES
+
+Partner dropdown is required.
+
+Account is required.
+
+Form can be saved as Draft OR Submitted (optional, but recommended).
+
+On submit, everything saves safely (no data loss).
+
+ACCEPTANCE TESTS
+
+I can go to Operations → Break-Ins → Submit Break-In.
+
+I can select a Partner from a dropdown of partners.
+
+I can select an Account.
+
+I can complete every checklist item and add notes to any checkbox.
+
+I can save and later view the break-in from:
+
+Break-Ins list
+
+Partner profile
+
+Account profile
+
+Build this cleanly and match the checklist exactly.
