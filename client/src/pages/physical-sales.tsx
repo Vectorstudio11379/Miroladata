@@ -1011,7 +1011,7 @@ function WalkthroughDetail({ data, isLoading, error, isAdmin, canEdit, canMarkSe
   }, [data?.emailSubject, data?.emailBody]);
 
   const assignedProfile = profiles.find(p => p.userId === data?.salespersonUserId);
-  const salespersonName = assignedProfile?.fullName || "Unassigned";
+  const salespersonName = (data as any)?.salespersonName || assignedProfile?.fullName || "Unassigned";
 
   const markSentMutation = useMutation({
     mutationFn: async () => {

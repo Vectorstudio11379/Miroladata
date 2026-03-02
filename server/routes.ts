@@ -3101,6 +3101,13 @@ export async function registerRoutes(
 
   // =================== PHYSICAL SALES WALKTHROUGHS ===================
 
+  async function resolveSalespersonName(userId: number): Promise<string> {
+    const profile = await storage.getSalespersonProfile(userId);
+    if (profile?.fullName) return profile.fullName;
+    const user = await storage.getUser(userId);
+    return user?.name || user?.username || "Unknown";
+  }
+
   app.get("/api/sales/walkthroughs", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSalesAccess(req.session.userId!, "VIEW", "physical_sales"))) return res.status(403).json({ message: "No access" });
     const filters: { status?: string; search?: string; salespersonUserId?: number } = {};
@@ -3110,7 +3117,11 @@ export async function registerRoutes(
       filters.salespersonUserId = Number(req.query.salespersonUserId);
     }
     const walkthroughs = await storage.getWalkthroughs(filters);
-    res.json(walkthroughs);
+    const withNames = await Promise.all(walkthroughs.map(async (wt) => ({
+      ...wt,
+      salespersonName: await resolveSalespersonName(wt.salespersonUserId),
+    })));
+    res.json(withNames);
   });
 
   app.get("/api/sales/walkthroughs/:id", requireAuth, async (req: Request, res: Response) => {
@@ -3122,7 +3133,8 @@ export async function registerRoutes(
       const tasks = await storage.getSowTasksByArea(area.id);
       return { ...area, tasks };
     }));
-    res.json({ ...walkthrough, areas: areasWithTasks });
+    const salespersonName = await resolveSalespersonName(walkthrough.salespersonUserId);
+    res.json({ ...walkthrough, salespersonName, areas: areasWithTasks });
   });
 
   app.post("/api/sales/walkthroughs", requireAuth, async (req: Request, res: Response) => {
@@ -3176,7 +3188,8 @@ export async function registerRoutes(
         const tasks = await storage.getSowTasksByArea(a.id);
         return { ...a, tasks };
       }));
-      res.status(201).json({ ...full, areas: areasWithTasks });
+      const salespersonName = full ? await resolveSalespersonName(full.salespersonUserId) : "Unknown";
+      res.status(201).json({ ...full, salespersonName, areas: areasWithTasks });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -3255,7 +3268,8 @@ export async function registerRoutes(
         const tasks = await storage.getSowTasksByArea(a.id);
         return { ...a, tasks };
       }));
-      res.json({ ...updated, areas: areasWithTasks });
+      const patchedSalespersonName = updated ? await resolveSalespersonName(updated.salespersonUserId) : "Unknown";
+      res.json({ ...updated, salespersonName: patchedSalespersonName, areas: areasWithTasks });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
