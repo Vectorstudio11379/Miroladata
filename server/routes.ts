@@ -8617,14 +8617,35 @@ ${signature}`;
     res.json({ success: true });
   });
 
-  app.get("/api/ringcentral/widget-config", requireAuth, async (_req: Request, res: Response) => {
+  app.get("/api/ringcentral/debug/auth", requireAuth, async (req: Request, res: Response) => {
     try {
-      const clientId = process.env.RINGCENTRAL_CLIENT_ID;
-      if (!clientId) {
-        return res.status(500).json({ message: "RingCentral client ID not configured" });
+      const user = await storage.getUser(req.session.userId!);
+      if (!user || user.role !== "admin") {
+        return res.status(403).json({ message: "Admin only" });
       }
-      const appServer = process.env.RINGCENTRAL_SERVER || "https://platform.ringcentral.com";
-      res.json({ clientId, appServer });
+      const proto = req.get("x-forwarded-proto") || req.protocol;
+      const host = req.get("host") || "";
+      const origin = `${proto}://${host}`;
+      const configuredRedirectUri = `${origin}/api/ringcentral/callback`;
+
+      const [token] = await db
+        .select()
+        .from(ringcentralTokens)
+        .where(eq(ringcentralTokens.userId, req.session.userId!));
+
+      res.json({
+        configuredRedirectUri,
+        appServer: process.env.RINGCENTRAL_SERVER_URL || "https://platform.ringcentral.com",
+        clientIdConfigured: !!process.env.RINGCENTRAL_CLIENT_ID,
+        clientSecretConfigured: !!process.env.RINGCENTRAL_CLIENT_SECRET,
+        tokenExists: !!token,
+        tokenExpiry: token?.expiresAt?.toISOString() || null,
+        tokenExpired: token ? token.expiresAt.getTime() < Date.now() : null,
+        lastRefreshedAt: token?.lastRefreshedAt?.toISOString() || null,
+        needsReauth: token?.needsReauth || false,
+        rcUserId: token?.rcUserId || null,
+        rcExtensionId: token?.rcExtensionId || null,
+      });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -8708,11 +8729,11 @@ ${signature}`;
 
   app.post("/api/ringcentral/call", requireAuth, async (req: Request, res: Response) => {
     try {
-      const { fromNumber, toNumber } = req.body;
+      const { fromNumber, toNumber, callerId } = req.body;
       if (!fromNumber || !toNumber) {
         return res.status(400).json({ message: "fromNumber and toNumber are required" });
       }
-      const result = await rcModule.makeCall(req.session.userId!, fromNumber, toNumber);
+      const result = await rcModule.makeCall(req.session.userId!, fromNumber, toNumber, callerId || undefined);
       res.json(result);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -10454,7 +10475,7 @@ ${rubric.rubricText}`;
 
 import { db, pool } from "./db";
 import { eq, sql, desc, and, or } from "drizzle-orm";
-import { users, nigerianTeamMembers, permissions, sections, setterFeedback } from "@shared/schema";
+import { users, nigerianTeamMembers, permissions, sections, setterFeedback, ringcentralTokens } from "@shared/schema";
 
 async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string, role: string = "team_member") {
   const [created] = await db.insert(users).values({

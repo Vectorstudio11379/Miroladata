@@ -283,14 +283,19 @@ function sleep(ms: number): Promise<void> {
 export async function makeCall(
   userId: number,
   fromNumber: string,
-  toNumber: string
+  toNumber: string,
+  callerIdNumber?: string
 ): Promise<any> {
-  console.log(`[RC CALL] SETUP: userId=${userId} from=${fromNumber} to=${toNumber}`);
-  const result = await makeApiCall(userId, "POST", "/account/~/extension/~/ring-out", {
+  console.log(`[RC CALL] SETUP: userId=${userId} from=${fromNumber} to=${toNumber} callerId=${callerIdNumber || "default"}`);
+  const body: any = {
     from: { phoneNumber: fromNumber },
     to: { phoneNumber: toNumber },
     playPrompt: false,
-  });
+  };
+  if (callerIdNumber) {
+    body.callerId = { phoneNumber: callerIdNumber };
+  }
+  const result = await makeApiCall(userId, "POST", "/account/~/extension/~/ring-out", body);
   console.log(`[RC CALL] RINGOUT_INITIATED: userId=${userId} ringOutId=${result?.id || "unknown"} sessionId=${result?.status?.callId || "unknown"}`);
   return result;
 }

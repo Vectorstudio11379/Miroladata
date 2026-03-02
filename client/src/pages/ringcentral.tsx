@@ -20,11 +20,10 @@ import {
   MessageSquare, RefreshCw, Loader2, Link2, Link2Off,
   Send, Clock, BarChart3, Hash, Voicemail, Search, Building2, Users,
   AlertTriangle, FileText, Upload, Plus, ArrowLeft,
-  Pause, Play, MicOff, Mic, Timer, Headphones, SendHorizontal,
-  CheckCircle2, XCircle,
+  Pause, Play, MicOff, Mic, Timer, SendHorizontal,
+  CheckCircle2, XCircle, ChevronDown, ChevronUp, Bug, Info,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useRcSoftphone } from "@/lib/rc-softphone-context";
 import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
@@ -377,6 +376,49 @@ function WebhookPanel() {
   );
 }
 
+function AuthDebugPanel() {
+  const [open, setOpen] = useState(false);
+  const { data, isLoading } = useQuery<any>({
+    queryKey: ["/api/ringcentral/debug/auth"],
+    enabled: open,
+  });
+
+  return (
+    <div className="border border-zinc-800 rounded-md" data-testid="panel-auth-debug">
+      <button
+        onClick={() => setOpen(!open)}
+        className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors w-full p-2"
+        data-testid="button-toggle-auth-debug"
+      >
+        <Bug className="w-3 h-3" />
+        Auth Debug {open ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+      </button>
+      {open && (
+        <div className="border-t border-zinc-800 p-3 text-xs font-mono space-y-1">
+          {isLoading ? (
+            <Skeleton className="h-16 w-full" />
+          ) : data ? (
+            <>
+              <div><span className="text-muted-foreground">Redirect URI: </span><span className="break-all">{data.configuredRedirectUri}</span></div>
+              <div><span className="text-muted-foreground">App Server: </span>{data.appServer}</div>
+              <div><span className="text-muted-foreground">Client ID: </span>{data.clientIdConfigured ? <span className="text-green-500">Configured</span> : <span className="text-red-500">Missing</span>}</div>
+              <div><span className="text-muted-foreground">Client Secret: </span>{data.clientSecretConfigured ? <span className="text-green-500">Configured</span> : <span className="text-red-500">Missing</span>}</div>
+              <div><span className="text-muted-foreground">Token: </span>{data.tokenExists ? <span className="text-green-500">Present</span> : <span className="text-yellow-500">None</span>}</div>
+              {data.tokenExpiry && <div><span className="text-muted-foreground">Expires: </span>{new Date(data.tokenExpiry).toLocaleString()} {data.tokenExpired ? <span className="text-red-500">(expired)</span> : <span className="text-green-500">(valid)</span>}</div>}
+              {data.lastRefreshedAt && <div><span className="text-muted-foreground">Last Refresh: </span>{new Date(data.lastRefreshedAt).toLocaleString()}</div>}
+              <div><span className="text-muted-foreground">Needs Reauth: </span>{data.needsReauth ? <span className="text-red-500">Yes</span> : <span className="text-green-500">No</span>}</div>
+              {data.rcUserId && <div><span className="text-muted-foreground">RC User: </span>{data.rcUserId}</div>}
+              {data.rcExtensionId && <div><span className="text-muted-foreground">RC Extension: </span>{data.rcExtensionId}</div>}
+            </>
+          ) : (
+            <span className="text-muted-foreground">Admin access required</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ConnectionPanel({
   status,
   statusLoading,
@@ -473,6 +515,7 @@ function ConnectionPanel({
 
             <PermissionsPanel />
             <WebhookPanel />
+            <AuthDebugPanel />
 
             <div className="flex gap-2">
               <Button
@@ -540,6 +583,7 @@ function formatDuration(ms: number): string {
 function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneNumbers: RCPhoneNumber[] }) {
   const { toast } = useToast();
   const [fromNumber, setFromNumber] = useState(defaultNumber);
+  const [callerId, setCallerId] = useState("");
   const [toNumber, setToNumber] = useState("");
   const [callStatus, setCallStatus] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -547,12 +591,11 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
   const [callDuration, setCallDuration] = useState(0);
   const [holdPending, setHoldPending] = useState(false);
   const [mutePending, setMutePending] = useState(false);
-  const [useRingOut, setUseRingOut] = useState(false);
+  const [showDebug, setShowDebug] = useState(false);
+  const [callDebug, setCallDebug] = useState<{ request?: any; legA?: string; legB?: string; ringOutId?: string; timestamps?: string[] } | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const durationRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const sseActiveRef = useRef(false);
-  const { isWidgetReady, isLoggedIn, dialNumber: softphoneDial, activeWidgetCall } = useRcSoftphone();
-  const softphoneAvailable = isWidgetReady && isLoggedIn;
 
   useEffect(() => {
     fetch("/api/ringcentral/active-call", { credentials: "include" })
@@ -652,6 +695,14 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
         const callerStatus = data?.status?.callerStatus;
         const calleeStatus = data?.status?.calleeStatus;
 
+        setCallDebug(prev => ({
+          ...prev,
+          legA: callerStatus || "unknown",
+          legB: calleeStatus || "unknown",
+          ringOutId: sid,
+          timestamps: [...(prev?.timestamps || []), `${new Date().toLocaleTimeString()}: A=${callerStatus} B=${calleeStatus} overall=${overallStatus}`].slice(-10),
+        }));
+
         const currentStatus = `${overallStatus}|${callerStatus}|${calleeStatus}`;
         if (currentStatus !== lastStatus) {
           lastStatus = currentStatus;
@@ -708,13 +759,23 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
 
   const callMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/ringcentral/call", { fromNumber, toNumber });
+      const maskedFrom = fromNumber.replace(/(\+\d{1,3})\d{4}(\d{4})/, "$1****$2");
+      const maskedTo = toNumber.replace(/(\+?\d{1,3})?\d{4}(\d{4})/, "$1****$2");
+      setCallDebug({
+        request: { from: maskedFrom, to: maskedTo },
+        legA: "initiating",
+        legB: "waiting",
+        timestamps: [`${new Date().toLocaleTimeString()}: Call initiated`],
+      });
+      const effectiveCallerId = callerId && callerId !== "default" ? callerId : undefined;
+      const res = await apiRequest("POST", "/api/ringcentral/call", { fromNumber, toNumber, callerId: effectiveCallerId });
       return res.json();
     },
     onSuccess: (data: any) => {
       setCallStatus("Ringing your phone...");
       if (data?.id) {
         setSessionId(data.id);
+        setCallDebug(prev => ({ ...prev, ringOutId: data.id }));
         pollCallStatus(data.id);
       }
       toast({
@@ -783,71 +844,59 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {softphoneAvailable && (
-          <div className="flex items-center gap-2 mb-1">
-            <button
-              onClick={() => setUseRingOut(false)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                !useRingOut ? "bg-red-600 text-white" : "bg-muted text-muted-foreground hover:text-foreground"
-              }`}
-              data-testid="button-mode-softphone"
-            >
-              <Headphones className="w-3.5 h-3.5" /> Browser Call
-            </button>
-            <button
-              onClick={() => setUseRingOut(true)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                useRingOut ? "bg-red-600 text-white" : "bg-muted text-muted-foreground hover:text-foreground"
-              }`}
-              data-testid="button-mode-ringout"
-            >
-              <Phone className="w-3.5 h-3.5" /> RingOut (Phone)
-            </button>
-          </div>
-        )}
+        <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
+          <p className="font-medium text-foreground mb-1">How RingOut works:</p>
+          <p>1. Click Call — RingCentral rings your phone (From Number) first</p>
+          <p>2. Answer your phone — it will automatically connect to the destination</p>
+          <p>3. The call is recorded if your RingCentral account has recording enabled</p>
+        </div>
 
-        {(!softphoneAvailable || useRingOut) ? (
-          <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
-            <p className="font-medium text-foreground mb-1">How RingOut works:</p>
-            <p>1. Click Call — RingCentral rings your phone (From Number) first</p>
-            <p>2. Answer your phone — it will automatically connect to the destination</p>
-            <p>3. The call is recorded if your RingCentral account has recording enabled</p>
-          </div>
-        ) : (
-          <div className="bg-green-500/10 border border-green-500/20 rounded-lg p-3 text-xs text-green-400" data-testid="text-dialer-instructions">
-            <p className="font-medium text-green-300 mb-1 flex items-center gap-1.5">
-              <Headphones className="w-3.5 h-3.5" /> Browser Softphone Active
-            </p>
-            <p>Calls connect directly in your browser — no phone needed. Audio is handled via WebRTC.</p>
-          </div>
-        )}
-
-        {(!softphoneAvailable || useRingOut) && (
-          <div>
-            <Label>From Number</Label>
-            {phoneNumbers.length > 0 ? (
-              <Select value={fromNumber} onValueChange={setFromNumber}>
-                <SelectTrigger data-testid="select-dialer-from">
-                  <SelectValue placeholder="Select number" />
-                </SelectTrigger>
-                <SelectContent>
-                  {phoneNumbers.map((pn, idx) => (
+        <div>
+          <Label>From Number <span className="text-xs text-muted-foreground font-normal">(your phone that rings first)</span></Label>
+          {phoneNumbers.length > 0 ? (
+            <Select value={fromNumber} onValueChange={setFromNumber}>
+              <SelectTrigger data-testid="select-dialer-from">
+                <SelectValue placeholder="Select number" />
+              </SelectTrigger>
+              <SelectContent>
+                {phoneNumbers.map((pn, idx) => {
+                  const isQueue = pn.usageType === "MainCompanyNumber" || pn.usageType === "CompanyNumber";
+                  return (
                     <SelectItem key={idx} value={pn.phoneNumber}>
-                      {pn.phoneNumber}
+                      <span className="flex items-center gap-2">
+                        {pn.phoneNumber}
+                        {pn.usageType === "DirectNumber" && (
+                          <span className="text-[10px] bg-green-500/20 text-green-500 px-1 rounded">Direct</span>
+                        )}
+                        {isQueue && (
+                          <span className="text-[10px] bg-yellow-500/20 text-yellow-500 px-1 rounded flex items-center gap-0.5">
+                            <AlertTriangle className="w-2.5 h-2.5" /> Main/Queue
+                          </span>
+                        )}
+                        {pn.usageType === "ForwardedNumber" && (
+                          <span className="text-[10px] bg-blue-500/20 text-blue-500 px-1 rounded">Forwarded</span>
+                        )}
+                      </span>
                     </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <Input
-                value={fromNumber}
-                onChange={(e) => setFromNumber(e.target.value)}
-                placeholder="Your phone number"
-                data-testid="input-dialer-from"
-              />
-            )}
-          </div>
-        )}
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          ) : (
+            <Input
+              value={fromNumber}
+              onChange={(e) => setFromNumber(e.target.value)}
+              placeholder="Your phone number"
+              data-testid="input-dialer-from"
+            />
+          )}
+          {phoneNumbers.find(p => p.phoneNumber === fromNumber)?.usageType === "MainCompanyNumber" && (
+            <p className="text-[11px] text-yellow-500 mt-1 flex items-center gap-1">
+              <AlertTriangle className="w-3 h-3" />
+              This is a Main Company Number. If it routes to a call queue/IVR, calls may go to hold music. Use a Direct number instead.
+            </p>
+          )}
+        </div>
         <div>
           <Label>To Number</Label>
           <Input
@@ -857,6 +906,33 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
             disabled={isActive}
             data-testid="input-dialer-to"
           />
+        </div>
+
+        <div>
+          <Label>Caller ID <span className="text-xs text-muted-foreground font-normal">(optional — what recipient sees)</span></Label>
+          {phoneNumbers.length > 0 ? (
+            <Select value={callerId} onValueChange={setCallerId}>
+              <SelectTrigger data-testid="select-dialer-callerid">
+                <SelectValue placeholder="Default (same as From)" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="default">Default (same as From)</SelectItem>
+                {phoneNumbers.map((pn, idx) => (
+                  <SelectItem key={idx} value={pn.phoneNumber}>
+                    {pn.phoneNumber}
+                    {pn.label && <span className="ml-1 text-muted-foreground">({pn.label})</span>}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <Input
+              value={callerId}
+              onChange={(e) => setCallerId(e.target.value)}
+              placeholder="Caller ID number (optional)"
+              data-testid="input-dialer-callerid"
+            />
+          )}
         </div>
 
         {callStatus && (
@@ -936,26 +1012,74 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
 
         <Button
           className="w-full"
-          onClick={() => {
-            if (softphoneAvailable && !useRingOut) {
-              softphoneDial(toNumber);
-              toast({ title: "Dialing in browser", description: `Calling ${toNumber} via softphone` });
-            } else {
-              callMutation.mutate();
-            }
-          }}
+          onClick={() => callMutation.mutate()}
           disabled={!toNumber || callMutation.isPending || !!callStatus}
           data-testid="button-make-call"
         >
           {callMutation.isPending ? (
             <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-          ) : softphoneAvailable && !useRingOut ? (
-            <Headphones className="w-4 h-4 mr-2" />
           ) : (
             <Phone className="w-4 h-4 mr-2" />
           )}
-          {callMutation.isPending ? "Initiating..." : softphoneAvailable && !useRingOut ? "Call in Browser" : "Call"}
+          {callMutation.isPending ? "Initiating..." : "Call"}
         </Button>
+
+        <button
+          onClick={() => setShowDebug(!showDebug)}
+          className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors w-full justify-center pt-2"
+          data-testid="button-toggle-debug"
+        >
+          <Bug className="w-3 h-3" />
+          Call Debug {showDebug ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+        </button>
+
+        {showDebug && callDebug && (
+          <div className="border border-zinc-800 rounded-md p-3 text-xs font-mono space-y-2 bg-zinc-950" data-testid="card-call-debug">
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <Bug className="w-3 h-3" />
+              <span className="font-sans font-medium">Call Debug Info</span>
+            </div>
+            {callDebug.request && (
+              <div>
+                <span className="text-muted-foreground">Request: </span>
+                <span>from={callDebug.request.from} to={callDebug.request.to}</span>
+              </div>
+            )}
+            {callDebug.ringOutId && (
+              <div>
+                <span className="text-muted-foreground">RingOut ID: </span>
+                <span>{callDebug.ringOutId}</span>
+              </div>
+            )}
+            <div className="flex gap-4">
+              <div>
+                <span className="text-muted-foreground">Leg A (Agent): </span>
+                <span className={callDebug.legA === "Success" ? "text-green-500" : callDebug.legA === "InProgress" ? "text-yellow-500" : "text-foreground"}>
+                  {callDebug.legA}
+                </span>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Leg B (Customer): </span>
+                <span className={callDebug.legB === "Success" ? "text-green-500" : callDebug.legB === "InProgress" ? "text-yellow-500" : "text-foreground"}>
+                  {callDebug.legB}
+                </span>
+              </div>
+            </div>
+            {callDebug.timestamps && callDebug.timestamps.length > 0 && (
+              <div className="border-t border-zinc-800 pt-2 space-y-0.5 max-h-32 overflow-y-auto">
+                {callDebug.timestamps.map((t, i) => (
+                  <div key={i} className="text-[10px] text-muted-foreground">{t}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {showDebug && !callDebug && (
+          <div className="border border-zinc-800 rounded-md p-3 text-xs text-muted-foreground text-center">
+            Place a call to see debug info
+          </div>
+        )}
       </CardContent>
     </Card>
   );

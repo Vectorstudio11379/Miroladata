@@ -4,9 +4,8 @@ import { apiRequest } from "@/lib/queryClient";
 import { useSSE } from "@/hooks/use-sse";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
-import { useRcSoftphone } from "@/lib/rc-softphone-context";
 import { Button } from "@/components/ui/button";
-import { Phone, PhoneOff, Pause, Play, MicOff, Mic, Loader2, Timer, Circle, AlertTriangle, Wrench, Headphones } from "lucide-react";
+import { Phone, PhoneOff, Pause, Play, MicOff, Mic, Loader2, Timer, Circle, AlertTriangle, Wrench } from "lucide-react";
 
 type ActiveCallState = {
   telephonySessionId: string;
@@ -40,7 +39,6 @@ export function ActiveCallBar() {
   const [mutePending, setMutePending] = useState(false);
   const [recoverPending, setRecoverPending] = useState(false);
   const durationRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const { activeWidgetCall, hangupWidgetCall } = useRcSoftphone();
 
   const { data: status } = useQuery<{ connected: boolean }>({
     queryKey: ["/api/ringcentral/status"],
@@ -82,45 +80,8 @@ export function ActiveCallBar() {
 
   useSSE({ rc_call_state: handleCallState });
 
-  const isWidgetCall = !!activeWidgetCall && activeWidgetCall.status !== "ended" && activeWidgetCall.status !== "idle";
-  const hasRingOutCall = !!activeCall;
-
-  if (!hasRingOutCall && !isWidgetCall) return null;
-
-  if (isWidgetCall && !hasRingOutCall) {
-    const wc = activeWidgetCall!;
-    const wcStatusText = wc.status === "ringing" ? "Ringing..." :
-      wc.status === "connected" ? "Connected" : wc.status;
-    const wcNumber = wc.direction === "Outbound" ? wc.toNumber : wc.fromNumber;
-
-    return (
-      <div
-        className="w-full bg-green-600 text-white px-4 py-2 flex items-center justify-between cursor-pointer shrink-0"
-        onClick={() => setLocation("/ringcentral")}
-        data-testid="active-call-bar"
-      >
-        <div className="flex items-center gap-3">
-          <Headphones className="w-4 h-4 animate-pulse" />
-          <span className="text-xs bg-white/20 px-1.5 py-0.5 rounded">Softphone</span>
-          <span className="text-sm font-medium">
-            {wcStatusText} · {wcNumber || "Unknown"}
-          </span>
-        </div>
-        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-          <Button
-            variant="destructive"
-            size="icon"
-            onClick={() => hangupWidgetCall()}
-            data-testid="callbar-hangup"
-          >
-            <PhoneOff className="w-3.5 h-3.5" />
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
   if (!activeCall) return null;
+
   const isConnected = activeCall.status === "Answered" || activeCall.status === "Hold";
   const displayNumber = activeCall.direction === "Outbound" ? activeCall.toNumber : activeCall.fromNumber;
   const hasMediaWarning = !!activeCall.mediaWarning;
@@ -135,7 +96,7 @@ export function ActiveCallBar() {
   return (
     <div
       className={`w-full ${barBg} text-white px-4 py-2 flex items-center justify-between cursor-pointer shrink-0`}
-      onClick={() => setLocation("/admin/ringcentral")}
+      onClick={() => setLocation("/ringcentral")}
       data-testid="active-call-bar"
     >
       <div className="flex items-center gap-3">
