@@ -446,6 +446,7 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/credentials"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/partner-questionnaires"] });
       toast({ title: "Team member permanently deleted" });
       setDeleteConfirmId(null);
@@ -466,6 +467,8 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
       toast({ title: "Username updated" });
       setEditUsernameId(null);
       setEditUsernameValue("");
+      setCredEditUsernameId(null);
+      setCredEditUsernameValue("");
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -513,6 +516,9 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
   const [resetPasswordUserId, setResetPasswordUserId] = useState<number | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [credentialsSearch, setCredentialsSearch] = useState("");
+  const [credEditUsernameId, setCredEditUsernameId] = useState<number | null>(null);
+  const [credEditUsernameValue, setCredEditUsernameValue] = useState("");
+  const [credDeleteConfirmId, setCredDeleteConfirmId] = useState<number | null>(null);
 
   const canSeeCredentialsEarly = currentUser?.role === "admin" || myPerms?.access?.ADMIN?.manage_team === "EDIT";
   const { data: credentials } = useQuery<{ id: number; username: string; name: string; role: string; createdAt: string }[]>({
@@ -1332,36 +1338,137 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
                               </Badge>
                             </div>
                           </div>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => { setResetPasswordUserId(cred.id); setNewPassword(""); }}
-                            data-testid={`button-reset-password-${cred.id}`}
-                          >
-                            <Key className="w-4 h-4 mr-1" />
-                            Reset Password
-                          </Button>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => { setResetPasswordUserId(cred.id); setNewPassword(""); }}
+                              data-testid={`button-reset-password-${cred.id}`}
+                            >
+                              <Key className="w-4 h-4 mr-1" />
+                              Reset Password
+                            </Button>
+                            {cred.role !== "admin" && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-red-500 hover:text-red-400 hover:bg-red-500/10"
+                                onClick={() => setCredDeleteConfirmId(cred.id)}
+                                data-testid={`button-cred-delete-${cred.id}`}
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </Button>
+                            )}
+                          </div>
                         </div>
                         <div className="flex items-center gap-2 bg-muted/50 rounded-lg px-3 py-2">
                           <span className="text-xs text-muted-foreground">Username:</span>
-                          <span className="text-sm font-mono font-semibold flex-1" data-testid={`text-cred-username-${cred.id}`}>{cred.username}</span>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              try {
-                                navigator.clipboard.writeText(cred.username);
-                                toast({ title: "Username copied", description: `Copied "${cred.username}" to clipboard` });
-                              } catch {
-                                toast({ title: "Could not copy", description: "Please select and copy the username manually", variant: "destructive" });
-                              }
-                            }}
-                            data-testid={`button-copy-username-${cred.id}`}
-                          >
-                            <Copy className="w-3.5 h-3.5 mr-1" />
-                            Copy
-                          </Button>
+                          {credEditUsernameId === cred.id ? (
+                            <div className="flex items-center gap-2 flex-1">
+                              <Input
+                                value={credEditUsernameValue}
+                                onChange={(e) => setCredEditUsernameValue(e.target.value)}
+                                className="h-7 text-sm font-mono max-w-[200px]"
+                                autoFocus
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" && credEditUsernameValue.trim().length >= 2) {
+                                    changeUsernameMutation.mutate({ userId: cred.id, username: credEditUsernameValue.trim() });
+                                  } else if (e.key === "Escape") {
+                                    setCredEditUsernameId(null);
+                                    setCredEditUsernameValue("");
+                                  }
+                                }}
+                                data-testid={`input-cred-username-${cred.id}`}
+                              />
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2"
+                                onClick={() => {
+                                  if (credEditUsernameValue.trim().length >= 2) {
+                                    changeUsernameMutation.mutate({ userId: cred.id, username: credEditUsernameValue.trim() });
+                                  }
+                                }}
+                                disabled={changeUsernameMutation.isPending || credEditUsernameValue.trim().length < 2}
+                                data-testid={`button-cred-save-username-${cred.id}`}
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2"
+                                onClick={() => { setCredEditUsernameId(null); setCredEditUsernameValue(""); }}
+                                data-testid={`button-cred-cancel-username-${cred.id}`}
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </Button>
+                            </div>
+                          ) : (
+                            <>
+                              <span className="text-sm font-mono font-semibold flex-1" data-testid={`text-cred-username-${cred.id}`}>{cred.username}</span>
+                              {cred.role !== "admin" && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => { setCredEditUsernameId(cred.id); setCredEditUsernameValue(cred.username); }}
+                                  data-testid={`button-cred-edit-username-${cred.id}`}
+                                >
+                                  <Pencil className="w-3.5 h-3.5 mr-1" />
+                                  Edit
+                                </Button>
+                              )}
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  try {
+                                    navigator.clipboard.writeText(cred.username);
+                                    toast({ title: "Username copied", description: `Copied "${cred.username}" to clipboard` });
+                                  } catch {
+                                    toast({ title: "Could not copy", description: "Please select and copy the username manually", variant: "destructive" });
+                                  }
+                                }}
+                                data-testid={`button-copy-username-${cred.id}`}
+                              >
+                                <Copy className="w-3.5 h-3.5 mr-1" />
+                                Copy
+                              </Button>
+                            </>
+                          )}
                         </div>
+                        {credDeleteConfirmId === cred.id && (
+                          <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-3 space-y-2">
+                            <p className="text-sm text-red-400 font-medium">Permanently delete this account?</p>
+                            <p className="text-xs text-muted-foreground">This will remove {cred.name}'s account and all associated data. This action cannot be undone.</p>
+                            <div className="flex gap-2">
+                              <Button
+                                variant="destructive"
+                                size="sm"
+                                onClick={() => {
+                                  deleteUserMutation.mutate(cred.id, {
+                                    onSuccess: () => {
+                                      queryClient.invalidateQueries({ queryKey: ["/api/admin/credentials"] });
+                                      setCredDeleteConfirmId(null);
+                                    }
+                                  });
+                                }}
+                                disabled={deleteUserMutation.isPending}
+                                data-testid={`button-cred-confirm-delete-${cred.id}`}
+                              >
+                                {deleteUserMutation.isPending ? "Deleting..." : "Delete"}
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setCredDeleteConfirmId(null)}
+                                data-testid={`button-cred-cancel-delete-${cred.id}`}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </CardContent>
                   </Card>
