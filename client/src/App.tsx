@@ -46,6 +46,7 @@ import DailyReportsPage from "@/pages/daily-reports";
 import HrInterviewsPage from "@/pages/hr-interviews";
 import ApplicationScreenerPage from "@/pages/application-screener";
 import PreferencesPage from "@/pages/preferences";
+import BreakInsPage from "@/pages/break-ins";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RcWidgetProvider } from "@/lib/rc-widget";
 
@@ -204,6 +205,7 @@ function AuthenticatedLayout() {
               <Route path="/ops/call-log" component={OpsCallLogPage} />
               <Route path="/ops/final-walkthroughs" component={FinalWalkthroughsPage} />
               <Route path="/ops/quality-checks" component={QualityChecksPage} />
+              <Route path="/ops/break-ins" component={BreakInsPage} />
               <Route path="/mirobrain" component={MiroBrainPage} />
               <Route path="/admin/misconduct" component={MisconductTrackerPage} />
               <Route path="/admin/payment-tracker" component={PaymentTrackerPage} />

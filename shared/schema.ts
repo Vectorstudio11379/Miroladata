@@ -544,6 +544,11 @@ export const breakIns = pgTable("break_ins", {
   status: text("break_in_status").notNull().default("scheduled"),
   createdById: integer("created_by_id").references(() => users.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  trainerUserId: integer("trainer_user_id").references(() => users.id),
+  checklistData: jsonb("checklist_data").notNull().default({}),
+  commentsCorrections: text("comments_corrections"),
+  managerSignature: text("manager_signature"),
+  dateApproved: text("date_approved"),
 });
 
 export const insertBreakInSchema = createInsertSchema(breakIns).omit({ id: true, createdAt: true });

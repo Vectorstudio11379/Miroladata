@@ -236,7 +236,7 @@ export interface IStorage {
   createSalesBookingRecording(bookingId: number, filename: string, originalName: string): Promise<SalesBookingRecording>;
   deleteSalesBookingRecording(id: number): Promise<SalesBookingRecording | undefined>;
 
-  getBreakIns(): Promise<BreakIn[]>;
+  getBreakIns(filters?: { partnerId?: number; accountId?: number; status?: string; search?: string }): Promise<BreakIn[]>;
   getBreakIn(id: number): Promise<BreakIn | undefined>;
   createBreakIn(data: InsertBreakIn): Promise<BreakIn>;
   updateBreakIn(id: number, data: Partial<InsertBreakIn>): Promise<BreakIn | undefined>;
@@ -1300,8 +1300,22 @@ export class DatabaseStorage implements IStorage {
     return deleted;
   }
 
-  async getBreakIns(): Promise<BreakIn[]> {
-    return await db.select().from(breakIns).orderBy(desc(breakIns.date));
+  async getBreakIns(filters?: { partnerId?: number; accountId?: number; status?: string; search?: string }): Promise<BreakIn[]> {
+    const conditions: any[] = [];
+    if (filters?.partnerId) conditions.push(eq(breakIns.partnerId, filters.partnerId));
+    if (filters?.accountId) conditions.push(eq(breakIns.accountId, filters.accountId));
+    if (filters?.status) conditions.push(eq(breakIns.status, filters.status));
+    if (filters?.search) {
+      conditions.push(
+        or(
+          sql`${breakIns.partnerName} ILIKE ${'%' + filters.search + '%'}`,
+          sql`${breakIns.locationName} ILIKE ${'%' + filters.search + '%'}`,
+          sql`${breakIns.managerName} ILIKE ${'%' + filters.search + '%'}`
+        )
+      );
+    }
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+    return await db.select().from(breakIns).where(where).orderBy(desc(breakIns.date));
   }
 
   async getBreakIn(id: number): Promise<BreakIn | undefined> {

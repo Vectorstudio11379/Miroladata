@@ -320,6 +320,16 @@ export function AppSidebar() {
                 </SidebarMenuButton>
               </SidebarMenuItem>
               )}
+              {canSee("CLEANING_OPS", "cleaning_calendar") && (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild tooltip="Break-Ins" data-active={location === "/ops/break-ins"}>
+                  <Link href="/ops/break-ins" data-testid="link-break-ins" onClick={closeMobileSidebar}>
+                    <ClipboardCheck className="w-4 h-4" />
+                    <span>Break-Ins</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

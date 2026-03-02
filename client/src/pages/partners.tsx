@@ -17,7 +17,8 @@ import {
   Users, Plus, ArrowLeft, Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText, Building2, Bell
 } from "lucide-react";
 import { CallHistoryCard } from "@/components/call-history-card";
-import type { Partner, CleaningAccount } from "@shared/schema";
+import { ClipboardCheck } from "lucide-react";
+import type { Partner, CleaningAccount, BreakIn } from "@shared/schema";
 
 type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
 type NotificationPref = { id: number; userId: number; eventType: string; enabled: boolean; userName: string };
@@ -485,6 +486,8 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
 
       <CallHistoryCard entityType="partner" entityId={id} />
 
+      <PartnerBreakInsCard partnerId={id} />
+
       <Dialog open={editing} onOpenChange={setEditing}>
         <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
           <DialogHeader>
@@ -673,5 +676,68 @@ function PartnerNotificationSettings({ onClose }: { onClose: () => void }) {
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function PartnerBreakInsCard({ partnerId }: { partnerId: number }) {
+  const { data: breakIns, isLoading, isError } = useQuery<BreakIn[]>({
+    queryKey: ["/api/break-ins/by-partner", partnerId],
+    queryFn: async () => {
+      const res = await fetch(`/api/break-ins/by-partner/${partnerId}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch break-ins");
+      return res.json();
+    },
+  });
+
+  const statusColors: Record<string, string> = {
+    draft: "secondary",
+    completed: "default",
+    approved: "default",
+    needs_corrections: "destructive",
+    scheduled: "outline",
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base flex items-center gap-2">
+          <ClipboardCheck className="w-4 h-4" />
+          Break-Ins ({isLoading ? "..." : breakIns?.length || 0})
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <div className="space-y-2">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : isError ? (
+          <p className="text-sm text-destructive" data-testid="text-error-partner-breakins">Failed to load break-ins.</p>
+        ) : !breakIns || breakIns.length === 0 ? (
+          <p className="text-sm text-muted-foreground" data-testid="text-no-partner-breakins">No break-ins recorded for this partner.</p>
+        ) : (
+          <div className="space-y-2">
+            {breakIns.map(bi => (
+              <div
+                key={bi.id}
+                onClick={() => { window.location.href = `/ops/break-ins?view=${bi.id}`; }}
+                className="flex items-center justify-between p-3 bg-muted/50 rounded-lg hover:bg-muted transition-colors cursor-pointer"
+                data-testid={`partner-breakin-${bi.id}`}
+              >
+                <div>
+                  <p className="font-medium text-sm">{bi.locationName}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {bi.date} · {bi.managerName}
+                  </p>
+                </div>
+                <Badge variant={statusColors[bi.status] as any || "secondary"} className="text-xs capitalize">
+                  {bi.status.replace(/_/g, " ")}
+                </Badge>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

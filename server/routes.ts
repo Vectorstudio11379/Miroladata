@@ -3995,15 +3995,40 @@ ${signature}`;
   // Break-In routes
   app.get("/api/break-ins", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "cleaning_calendar", "VIEW"))) return res.status(403).json({ message: "No access" });
-    const breakIns = await storage.getBreakIns();
-    res.json(breakIns);
+    const filters: { partnerId?: number; accountId?: number; status?: string; search?: string } = {};
+    if (req.query.partnerId) filters.partnerId = Number(req.query.partnerId);
+    if (req.query.accountId) filters.accountId = Number(req.query.accountId);
+    if (req.query.status) filters.status = req.query.status as string;
+    if (req.query.search) filters.search = req.query.search as string;
+    const results = await storage.getBreakIns(filters);
+    const withNames = await Promise.all(results.map(async (bi) => {
+      const trainer = bi.trainerUserId ? await storage.getUser(bi.trainerUserId) : null;
+      const account = bi.accountId ? await storage.getCleaningAccount(bi.accountId) : null;
+      return { ...bi, trainerName: trainer?.name || bi.managerName, accountName: account?.name || bi.locationName };
+    }));
+    res.json(withNames);
+  });
+
+  app.get("/api/break-ins/by-partner/:partnerId", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "cleaning_calendar", "VIEW"))) return res.status(403).json({ message: "No access" });
+    const results = await storage.getBreakIns({ partnerId: Number(req.params.partnerId) });
+    res.json(results);
+  });
+
+  app.get("/api/break-ins/by-account/:accountId", requireAuth, async (req: Request, res: Response) => {
+    if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "cleaning_calendar", "VIEW"))) return res.status(403).json({ message: "No access" });
+    const results = await storage.getBreakIns({ accountId: Number(req.params.accountId) });
+    res.json(results);
   });
 
   app.get("/api/break-ins/:id", requireAuth, async (req: Request, res: Response) => {
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "cleaning_calendar", "VIEW"))) return res.status(403).json({ message: "No access" });
     const bi = await storage.getBreakIn(Number(req.params.id));
     if (!bi) return res.status(404).json({ message: "Break-in not found" });
-    res.json(bi);
+    const trainer = bi.trainerUserId ? await storage.getUser(bi.trainerUserId) : null;
+    const account = bi.accountId ? await storage.getCleaningAccount(bi.accountId) : null;
+    const partner = bi.partnerId ? await storage.getPartner(bi.partnerId) : null;
+    res.json({ ...bi, trainerName: trainer?.name || bi.managerName, accountName: account?.name || bi.locationName, resolvedPartnerName: partner?.name || bi.partnerName });
   });
 
   app.post("/api/break-ins", requireAuth, async (req: Request, res: Response) => {
@@ -4012,6 +4037,8 @@ ${signature}`;
       const { insertBreakInSchema } = await import("@shared/schema");
       const parsed = insertBreakInSchema.safeParse({ ...req.body, createdById: req.session.userId });
       if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
+      if (!parsed.data.partnerId) return res.status(400).json({ message: "Partner is required" });
+      if (!parsed.data.accountId) return res.status(400).json({ message: "Account is required" });
       const bi = await storage.createBreakIn(parsed.data);
       res.status(201).json(bi);
     } catch (err: any) {
@@ -4023,12 +4050,19 @@ ${signature}`;
     if (!(await checkSubsectionAccess(req.session.userId!, "CLEANING_OPS", "cleaning_calendar", "EDIT"))) return res.status(403).json({ message: "No access" });
     const bi = await storage.getBreakIn(Number(req.params.id));
     if (!bi) return res.status(404).json({ message: "Break-in not found" });
-    const { insertBreakInSchema } = await import("@shared/schema");
-    const updateSchema = insertBreakInSchema.partial().omit({ createdById: true } as any);
-    const parsed = updateSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
-    const updated = await storage.updateBreakIn(Number(req.params.id), parsed.data);
-    res.json(updated);
+    try {
+      const allowedFields = ["date", "time", "managerName", "accountId", "locationName", "partnerId",
+        "partnerName", "notes", "status", "trainerUserId", "checklistData",
+        "commentsCorrections", "managerSignature", "dateApproved"];
+      const updates: Record<string, any> = {};
+      for (const key of allowedFields) {
+        if (key in req.body) updates[key] = req.body[key];
+      }
+      const updated = await storage.updateBreakIn(Number(req.params.id), updates);
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
   });
 
   app.delete("/api/break-ins/:id", requireAuth, async (req: Request, res: Response) => {

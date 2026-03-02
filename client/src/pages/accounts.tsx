@@ -22,7 +22,8 @@ import { Package, Video, Image } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { GeoDenialDialog } from "@/components/geo-denial";
 import { CallHistoryCard } from "@/components/call-history-card";
-import type { CleaningAccount, CleaningScheduleEntry, Partner, PartnerPackage, ActiveClean } from "@shared/schema";
+import { ClipboardCheck } from "lucide-react";
+import type { CleaningAccount, CleaningScheduleEntry, Partner, PartnerPackage, ActiveClean, BreakIn } from "@shared/schema";
 import AccountBilling from "@/components/account-billing";
 
 const BUILDING_TYPES = [
@@ -1601,6 +1602,8 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
         </Dialog>
       )}
 
+      <AccountBreakInsCard accountId={id} />
+
       <CallHistoryCard entityType="account" entityId={id} />
 
       <GeoDenialDialog
@@ -1609,6 +1612,69 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
         distance={geoDeniedDistance}
       />
     </div>
+  );
+}
+
+function AccountBreakInsCard({ accountId }: { accountId: number }) {
+  const { data: breakIns, isLoading, isError } = useQuery<BreakIn[]>({
+    queryKey: ["/api/break-ins/by-account", accountId],
+    queryFn: async () => {
+      const res = await fetch(`/api/break-ins/by-account/${accountId}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch break-ins");
+      return res.json();
+    },
+  });
+
+  const statusColors: Record<string, string> = {
+    draft: "secondary",
+    completed: "default",
+    approved: "default",
+    needs_corrections: "destructive",
+    scheduled: "outline",
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base flex items-center gap-2">
+          <ClipboardCheck className="w-4 h-4" />
+          Break-Ins ({isLoading ? "..." : breakIns?.length || 0})
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <div className="space-y-2">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : isError ? (
+          <p className="text-sm text-destructive" data-testid="text-error-account-breakins">Failed to load break-ins.</p>
+        ) : !breakIns || breakIns.length === 0 ? (
+          <p className="text-sm text-muted-foreground" data-testid="text-no-account-breakins">No break-ins recorded for this account.</p>
+        ) : (
+          <div className="space-y-2">
+            {breakIns.map(bi => (
+              <div
+                key={bi.id}
+                onClick={() => { window.location.href = `/ops/break-ins?view=${bi.id}`; }}
+                className="flex items-center justify-between p-3 bg-muted/50 rounded-lg hover:bg-muted transition-colors cursor-pointer"
+                data-testid={`account-breakin-${bi.id}`}
+              >
+                <div>
+                  <p className="font-medium text-sm">{bi.partnerName}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {bi.date} · {bi.managerName}
+                  </p>
+                </div>
+                <Badge variant={statusColors[bi.status] as any || "secondary"} className="text-xs capitalize">
+                  {bi.status.replace(/_/g, " ")}
+                </Badge>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
