@@ -22,7 +22,7 @@ import {
   Send, Clock, BarChart3, Hash, Voicemail, Search, Building2, Users,
   AlertTriangle, FileText, Upload, Plus, ArrowLeft,
   Pause, Play, MicOff, Mic, Timer, SendHorizontal,
-  CheckCircle2, XCircle, ChevronDown, ChevronUp, Bug, Info,
+  CheckCircle2, XCircle, ChevronDown, ChevronUp, Bug, Info, ExternalLink,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -863,15 +863,15 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
           <Label className="text-xs shrink-0">Call Mode:</Label>
           <div className="flex gap-1">
             <button
-              onClick={() => widget.setCallMode("widget")}
+              onClick={() => widget.setCallMode("rcapp")}
               className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
-                widget.callMode === "widget"
+                widget.callMode === "rcapp"
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted text-muted-foreground hover:text-foreground"
               }`}
-              data-testid="button-mode-browser"
+              data-testid="button-mode-rcapp"
             >
-              🖥️ Browser Call
+              📞 RingCentral App
             </button>
             <button
               onClick={() => widget.setCallMode("ringout")}
@@ -885,13 +885,7 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
               📱 RingOut
             </button>
           </div>
-          {widget.callMode === "widget" && !widget.isLoggedIn && !widget.widgetAuthFailed && (
-            <span className="text-[10px] text-yellow-500 ml-auto">Browser phone connecting...</span>
-          )}
-          {widget.callMode === "widget" && !widget.isLoggedIn && widget.widgetAuthFailed && (
-            <span className="text-[10px] text-red-500 ml-auto">Auth failed</span>
-          )}
-          {widget.callMode === "widget" && widget.isLoggedIn && (
+          {widget.callMode === "rcapp" && (
             <span className="text-[10px] text-green-500 ml-auto">Ready</span>
           )}
           {widget.callMode === "ringout" && (
@@ -899,31 +893,25 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
           )}
         </div>
 
-        {widget.callMode === "widget" ? (
+        {widget.callMode === "rcapp" ? (
           <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
-            <p className="font-medium text-foreground mb-1">Browser Call — audio through your computer</p>
-            <p>1. Click Call — audio connects directly through your browser</p>
-            <p>2. Use your computer's microphone and speakers</p>
-            <p>3. No phone bridge needed — direct WebRTC connection</p>
-            {widget.micPermission === "denied" && (
-              <p className="text-red-500 mt-2 font-medium">⚠ Microphone access denied. Please allow mic access in your browser settings.</p>
-            )}
-            {widget.micPermission === "prompt" && (
-              <p className="text-yellow-500 mt-2">Your browser will ask for microphone access when you place a call.</p>
-            )}
+            <p className="font-medium text-foreground mb-1">RingCentral App — opens your RC desktop or web app</p>
+            <p>1. Click Call — RingCentral app opens with the number</p>
+            <p>2. Audio is handled by the RingCentral app (no browser audio issues)</p>
+            <p>3. Recording and call logging happen automatically via MIRODATA</p>
           </div>
         ) : (
           <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
             <p className="font-medium text-red-400 mb-1">⚠ RingOut — Not Supported</p>
             <p className="text-red-400/80">Your current RingCentral numbers do not support RingOut calling.</p>
-            <p className="mt-1">Please switch to <strong>Browser Call</strong> mode to make calls.</p>
+            <p className="mt-1">Please switch to <strong>RingCentral App</strong> mode to make calls.</p>
           </div>
         )}
 
         <div>
           <Label>
-            {widget.callMode === "widget"
-              ? <>Caller ID / Fallback Number <span className="text-xs text-muted-foreground font-normal">(used if browser call unavailable)</span></>
+            {widget.callMode === "rcapp"
+              ? <>Caller ID <span className="text-xs text-muted-foreground font-normal">(what recipient sees)</span></>
               : <>From Number <span className="text-xs text-muted-foreground font-normal">(your phone that rings first)</span></>
             }
           </Label>
@@ -995,7 +983,7 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
 
         {widget.callMode === "ringout" && (
         <div>
-          <Label>Caller ID <span className="text-xs text-muted-foreground font-normal">(optional — what recipient sees)</span></Label>
+          <Label>Caller ID Override <span className="text-xs text-muted-foreground font-normal">(optional — what recipient sees)</span></Label>
           {phoneNumbers.length > 0 ? (
             <Select value={callerId} onValueChange={setCallerId}>
               <SelectTrigger data-testid="select-dialer-callerid">
@@ -1097,73 +1085,27 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
           </div>
         )}
 
-        {widget.widgetError && (
-          <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-xs text-red-400" data-testid="text-widget-error">
-            {widget.widgetError}
-          </div>
-        )}
-
-        {widget.callMode === "widget" && widget.activeWidgetCall && (
-          <div className={`rounded-lg border p-3 space-y-1 text-xs ${
-            widget.activeWidgetCall.telephonyStatus === "CallConnected" ? "border-green-500/30 bg-green-500/5" : "border-primary/30 bg-primary/5"
-          }`} data-testid="text-widget-call-status">
-            <div className="flex items-center gap-2">
-              {widget.activeWidgetCall.telephonyStatus === "CallConnected" ? (
-                <Phone className="w-3.5 h-3.5 text-green-500" />
-              ) : (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
-              )}
-              <span className="font-medium">{widget.activeWidgetCall.telephonyStatus === "CallConnected" ? "Connected" : widget.activeWidgetCall.telephonyStatus || "Dialing..."}</span>
-            </div>
-            {widget.activeWidgetCall.toNumber && (
-              <div className="text-muted-foreground">To: {widget.activeWidgetCall.toNumber}</div>
-            )}
-            <div className="flex gap-1 pt-1">
-              <Button variant="destructive" size="sm" onClick={() => widget.hangup()} className="h-7 text-xs" data-testid="button-widget-end-call">
-                <PhoneOff className="w-3 h-3 mr-1" /> End
-              </Button>
-            </div>
-          </div>
-        )}
-
         <Button
           className="w-full"
           onClick={() => {
-            if (widget.callMode === "widget") {
-              if (widget.micPermission === "denied") {
-                toast({ title: "Microphone blocked", description: "Please allow microphone access in your browser settings.", variant: "destructive" });
-                return;
-              }
-              if (!widget.isLoggedIn || !widget.widgetReady) {
-                toast({
-                  title: "Browser phone not ready",
-                  description: widget.widgetAuthFailed
-                    ? "Browser calling could not authenticate. Please check debug panel for details."
-                    : "Browser phone is still connecting. Please wait a moment.",
-                  variant: "destructive",
-                });
-                return;
-              }
+            if (widget.callMode === "rcapp") {
               widget.dial(toNumber);
+              toast({ title: "Opening RingCentral", description: "Launching call in RingCentral app. Call monitoring active." });
             } else {
               toast({
                 title: "RingOut not supported",
-                description: "Your numbers do not support RingOut. Please switch to Browser Call mode.",
+                description: "Your numbers do not support RingOut. Please switch to RingCentral App mode.",
                 variant: "destructive",
               });
             }
           }}
-          disabled={!toNumber || !!callStatus || !!widget.activeWidgetCall || (widget.callMode === "widget" && !widget.isLoggedIn) || widget.callMode === "ringout"}
+          disabled={!toNumber || !!callStatus || widget.callMode === "ringout"}
           data-testid="button-make-call"
         >
-          <Phone className="w-4 h-4 mr-2" />
+          <ExternalLink className="w-4 h-4 mr-2" />
           {widget.callMode === "ringout"
             ? "RingOut Not Supported"
-            : widget.isLoggedIn
-              ? "Browser Call"
-              : widget.widgetAuthFailed
-                ? "Browser Call Unavailable"
-                : "Connecting..."}
+            : "Call via RingCentral App"}
         </Button>
 
         <button
@@ -1217,44 +1159,25 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
           </div>
         )}
 
-        {showDebug && !callDebug && widget.callMode === "ringout" && (
-          <div className="border border-zinc-800 rounded-md p-3 text-xs text-muted-foreground text-center">
-            Place a RingOut call to see debug info
-          </div>
-        )}
-
         {showDebug && (
           <div className="border border-zinc-800 rounded-md p-3 text-xs font-mono space-y-2 bg-zinc-950" data-testid="card-widget-debug">
             <div className="flex items-center gap-2 text-muted-foreground">
               <Bug className="w-3 h-3" />
-              <span className="font-sans font-medium">Widget & Audio Debug</span>
+              <span className="font-sans font-medium">Call Debug</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <div><span className="text-muted-foreground">Call Mode: </span><span>{widget.callMode}</span></div>
-              <div><span className="text-muted-foreground">Widget: </span><span className={widget.widgetReady ? "text-green-500" : "text-yellow-500"}>{widget.widgetReady ? "Ready" : "Loading"}</span></div>
-              <div><span className="text-muted-foreground">Logged In: </span><span className={widget.isLoggedIn ? "text-green-500" : "text-red-500"}>{widget.isLoggedIn ? "Yes" : "No"}</span></div>
-              <div><span className="text-muted-foreground">Mic: </span><span className={widget.micPermission === "granted" ? "text-green-500" : widget.micPermission === "denied" ? "text-red-500" : "text-yellow-500"}>{widget.micPermission}</span></div>
-              <div><span className="text-muted-foreground">WebPhone: </span><span className={widget.webPhoneStatus === "connected" ? "text-green-500" : widget.webPhoneStatus === "connecting" ? "text-yellow-500" : widget.webPhoneStatus === "disconnected" || widget.webPhoneStatus === "failed" ? "text-red-500" : "text-muted-foreground"}>{widget.webPhoneStatus}</span></div>
+              <div><span className="text-muted-foreground">Call Mode: </span><span>{widget.callMode === "rcapp" ? "RingCentral App" : "RingOut"}</span></div>
+              <div><span className="text-muted-foreground">RC Connected: </span><span className={widget.rcConnected ? "text-green-500" : "text-red-500"}>{widget.rcConnected ? "Yes" : "No"}</span></div>
               <div><span className="text-muted-foreground">RingOut: </span><span className="text-red-500">Not Supported</span></div>
             </div>
             {widget.widgetEvents.length > 0 && (
               <div className="border-t border-zinc-800 pt-2 space-y-0.5 max-h-32 overflow-y-auto">
-                <span className="text-muted-foreground font-sans text-[10px]">Widget Events:</span>
+                <span className="text-muted-foreground font-sans text-[10px]">Events:</span>
                 {widget.widgetEvents.map((ev, i) => (
                   <div key={i} className="text-[10px] text-muted-foreground">{ev}</div>
                 ))}
               </div>
             )}
-            <div className="border-t border-zinc-800 pt-2">
-              <span className="text-muted-foreground font-sans text-[10px]">No-Audio Checklist:</span>
-              <div className="space-y-0.5 mt-1">
-                <div className="text-[10px]">{widget.micPermission === "granted" ? "✅" : "❌"} Microphone permitted</div>
-                <div className="text-[10px]">{widget.isLoggedIn ? "✅" : "❌"} Widget authenticated</div>
-                <div className="text-[10px]">{widget.widgetReady ? "✅" : "❌"} Widget loaded</div>
-                <div className="text-[10px]">{widget.webPhoneStatus === "connected" ? "✅" : widget.webPhoneStatus === "connecting" ? "⏳" : "❌"} WebPhone SIP registered</div>
-                <div className="text-[10px]">{typeof window !== "undefined" && window.RTCPeerConnection ? "✅" : "❌"} Browser supports WebRTC</div>
-              </div>
-            </div>
           </div>
         )}
       </CardContent>

@@ -4,9 +4,8 @@ import { apiRequest } from "@/lib/queryClient";
 import { useSSE } from "@/hooks/use-sse";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
-import { useRcWidget } from "@/lib/rc-widget";
 import { Button } from "@/components/ui/button";
-import { Phone, PhoneOff, Pause, Play, MicOff, Mic, Loader2, Timer, Circle, AlertTriangle, Wrench, Globe } from "lucide-react";
+import { Phone, PhoneOff, Pause, Play, MicOff, Mic, Loader2, Timer, Circle, AlertTriangle, Wrench } from "lucide-react";
 
 type ActiveCallState = {
   telephonySessionId: string;
@@ -34,7 +33,6 @@ function formatDuration(ms: number): string {
 export function ActiveCallBar() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
-  const widget = useRcWidget();
   const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null);
   const [callDuration, setCallDuration] = useState(0);
   const [holdPending, setHoldPending] = useState(false);
@@ -58,11 +56,8 @@ export function ActiveCallBar() {
       .catch(() => {});
   }, [status?.connected]);
 
-  const widgetCall = widget.activeWidgetCall;
-  const widgetConnectedAt = widgetCall?.startTime || null;
-
   useEffect(() => {
-    const connectedAt = activeCall?.connectedAt || (widgetCall?.telephonyStatus === "CallConnected" ? widgetConnectedAt : null);
+    const connectedAt = activeCall?.connectedAt;
     if (connectedAt) {
       if (durationRef.current) clearInterval(durationRef.current);
       durationRef.current = setInterval(() => {
@@ -73,7 +68,7 @@ export function ActiveCallBar() {
       setCallDuration(0);
     }
     return () => { if (durationRef.current) clearInterval(durationRef.current); };
-  }, [activeCall?.connectedAt, widgetCall?.telephonyStatus, widgetConnectedAt]);
+  }, [activeCall?.connectedAt]);
 
   const handleCallState = useCallback((data: any) => {
     if (!data?.telephonySessionId) return;
@@ -86,98 +81,16 @@ export function ActiveCallBar() {
 
   useSSE({ rc_call_state: handleCallState });
 
-  const hasWidgetCall = !!widgetCall;
-  const hasRingOutCall = !!activeCall;
+  if (!activeCall) return null;
 
-  if (!hasWidgetCall && !hasRingOutCall) return null;
-
-  if (hasWidgetCall) {
-    const wStatus = widgetCall.telephonyStatus || "Unknown";
-    const isWConnected = wStatus === "CallConnected";
-    const statusText = widgetCall.onHold ? "On Hold" :
-      isWConnected ? "Connected" :
-      wStatus === "Ringing" ? "Ringing..." :
-      wStatus === "Dialing" ? "Dialing..." :
-      wStatus;
-
-    return (
-      <div
-        className="w-full bg-blue-600 text-white px-4 py-2 flex items-center justify-between cursor-pointer shrink-0"
-        onClick={() => setLocation("/ringcentral")}
-        data-testid="active-call-bar"
-      >
-        <div className="flex items-center gap-3">
-          {widgetCall.onHold ? (
-            <Pause className="w-4 h-4 animate-pulse" />
-          ) : (
-            <Phone className="w-4 h-4 animate-pulse" />
-          )}
-          <span className="text-xs bg-blue-500/50 px-1.5 py-0.5 rounded flex items-center gap-1">
-            <Globe className="w-3 h-3" /> Browser
-          </span>
-          <span className="text-sm font-medium">
-            {statusText} · {widgetCall.toNumber || "Unknown"}
-          </span>
-          {widgetCall.recordingActive && (
-            <span className="text-xs flex items-center gap-1 bg-red-500/30 px-1.5 py-0.5 rounded" data-testid="callbar-recording-indicator">
-              <Circle className="w-2 h-2 fill-red-400 text-red-400" />
-              REC
-            </span>
-          )}
-          {widgetCall.muted && (
-            <span className="text-xs bg-white/20 px-1.5 py-0.5 rounded">Muted</span>
-          )}
-          {isWConnected && callDuration > 0 && (
-            <span className="text-xs flex items-center gap-1 opacity-80">
-              <Timer className="w-3 h-3" />
-              {formatDuration(callDuration)}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-          {isWConnected && (
-            <>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="text-white"
-                onClick={() => widgetCall.muted ? widget.unmute() : widget.mute()}
-                data-testid="callbar-mute"
-              >
-                {widgetCall.muted ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="text-white"
-                onClick={() => widgetCall.onHold ? widget.unhold() : widget.hold()}
-                data-testid="callbar-hold"
-              >
-                {widgetCall.onHold ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-              </Button>
-            </>
-          )}
-          <Button
-            variant="destructive"
-            size="icon"
-            onClick={() => widget.hangup()}
-            data-testid="callbar-hangup"
-          >
-            <PhoneOff className="w-3.5 h-3.5" />
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  const isConnected = activeCall!.status === "Answered" || activeCall!.status === "Hold";
-  const displayNumber = activeCall!.direction === "Outbound" ? activeCall!.toNumber : activeCall!.fromNumber;
-  const hasMediaWarning = !!activeCall!.mediaWarning;
-  const statusText = activeCall!.onHold ? "On Hold" :
-    activeCall!.status === "Answered" ? "Connected" :
-    activeCall!.status === "Proceeding" ? "Ringing..." :
-    activeCall!.status === "Setup" ? "Setting up..." :
-    activeCall!.status;
+  const isConnected = activeCall.status === "Answered" || activeCall.status === "Hold";
+  const displayNumber = activeCall.direction === "Outbound" ? activeCall.toNumber : activeCall.fromNumber;
+  const hasMediaWarning = !!activeCall.mediaWarning;
+  const statusText = activeCall.onHold ? "On Hold" :
+    activeCall.status === "Answered" ? "Connected" :
+    activeCall.status === "Proceeding" ? "Ringing..." :
+    activeCall.status === "Setup" ? "Setting up..." :
+    activeCall.status;
 
   const barBg = hasMediaWarning ? "bg-yellow-600" : "bg-green-600";
 
@@ -188,7 +101,7 @@ export function ActiveCallBar() {
       data-testid="active-call-bar"
     >
       <div className="flex items-center gap-3">
-        {activeCall!.onHold ? (
+        {activeCall.onHold ? (
           <Pause className="w-4 h-4 animate-pulse" />
         ) : hasMediaWarning ? (
           <AlertTriangle className="w-4 h-4 animate-pulse" />
@@ -198,13 +111,13 @@ export function ActiveCallBar() {
         <span className="text-sm font-medium">
           {statusText} · {displayNumber || "Unknown"}
         </span>
-        {activeCall!.recordingActive && (
+        {activeCall.recordingActive && (
           <span className="text-xs flex items-center gap-1 bg-red-500/30 px-1.5 py-0.5 rounded" data-testid="callbar-recording-indicator">
             <Circle className="w-2 h-2 fill-red-400 text-red-400" />
             REC
           </span>
         )}
-        {activeCall!.muted && (
+        {activeCall.muted && (
           <span className="text-xs bg-white/20 px-1.5 py-0.5 rounded">Muted</span>
         )}
         {isConnected && callDuration > 0 && (
@@ -215,7 +128,7 @@ export function ActiveCallBar() {
         )}
         {hasMediaWarning && (
           <span className="text-xs bg-yellow-800/50 px-1.5 py-0.5 rounded max-w-[200px] truncate" data-testid="callbar-media-warning">
-            {activeCall!.mediaWarning}
+            {activeCall.mediaWarning}
           </span>
         )}
       </div>
@@ -228,7 +141,7 @@ export function ActiveCallBar() {
             onClick={async () => {
               setRecoverPending(true);
               try {
-                const res = await apiRequest("POST", `/api/ringcentral/call-control/${activeCall!.telephonySessionId}/recover`);
+                const res = await apiRequest("POST", `/api/ringcentral/call-control/${activeCall.telephonySessionId}/recover`);
                 const result = await res.json();
                 toast({
                   title: result.success ? "Recovery attempted" : "Recovery failed",
@@ -260,8 +173,8 @@ export function ActiveCallBar() {
               onClick={async () => {
                 setHoldPending(true);
                 try {
-                  const action = activeCall!.onHold ? "unhold" : "hold";
-                  await apiRequest("POST", `/api/ringcentral/call-control/${activeCall!.telephonySessionId}/${action}`);
+                  const action = activeCall.onHold ? "unhold" : "hold";
+                  await apiRequest("POST", `/api/ringcentral/call-control/${activeCall.telephonySessionId}/${action}`);
                   setActiveCall(prev => prev ? { ...prev, onHold: !prev.onHold } : null);
                 } catch (err: any) {
                   toast({ title: "Hold failed", description: err.message, variant: "destructive" });
@@ -273,7 +186,7 @@ export function ActiveCallBar() {
               data-testid="callbar-hold"
             >
               {holdPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> :
-                activeCall!.onHold ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                activeCall.onHold ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
             </Button>
             <Button
               variant="ghost"
@@ -282,8 +195,8 @@ export function ActiveCallBar() {
               onClick={async () => {
                 setMutePending(true);
                 try {
-                  const action = activeCall!.muted ? "unmute" : "mute";
-                  await apiRequest("POST", `/api/ringcentral/call-control/${activeCall!.telephonySessionId}/${action}`);
+                  const action = activeCall.muted ? "unmute" : "mute";
+                  await apiRequest("POST", `/api/ringcentral/call-control/${activeCall.telephonySessionId}/${action}`);
                   setActiveCall(prev => prev ? { ...prev, muted: !prev.muted } : null);
                 } catch (err: any) {
                   toast({ title: "Mute failed", description: err.message, variant: "destructive" });
@@ -295,7 +208,7 @@ export function ActiveCallBar() {
               data-testid="callbar-mute"
             >
               {mutePending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> :
-                activeCall!.muted ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+                activeCall.muted ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
             </Button>
           </>
         )}
@@ -304,7 +217,7 @@ export function ActiveCallBar() {
           size="icon"
           onClick={async () => {
             try {
-              await apiRequest("POST", `/api/ringcentral/call-control/${activeCall!.telephonySessionId}/hangup`);
+              await apiRequest("POST", `/api/ringcentral/call-control/${activeCall.telephonySessionId}/hangup`);
               setActiveCall(null);
             } catch (err: any) {
               toast({ title: "Hangup failed", description: err.message, variant: "destructive" });

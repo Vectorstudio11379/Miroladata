@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Phone, MessageSquare, Loader2 } from "lucide-react";
+import { Phone, MessageSquare, Loader2, ExternalLink } from "lucide-react";
 
 type RCStatus = { connected: boolean };
 type RCPhoneNumber = { phoneNumber: string; usageType: string; type: string };
@@ -52,30 +52,26 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
   });
 
   const handleCall = () => {
-    if (!widget.isLoggedIn || !widget.widgetReady) {
+    if (!widget.rcConnected) {
       toast({
-        title: "Browser phone not ready",
-        description: widget.widgetAuthFailed
-          ? "Browser calling could not authenticate. Please check the RingCentral page for details."
-          : "Browser phone is still connecting. Please try again in a moment.",
+        title: "RingCentral not connected",
+        description: "Please connect RingCentral from the settings page first.",
         variant: "destructive",
       });
       return;
     }
     const success = widget.dial(phoneNumber);
     if (success) {
-      toast({ title: "Browser call initiated", description: `Calling ${contactName || phoneNumber} via browser` });
+      toast({ title: "Opening RingCentral", description: `Launching call to ${contactName || phoneNumber} in RingCentral app` });
       setOpen(false);
     } else {
-      toast({ title: "Call failed", description: "Could not initiate browser call. Please try from the RingCentral page.", variant: "destructive" });
+      toast({ title: "Call failed", description: "Could not open RingCentral app.", variant: "destructive" });
     }
   };
 
   if (!status?.connected) {
     return null;
   }
-
-  const browserReady = widget.isLoggedIn && widget.widgetReady;
 
   return (
     <>
@@ -114,23 +110,15 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
                 Calling: <span className="font-mono font-medium text-foreground">{phoneNumber}</span>
               </div>
               <div className="text-xs text-muted-foreground bg-muted/50 rounded p-2">
-                {browserReady
-                  ? "Audio will connect through your browser — no phone needed."
-                  : widget.widgetAuthFailed
-                    ? "Browser phone could not authenticate. Please check the RingCentral page."
-                    : "Browser phone is connecting... Please wait a moment."}
+                Opens RingCentral app to make the call. Recording and call logging happen automatically.
               </div>
-              {widget.micPermission === "denied" && (
-                <p className="text-xs text-red-500 font-medium">⚠ Microphone access denied. Please allow mic access in your browser settings.</p>
-              )}
               <Button
                 className="w-full"
                 onClick={handleCall}
-                disabled={!browserReady}
                 data-testid="button-initiate-call"
               >
-                <Phone className="w-4 h-4 mr-2" />
-                {browserReady ? "Browser Call" : widget.widgetAuthFailed ? "Browser Call Unavailable" : "Connecting..."}
+                <ExternalLink className="w-4 h-4 mr-2" />
+                Call via RingCentral App
               </Button>
             </TabsContent>
 

@@ -49,7 +49,6 @@ import PreferencesPage from "@/pages/preferences";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ActiveCallBar } from "@/components/active-call-bar";
 import { RcWidgetProvider } from "@/lib/rc-widget";
-import { RcWidgetFloatingIndicator } from "@/components/rc-widget-ui";
 
 function ChangeUsernameScreen() {
   const [newUsername, setNewUsername] = useState("");
@@ -223,7 +222,6 @@ function AuthenticatedLayout() {
         </div>
       </div>
     </SidebarProvider>
-    <RcWidgetFloatingIndicator />
     </RcWidgetProvider>
   );
 }
