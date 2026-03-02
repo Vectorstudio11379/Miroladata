@@ -1,0 +1,76 @@
+You are a senior real-time communications engineer specializing in RingCentral browser calling.
+
+My app still cannot complete calls: calls initiate, recipients get called, but audio never connects and the UI is stuck on “Connecting”.
+
+Your task is to fix outbound calling permanently.
+
+Platform:
+- Frontend: React
+- Backend: Node.js + Express
+- Host: Replit
+- Provider: RingCentral
+
+NON-NEGOTIABLE REQUIREMENTS
+
+1) DO NOT PLACE A CALL UNLESS AUDIO IS READY
+- Before creating any call, verify:
+  - microphone permission granted
+  - audio input device available
+  - audio output device available
+- Initialize browser softphone (WebRTC or embedded RingCentral web softphone).
+- Block the call button until media is attached.
+
+2) REMOVE ALL BRIDGE CALLS
+- Delete any RingOut / PSTN bridge logic.
+- Calls must be browser-based only (WebRTC or embedded softphone).
+- No “Answer your RingCentral phone to connect…” flows.
+
+3) VALID FROM NUMBER ENFORCEMENT
+- Fetch valid from-numbers for the authenticated extension.
+- Require user to select a default from-number.
+- Validate the number is voice-enabled.
+- Abort calls with a clear UI error if no valid from-number exists.
+
+4) MEDIA ATTACH GUARANTEE
+- Attach audio tracks to HTMLAudioElement.
+- Wait for “media-connected” state before dialing.
+- If media does not attach within 5 seconds:
+  - cancel call creation
+  - surface a clear error to UI
+  - do NOT ring the recipient
+
+5) CALL STATE + UI
+- Show:
+  - Idle → Dialing → Ringing → Connected → Ended
+- Only show “Connected” after media is flowing.
+- Display a real-time audio-level indicator to confirm mic is live.
+
+6) DEBUG MODE
+- Add a /debug/audio endpoint:
+  - tests mic
+  - tests speakers
+  - tests RingCentral softphone readiness
+- Add verbose logging:
+  - call session ID
+  - media attach state
+  - from-number validation
+  - API errors
+
+7) FAIL FAST IF PLAN DOESN’T SUPPORT BROWSER CALLING
+- Detect if the RingCentral account does not support web softphone/WebRTC.
+- If unsupported:
+  - block calling
+  - explain the exact limitation in UI
+  - provide the embedded softphone popup fallback
+
+DELIVERABLES
+- Full backend code
+- Full frontend code
+- Media attach logic
+- Call flow rewrite
+- Token refresh logic
+- Webhook handling
+- Step-by-step setup
+- A definitive troubleshooting checklist
+
+Output only runnable production-ready code and setup steps.
