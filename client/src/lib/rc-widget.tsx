@@ -224,7 +224,7 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
     addEvent("Loading RingCentral Embeddable Widget...");
 
     const script = document.createElement("script");
-    script.src = `https://apps.ringcentral.com/integration/ringcentral-embeddable/latest/adapter.js?clientId=${tokenData.clientId}&appServer=${encodeURIComponent(tokenData.appServer)}&disableLoginPopup=1&defaultDirection=0&disableMinimize=1&newAdapterUI=1`;
+    script.src = `https://apps.ringcentral.com/integration/ringcentral-embeddable/latest/adapter.js?clientId=${tokenData.clientId}&appServer=${encodeURIComponent(tokenData.appServer)}&disableLoginPopup=1&defaultDirection=0&closed=1`;
     script.async = true;
     script.id = "rc-widget-adapter-script";
     document.body.appendChild(script);
@@ -415,8 +415,26 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
         height: 1px !important;
         opacity: 0 !important;
         pointer-events: none !important;
+        z-index: -9999 !important;
       }
-      .rc-widget-toggle {
+      [id*="rc-widget"]:not(#rc-widget-adapter-frame),
+      [class*="rc-widget"],
+      .rc-widget-toggle,
+      #rc-widget-adapter-frame-container {
+        position: fixed !important;
+        left: -9999px !important;
+        top: -9999px !important;
+        width: 0 !important;
+        height: 0 !important;
+        max-width: 0 !important;
+        max-height: 0 !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+        overflow: hidden !important;
+        clip: rect(0, 0, 0, 0) !important;
+        clip-path: inset(50%) !important;
+        z-index: -9999 !important;
+        visibility: hidden !important;
         display: none !important;
       }
     `;
