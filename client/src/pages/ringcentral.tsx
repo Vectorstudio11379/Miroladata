@@ -3,6 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useSSE } from "@/hooks/use-sse";
+import { useRcWidget } from "@/lib/rc-widget";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -582,6 +583,7 @@ function formatDuration(ms: number): string {
 
 function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneNumbers: RCPhoneNumber[] }) {
   const { toast } = useToast();
+  const widget = useRcWidget();
   const [fromNumber, setFromNumber] = useState(defaultNumber);
   const [callerId, setCallerId] = useState("");
   const [toNumber, setToNumber] = useState("");
@@ -844,13 +846,63 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
-          <p className="font-medium text-foreground mb-1">How RingOut works:</p>
-          <p>1. Click Call — RingCentral rings your phone (From Number) first</p>
-          <p>2. Answer your phone — it will automatically connect to the destination</p>
-          <p>3. The call is recorded if your RingCentral account has recording enabled</p>
+        <div className="flex items-center gap-2 p-2 bg-muted/30 rounded-lg">
+          <Label className="text-xs shrink-0">Call Mode:</Label>
+          <div className="flex gap-1">
+            <button
+              onClick={() => widget.setCallMode("widget")}
+              className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
+                widget.callMode === "widget"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground hover:text-foreground"
+              }`}
+              data-testid="button-mode-browser"
+            >
+              🖥️ Browser Call
+            </button>
+            <button
+              onClick={() => widget.setCallMode("ringout")}
+              className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
+                widget.callMode === "ringout"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground hover:text-foreground"
+              }`}
+              data-testid="button-mode-ringout"
+            >
+              📱 RingOut
+            </button>
+          </div>
+          {widget.callMode === "widget" && !widget.isLoggedIn && (
+            <span className="text-[10px] text-yellow-500 ml-auto">Widget loading...</span>
+          )}
+          {widget.callMode === "widget" && widget.isLoggedIn && (
+            <span className="text-[10px] text-green-500 ml-auto">Ready</span>
+          )}
         </div>
 
+        {widget.callMode === "widget" ? (
+          <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
+            <p className="font-medium text-foreground mb-1">Browser Call — audio through your computer</p>
+            <p>1. Click Call — audio connects directly through your browser</p>
+            <p>2. Use your computer's microphone and speakers</p>
+            <p>3. No phone bridge needed — direct WebRTC connection</p>
+            {widget.micPermission === "denied" && (
+              <p className="text-red-500 mt-2 font-medium">⚠ Microphone access denied. Please allow mic access in your browser settings.</p>
+            )}
+            {widget.micPermission === "prompt" && (
+              <p className="text-yellow-500 mt-2">Your browser will ask for microphone access when you place a call.</p>
+            )}
+          </div>
+        ) : (
+          <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
+            <p className="font-medium text-foreground mb-1">RingOut — bridges via your phone</p>
+            <p>1. Click Call — RingCentral rings your phone (From Number) first</p>
+            <p>2. Answer your phone — it will connect to the destination</p>
+            <p className="text-yellow-500 mt-1">⚠ If your From Number routes to a queue/IVR, the recipient may hear hold music.</p>
+          </div>
+        )}
+
+        {widget.callMode === "ringout" && (
         <div>
           <Label>From Number <span className="text-xs text-muted-foreground font-normal">(your phone that rings first)</span></Label>
           {phoneNumbers.length > 0 ? (
@@ -897,6 +949,8 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
             </p>
           )}
         </div>
+        )}
+
         <div>
           <Label>To Number</Label>
           <Input
@@ -908,6 +962,7 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
           />
         </div>
 
+        {widget.callMode === "ringout" && (
         <div>
           <Label>Caller ID <span className="text-xs text-muted-foreground font-normal">(optional — what recipient sees)</span></Label>
           {phoneNumbers.length > 0 ? (
@@ -934,6 +989,7 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
             />
           )}
         </div>
+        )}
 
         {callStatus && (
           <div className={`rounded-lg border p-4 space-y-3 ${
@@ -1010,10 +1066,53 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
           </div>
         )}
 
+        {widget.widgetError && (
+          <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-xs text-red-400" data-testid="text-widget-error">
+            {widget.widgetError}
+          </div>
+        )}
+
+        {widget.callMode === "widget" && widget.activeWidgetCall && (
+          <div className={`rounded-lg border p-3 space-y-1 text-xs ${
+            widget.activeWidgetCall.telephonyStatus === "CallConnected" ? "border-green-500/30 bg-green-500/5" : "border-primary/30 bg-primary/5"
+          }`} data-testid="text-widget-call-status">
+            <div className="flex items-center gap-2">
+              {widget.activeWidgetCall.telephonyStatus === "CallConnected" ? (
+                <Phone className="w-3.5 h-3.5 text-green-500" />
+              ) : (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+              )}
+              <span className="font-medium">{widget.activeWidgetCall.telephonyStatus === "CallConnected" ? "Connected" : widget.activeWidgetCall.telephonyStatus || "Dialing..."}</span>
+            </div>
+            {widget.activeWidgetCall.toNumber && (
+              <div className="text-muted-foreground">To: {widget.activeWidgetCall.toNumber}</div>
+            )}
+            <div className="flex gap-1 pt-1">
+              <Button variant="destructive" size="sm" onClick={() => widget.hangup()} className="h-7 text-xs" data-testid="button-widget-end-call">
+                <PhoneOff className="w-3 h-3 mr-1" /> End
+              </Button>
+            </div>
+          </div>
+        )}
+
         <Button
           className="w-full"
-          onClick={() => callMutation.mutate()}
-          disabled={!toNumber || callMutation.isPending || !!callStatus}
+          onClick={() => {
+            if (widget.callMode === "widget") {
+              if (widget.micPermission === "denied") {
+                toast({ title: "Microphone blocked", description: "Please allow microphone access in your browser settings.", variant: "destructive" });
+                return;
+              }
+              const success = widget.dial(toNumber);
+              if (!success) {
+                toast({ title: "Browser phone not ready — using RingOut", description: "Falling back to phone bridge mode.", variant: "default" });
+                callMutation.mutate();
+              }
+            } else {
+              callMutation.mutate();
+            }
+          }}
+          disabled={!toNumber || callMutation.isPending || !!callStatus || !!widget.activeWidgetCall}
           data-testid="button-make-call"
         >
           {callMutation.isPending ? (
@@ -1021,7 +1120,7 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
           ) : (
             <Phone className="w-4 h-4 mr-2" />
           )}
-          {callMutation.isPending ? "Initiating..." : "Call"}
+          {callMutation.isPending ? "Initiating..." : widget.callMode === "widget" ? "Browser Call" : "Call via RingOut"}
         </Button>
 
         <button
@@ -1075,9 +1174,41 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
           </div>
         )}
 
-        {showDebug && !callDebug && (
+        {showDebug && !callDebug && widget.callMode === "ringout" && (
           <div className="border border-zinc-800 rounded-md p-3 text-xs text-muted-foreground text-center">
-            Place a call to see debug info
+            Place a RingOut call to see debug info
+          </div>
+        )}
+
+        {showDebug && (
+          <div className="border border-zinc-800 rounded-md p-3 text-xs font-mono space-y-2 bg-zinc-950" data-testid="card-widget-debug">
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <Bug className="w-3 h-3" />
+              <span className="font-sans font-medium">Widget & Audio Debug</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div><span className="text-muted-foreground">Call Mode: </span><span>{widget.callMode}</span></div>
+              <div><span className="text-muted-foreground">Widget: </span><span className={widget.widgetReady ? "text-green-500" : "text-yellow-500"}>{widget.widgetReady ? "Ready" : "Loading"}</span></div>
+              <div><span className="text-muted-foreground">Logged In: </span><span className={widget.isLoggedIn ? "text-green-500" : "text-red-500"}>{widget.isLoggedIn ? "Yes" : "No"}</span></div>
+              <div><span className="text-muted-foreground">Mic: </span><span className={widget.micPermission === "granted" ? "text-green-500" : widget.micPermission === "denied" ? "text-red-500" : "text-yellow-500"}>{widget.micPermission}</span></div>
+            </div>
+            {widget.widgetEvents.length > 0 && (
+              <div className="border-t border-zinc-800 pt-2 space-y-0.5 max-h-32 overflow-y-auto">
+                <span className="text-muted-foreground font-sans text-[10px]">Widget Events:</span>
+                {widget.widgetEvents.map((ev, i) => (
+                  <div key={i} className="text-[10px] text-muted-foreground">{ev}</div>
+                ))}
+              </div>
+            )}
+            <div className="border-t border-zinc-800 pt-2">
+              <span className="text-muted-foreground font-sans text-[10px]">No-Audio Checklist:</span>
+              <div className="space-y-0.5 mt-1">
+                <div className="text-[10px]">{widget.micPermission === "granted" ? "✅" : "❌"} Microphone permitted</div>
+                <div className="text-[10px]">{widget.isLoggedIn ? "✅" : "❌"} Widget authenticated</div>
+                <div className="text-[10px]">{widget.widgetReady ? "✅" : "❌"} Widget loaded</div>
+                <div className="text-[10px]">{typeof window !== "undefined" && window.RTCPeerConnection ? "✅" : "❌"} Browser supports WebRTC</div>
+              </div>
+            </div>
           </div>
         )}
       </CardContent>

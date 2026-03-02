@@ -8651,6 +8651,57 @@ ${signature}`;
     }
   });
 
+  app.get("/api/ringcentral/widget-token", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const accessToken = await rcModule.getValidToken(req.session.userId!);
+      const [token] = await db
+        .select({ expiresAt: ringcentralTokens.expiresAt })
+        .from(ringcentralTokens)
+        .where(eq(ringcentralTokens.userId, req.session.userId!));
+      const expiresIn = token ? Math.max(0, Math.floor((token.expiresAt.getTime() - Date.now()) / 1000)) : 0;
+      res.json({
+        accessToken,
+        expiresIn,
+        appServer: process.env.RINGCENTRAL_SERVER_URL || "https://platform.ringcentral.com",
+        clientId: process.env.RINGCENTRAL_CLIENT_ID || "",
+      });
+    } catch (err: any) {
+      res.status(401).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/debug/audio", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user || user.role !== "admin") {
+        return res.status(403).json({ message: "Admin only" });
+      }
+      let serviceFeatures: any[] = [];
+      try {
+        const extData = await rcModule.makeApiCall(req.session.userId!, "GET", "/account/~/extension/~");
+        serviceFeatures = extData?.serviceFeatures || [];
+      } catch {}
+      const voipCalling = serviceFeatures.find((f: any) => f.featureName === "VoipCalling");
+      const webPhone = serviceFeatures.find((f: any) => f.featureName === "WebPhone");
+
+      const [token] = await db
+        .select()
+        .from(ringcentralTokens)
+        .where(eq(ringcentralTokens.userId, req.session.userId!));
+
+      res.json({
+        voipCallingEnabled: voipCalling?.enabled || false,
+        webPhoneEnabled: webPhone?.enabled || false,
+        tokenValid: !!token && !token.needsReauth && token.expiresAt.getTime() > Date.now(),
+        tokenExpiry: token?.expiresAt?.toISOString() || null,
+        widgetTokenEndpoint: "/api/ringcentral/widget-token",
+        callMode: "widget-primary-ringout-fallback",
+      });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/ringcentral/auth-url", requireAuth, async (req: Request, res: Response) => {
     try {
       const origin = req.query.origin as string;

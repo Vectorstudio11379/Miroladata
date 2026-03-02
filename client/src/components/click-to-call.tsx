@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useRcWidget } from "@/lib/rc-widget";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -19,6 +20,7 @@ interface ClickToCallProps {
 
 export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
   const { toast } = useToast();
+  const widget = useRcWidget();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState("call");
   const [smsText, setSmsText] = useState("");
@@ -64,9 +66,24 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
     onError: (err: Error) => toast({ title: "SMS failed", description: err.message, variant: "destructive" }),
   });
 
+  const handleCall = () => {
+    if (widget.callMode === "widget") {
+      const success = widget.dial(phoneNumber);
+      if (success) {
+        toast({ title: "Browser call initiated", description: `Calling ${contactName || phoneNumber} via browser` });
+        setOpen(false);
+        return;
+      }
+      toast({ title: "Browser phone not ready", description: "Falling back to RingOut phone bridge." });
+    }
+    callMutation.mutate();
+  };
+
   if (!status?.connected) {
     return null;
   }
+
+  const usesBrowserCall = widget.isLoggedIn && widget.callMode === "widget";
 
   return (
     <>
@@ -105,9 +122,11 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
                 Calling: <span className="font-mono font-medium text-foreground">{phoneNumber}</span>
               </div>
               <div className="text-xs text-muted-foreground bg-muted/50 rounded p-2">
-                Your RingCentral phone will ring first. Answer it to connect to the destination.
+                {usesBrowserCall
+                  ? "Audio will connect through your browser — no phone needed."
+                  : "Your RingCentral phone will ring first. Answer it to connect to the destination."}
               </div>
-              {phoneNumbers && phoneNumbers.length > 1 && (
+              {!usesBrowserCall && phoneNumbers && phoneNumbers.length > 1 && (
                 <div>
                   <label className="text-xs text-muted-foreground">From number</label>
                   <Select value={fromNumber || phoneNumbers[0]?.phoneNumber} onValueChange={setFromNumber}>
@@ -126,7 +145,7 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
               )}
               <Button
                 className="w-full"
-                onClick={() => callMutation.mutate()}
+                onClick={handleCall}
                 disabled={callMutation.isPending}
                 data-testid="button-initiate-call"
               >
@@ -135,7 +154,7 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
                 ) : (
                   <Phone className="w-4 h-4 mr-2" />
                 )}
-                Call Now
+                {usesBrowserCall ? "Browser Call" : "Call Now"}
               </Button>
             </TabsContent>
 
