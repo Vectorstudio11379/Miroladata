@@ -3400,8 +3400,13 @@ ${signature}`;
       const walkthrough = await storage.getWalkthrough(Number(req.params.id));
       if (!walkthrough) return res.status(404).json({ message: "Walkthrough not found" });
 
-      if (!walkthrough.facilityName || !walkthrough.facilityAddress || walkthrough.priceQuote == null || !walkthrough.pcaSummary) {
-        return res.status(400).json({ message: "Cannot finish proposal: missing required fields (facility name, address, price quote, or PCA summary)" });
+      const missingFields: string[] = [];
+      if (!walkthrough.facilityName) missingFields.push("Facility Name");
+      if (!walkthrough.facilityAddress) missingFields.push("Address");
+      if (walkthrough.priceQuote == null) missingFields.push("Price Quote");
+      if (!walkthrough.pcaSummary) missingFields.push("PCA Summary");
+      if (missingFields.length > 0) {
+        return res.status(400).json({ message: `Cannot finish proposal: missing ${missingFields.join(", ")}. Please click Edit to fill in these fields.` });
       }
 
       const oldStatus = walkthrough.status;
@@ -8697,6 +8702,142 @@ ${signature}`;
     }
   });
 
+  app.get("/api/ringcentral/debug/full-diagnostic", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = await storage.getUser(req.session.userId!);
+      if (!user || user.role !== "admin") {
+        return res.status(403).json({ message: "Admin only" });
+      }
+
+      const diagnostic: any = {
+        timestamp: new Date().toISOString(),
+        extension: null,
+        phoneNumbers: [],
+        sipProvision: null,
+        ringOutEligibility: {},
+        webRtcEligibility: {},
+        verdicts: [],
+      };
+
+      try {
+        const extData = await rcModule.makeApiCall(req.session.userId!, "GET", "/account/~/extension/~");
+        const relevantFeatures = ["RingOut", "WebPhone", "VoipCalling", "OutboundCalls", "InternationalCalling", "Intercom", "SMS", "Fax"];
+        const features: Record<string, boolean> = {};
+        if (extData?.serviceFeatures) {
+          for (const f of extData.serviceFeatures) {
+            if (relevantFeatures.includes(f.featureName)) {
+              features[f.featureName] = f.enabled;
+            }
+          }
+        }
+        diagnostic.extension = {
+          id: extData?.id,
+          extensionNumber: extData?.extensionNumber,
+          name: extData?.name,
+          type: extData?.type,
+          status: extData?.status,
+          serviceFeatures: features,
+        };
+
+        if (!features.RingOut) {
+          diagnostic.verdicts.push("CRITICAL: RingOut feature is DISABLED for this extension. RingOut calls will always fail regardless of which number is used.");
+        }
+        if (!features.WebPhone) {
+          diagnostic.verdicts.push("CRITICAL: WebPhone feature is DISABLED for this extension. Browser calling (WebRTC) will not work.");
+        }
+        if (!features.VoipCalling) {
+          diagnostic.verdicts.push("CRITICAL: VoipCalling feature is DISABLED. No voice calls can be made from this extension.");
+        }
+        if (!features.OutboundCalls) {
+          diagnostic.verdicts.push("CRITICAL: OutboundCalls feature is DISABLED. This extension cannot make outbound calls.");
+        }
+      } catch (err: any) {
+        diagnostic.extension = { error: err.message };
+      }
+
+      try {
+        const pnData = await rcModule.makeApiCall(req.session.userId!, "GET", "/account/~/extension/~/phone-number");
+        if (pnData?.records) {
+          for (const n of pnData.records) {
+            const num: any = {
+              phoneNumber: n.phoneNumber,
+              usageType: n.usageType,
+              type: n.type,
+              features: n.features || [],
+              paymentType: n.paymentType,
+              extension: n.extension?.extensionNumber || null,
+            };
+
+            const isDirectNumber = n.usageType === "DirectNumber";
+            const isMainCompany = n.usageType === "MainCompanyNumber" || n.usageType === "CompanyNumber";
+            const isCallQueue = n.usageType === "CallQueueNumber" || n.usageType === "ForwardedCompanyNumber";
+
+            num.analysis = {
+              isDirectNumber,
+              isMainCompany,
+              isCallQueue,
+              ringOutEligible: isDirectNumber && !isMainCompany && !isCallQueue,
+              callerIdEligible: n.features?.includes("CallerId") || false,
+              smsEligible: n.features?.includes("SmsSender") || false,
+              warning: isMainCompany
+                ? "Main/Company numbers typically route to IVR/auto-receptionist. Calling this number may result in hold music."
+                : isCallQueue
+                  ? "Queue numbers route to call queues. Calling this may result in hold music or unexpected routing."
+                  : null,
+            };
+
+            diagnostic.phoneNumbers.push(num);
+
+            if (!num.analysis.ringOutEligible) {
+              diagnostic.ringOutEligibility[n.phoneNumber] = `NOT ELIGIBLE — usageType=${n.usageType}. ${num.analysis.warning || "Number cannot be used as RingOut source."}`;
+            } else {
+              diagnostic.ringOutEligibility[n.phoneNumber] = "ELIGIBLE — Direct number assigned to this extension.";
+            }
+          }
+        }
+      } catch (err: any) {
+        diagnostic.phoneNumbers = [{ error: err.message }];
+      }
+
+      try {
+        const sipData = await rcModule.makeApiCall(req.session.userId!, "POST", "/client-info/sip-provision", {
+          sipInfo: [{ transport: "WSS" }],
+        });
+        diagnostic.sipProvision = {
+          status: "SUCCESS",
+          transport: sipData?.sipInfo?.[0]?.transport,
+          domain: sipData?.sipInfo?.[0]?.domain,
+          outboundProxy: sipData?.sipInfo?.[0]?.outboundProxy,
+          authorizationId: sipData?.sipInfo?.[0]?.authorizationId ? "(present)" : "(missing)",
+        };
+      } catch (err: any) {
+        diagnostic.sipProvision = { status: "FAILED", error: err.message };
+        diagnostic.verdicts.push("CRITICAL: SIP provisioning failed. WebRTC/Browser calling cannot register. Error: " + err.message);
+      }
+
+      const hasAnyRingOutNumber = diagnostic.phoneNumbers.some((n: any) => n.analysis?.ringOutEligible);
+      if (!hasAnyRingOutNumber) {
+        diagnostic.verdicts.push("VERDICT: NO numbers on this extension support RingOut. RingOut calling is completely unavailable. Browser Call (WebRTC) is the only calling method.");
+      }
+
+      if (diagnostic.extension?.serviceFeatures?.WebPhone && diagnostic.sipProvision?.status === "SUCCESS") {
+        diagnostic.verdicts.push("VERDICT: WebRTC/Browser Call should work. WebPhone feature is enabled and SIP provisioning succeeded.");
+      }
+
+      diagnostic.recommendations = [
+        "Use Browser Call (WebRTC) as the primary and only calling method.",
+        "Do NOT call Main Company Numbers or Queue numbers — they route to IVR/auto-receptionist and will play hold music.",
+        "Only dial external phone numbers (customer numbers) to avoid hold music.",
+        "Ensure microphone permissions are granted in the browser before placing calls.",
+        "If RingOut is needed, contact RingCentral support to enable RingOut capability on the Direct Number.",
+      ];
+
+      res.json(diagnostic);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/ringcentral/auth-url", requireAuth, async (req: Request, res: Response) => {
     try {
       const origin = req.query.origin as string;
@@ -8779,9 +8920,37 @@ ${signature}`;
       if (!fromNumber || !toNumber) {
         return res.status(400).json({ message: "fromNumber and toNumber are required" });
       }
+
+      try {
+        const pnData = await rcModule.makeApiCall(req.session.userId!, "GET", "/account/~/extension/~/phone-number");
+        if (pnData?.records) {
+          const fromDigits = fromNumber.replace(/\D/g, '');
+          const fromNum = pnData.records.find((n: any) => {
+            const pnDigits = (n.phoneNumber || '').replace(/\D/g, '');
+            return pnDigits === fromDigits || pnDigits === `1${fromDigits}` || fromDigits === `1${pnDigits}`;
+          });
+          if (fromNum) {
+            const unsupportedTypes = ["MainCompanyNumber", "CompanyNumber", "CallQueueNumber", "ForwardedCompanyNumber"];
+            if (unsupportedTypes.includes(fromNum.usageType)) {
+              return res.status(400).json({
+                message: `RingOut is not supported for ${fromNumber} (type: ${fromNum.usageType}). This number is tied to an IVR, queue, or company auto-receptionist. Please use Browser Call instead.`,
+                ringOutUnsupported: true,
+              });
+            }
+          }
+        }
+      } catch {}
+
       const result = await rcModule.makeCall(req.session.userId!, fromNumber, toNumber, callerId || undefined);
       res.json(result);
     } catch (err: any) {
+      const msg = err.message || "";
+      if (msg.includes("RingOutFromThisNumberIsNotSupported") || msg.includes("CMN-408")) {
+        return res.status(400).json({
+          message: `This number (${fromNumber}) does not support RingOut on your RingCentral account. Please use Browser Call instead.`,
+          ringOutUnsupported: true,
+        });
+      }
       res.status(500).json({ message: err.message });
     }
   });

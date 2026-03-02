@@ -981,6 +981,16 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
             disabled={isActive}
             data-testid="input-dialer-to"
           />
+          {toNumber && phoneNumbers.some(pn => {
+            const toDigits = toNumber.replace(/\D/g, '');
+            const pnDigits = pn.phoneNumber.replace(/\D/g, '');
+            return pnDigits === toDigits || pnDigits === `1${toDigits}` || toDigits === `1${pnDigits}`;
+          }) && (
+            <p className="text-xs text-yellow-500 mt-1 flex items-center gap-1">
+              <AlertTriangle className="w-3 h-3 shrink-0" />
+              This appears to be your own RingCentral number. Calling it may route to an IVR/queue and play hold music instead of connecting.
+            </p>
+          )}
         </div>
 
         {widget.callMode === "ringout" && (

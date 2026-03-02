@@ -178,13 +178,13 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
 
     mediaTimeoutRef.current = setTimeout(() => {
       if (activeCallRef.current?.telephonyStatus !== "CallConnected") {
-        addEvent("MEDIA TIMEOUT: No audio within 5s — auto-hanging up");
+        addEvent("MEDIA TIMEOUT: No audio within 15s — auto-hanging up");
         hangup();
-        setWidgetError("Audio could not connect within 5 seconds. Check your microphone and try again.");
+        setWidgetError("Audio could not connect within 15 seconds. This may happen if you called a company/queue number (hold music), or if your microphone is blocked.");
         setActiveWidgetCall(null);
         activeCallRef.current = null;
       }
-    }, 5000);
+    }, 15000);
     return true;
   }, [widgetReady, isLoggedIn, webPhoneStatus, addEvent, postToWidget]);
 
