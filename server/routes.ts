@@ -440,7 +440,7 @@ export async function registerRoutes(
       }
     }
     const needsUsernameChange = /\s/.test(user.username);
-    res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt, needsOnboarding, partnerQuestionnaireStatus, needsUsernameChange });
+    res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt, needsOnboarding, partnerQuestionnaireStatus, needsUsernameChange, isAppointmentSetterLeader: user.isAppointmentSetterLeader });
   });
 
   app.get("/api/me/permissions", requireAuth, async (req: Request, res: Response) => {
@@ -7935,14 +7935,14 @@ ${signature}`;
   app.get("/api/daily-reports/my-status", requireAuth, async (req: Request, res: Response) => {
     try {
       const nigerianMember = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
-      if (!nigerianMember) return res.json({ assigned: false, submittedToday: false });
+      if (!nigerianMember) return res.json({ assigned: false, submittedToday: false, isNigerianMember: false });
 
       const assignment = await storage.getDailyReportAssignmentByMember(nigerianMember.id);
-      if (!assignment || !assignment.active) return res.json({ assigned: false, submittedToday: false });
+      if (!assignment || !assignment.active) return res.json({ assigned: false, submittedToday: false, isNigerianMember: true });
 
       const today = new Date().toISOString().split("T")[0];
       const todayReport = await storage.getDailyReportByDateAndMember(nigerianMember.id, today);
-      res.json({ assigned: true, submittedToday: !!todayReport, todayReport: todayReport || null, nigerianMemberId: nigerianMember.id });
+      res.json({ assigned: true, submittedToday: !!todayReport, todayReport: todayReport || null, nigerianMemberId: nigerianMember.id, isNigerianMember: true });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -9250,6 +9250,29 @@ ${signature}`;
     try {
       const logs = await storage.getRcCallLogs(req.session.userId!);
       res.json(logs);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/all-call-logs", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const isAdmin = user.role === "admin";
+      const isLeader = user.isAppointmentSetterLeader;
+      if (!isAdmin && !isLeader) {
+        return res.status(403).json({ message: "Only admins and appointment setter leaders can view all call logs" });
+      }
+      const logs = await storage.getAllRcCallLogs();
+      const allUsers = await storage.getAllUsers();
+      const userMap = new Map(allUsers.map(u => [u.id, u.name || u.username]));
+      const enriched = logs.map(log => ({
+        ...log,
+        userName: userMap.get(log.userId) || "Unknown",
+      }));
+      res.json(enriched);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

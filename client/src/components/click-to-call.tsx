@@ -2,13 +2,11 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useRcWidget } from "@/lib/rc-widget";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Phone, MessageSquare, Loader2, ExternalLink } from "lucide-react";
+import { MessageSquare, Loader2, Copy, Check } from "lucide-react";
 
 type RCStatus = { connected: boolean };
 type RCPhoneNumber = { phoneNumber: string; usageType: string; type: string };
@@ -20,11 +18,10 @@ interface ClickToCallProps {
 
 export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
   const { toast } = useToast();
-  const widget = useRcWidget();
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState("call");
   const [smsText, setSmsText] = useState("");
   const [fromNumber, setFromNumber] = useState("");
+  const [copied, setCopied] = useState(false);
 
   const { data: status } = useQuery<RCStatus>({
     queryKey: ["/api/ringcentral/status"],
@@ -51,21 +48,14 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
     onError: (err: Error) => toast({ title: "SMS failed", description: err.message, variant: "destructive" }),
   });
 
-  const handleCall = () => {
-    if (!widget.rcConnected) {
-      toast({
-        title: "RingCentral not connected",
-        description: "Please connect RingCentral from the settings page first.",
-        variant: "destructive",
-      });
-      return;
-    }
-    const success = widget.dial(phoneNumber);
-    if (success) {
-      toast({ title: "Opening RingCentral", description: `Launching call to ${contactName || phoneNumber} in RingCentral app` });
-      setOpen(false);
-    } else {
-      toast({ title: "Call failed", description: "Could not open RingCentral app.", variant: "destructive" });
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(phoneNumber);
+      setCopied(true);
+      toast({ title: "Phone number copied" });
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast({ title: "Copy failed", variant: "destructive" });
     }
   };
 
@@ -81,48 +71,36 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
         className="h-6 w-6 text-muted-foreground hover:text-primary"
         onClick={(e) => { e.stopPropagation(); setOpen(true); }}
         data-testid="button-click-to-call"
-        title={`Call or text ${contactName || phoneNumber}`}
+        title={`Contact ${contactName || phoneNumber}`}
       >
-        <Phone className="w-3.5 h-3.5" />
+        <MessageSquare className="w-3.5 h-3.5" />
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md" onClick={(e) => e.stopPropagation()}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Phone className="w-5 h-5 text-primary" />
+              <MessageSquare className="w-5 h-5 text-primary" />
               {contactName || phoneNumber}
             </DialogTitle>
           </DialogHeader>
 
-          <Tabs value={tab} onValueChange={setTab}>
-            <TabsList className="w-full">
-              <TabsTrigger value="call" className="flex-1 gap-1" data-testid="tab-call">
-                <Phone className="w-3.5 h-3.5" /> Call
-              </TabsTrigger>
-              <TabsTrigger value="sms" className="flex-1 gap-1" data-testid="tab-sms">
-                <MessageSquare className="w-3.5 h-3.5" /> SMS
-              </TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="call" className="space-y-4 mt-4">
-              <div className="text-sm text-muted-foreground">
-                Calling: <span className="font-mono font-medium text-foreground">{phoneNumber}</span>
-              </div>
-              <div className="text-xs text-muted-foreground bg-muted/50 rounded p-2">
-                Opens RingCentral app to make the call. Recording and call logging happen automatically.
-              </div>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between bg-muted/50 rounded-md p-3">
+              <span className="font-mono text-sm">{phoneNumber}</span>
               <Button
-                className="w-full"
-                onClick={handleCall}
-                data-testid="button-initiate-call"
+                variant="outline"
+                size="sm"
+                onClick={handleCopy}
+                data-testid="button-copy-phone"
               >
-                <ExternalLink className="w-4 h-4 mr-2" />
-                Call via RingCentral App
+                {copied ? <Check className="w-3.5 h-3.5 mr-1" /> : <Copy className="w-3.5 h-3.5 mr-1" />}
+                {copied ? "Copied" : "Copy"}
               </Button>
-            </TabsContent>
+            </div>
 
-            <TabsContent value="sms" className="space-y-4 mt-4">
+            <div className="border-t pt-4 space-y-3">
+              <p className="text-sm font-medium">Send SMS</p>
               <div className="text-sm text-muted-foreground">
                 To: <span className="font-mono font-medium text-foreground">{phoneNumber}</span>
               </div>
@@ -159,8 +137,8 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
                 {smsMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <MessageSquare className="w-4 h-4 mr-2" />}
                 Send SMS
               </Button>
-            </TabsContent>
-          </Tabs>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </>

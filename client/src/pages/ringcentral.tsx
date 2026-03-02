@@ -3,7 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useSSE } from "@/hooks/use-sse";
-import { useRcWidget } from "@/lib/rc-widget";
+import { useAuth } from "@/lib/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,12 +17,13 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import {
-  Phone, PhoneCall, PhoneIncoming, PhoneOutgoing, PhoneOff,
+  Phone, PhoneIncoming, PhoneOutgoing, PhoneOff,
   MessageSquare, RefreshCw, Loader2, Link2, Link2Off,
   Send, Clock, BarChart3, Hash, Voicemail, Search, Building2, Users,
   AlertTriangle, FileText, Upload, Plus, ArrowLeft,
-  Pause, Play, MicOff, Mic, Timer, SendHorizontal,
-  CheckCircle2, XCircle, ChevronDown, ChevronUp, Bug, Info, ExternalLink,
+  Pause, Play, Timer, SendHorizontal,
+  CheckCircle2, XCircle, ChevronDown, ChevronUp, Bug, Info,
+  Headphones, User,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -63,7 +64,11 @@ type AnalyticsData = {
 
 export default function RingCentralPage() {
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState("dialer");
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const isLeader = user?.isAppointmentSetterLeader === true;
+  const canViewAllRecordings = isAdmin || isLeader;
+  const [activeTab, setActiveTab] = useState("call-logs");
 
   const handleRcUpdate = useCallback((data: any) => {
     const typeToKeys: Record<string, string[]> = {
@@ -204,10 +209,6 @@ export default function RingCentralPage() {
       {status?.connected && (
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList data-testid="tabs-ringcentral" className="flex-wrap h-auto gap-1">
-            <TabsTrigger value="dialer" data-testid="tab-dialer">
-              <PhoneCall className="w-4 h-4 mr-1" />
-              Dialer
-            </TabsTrigger>
             <TabsTrigger value="call-logs" data-testid="tab-call-logs">
               <Phone className="w-4 h-4 mr-1" />
               Call Logs
@@ -228,11 +229,13 @@ export default function RingCentralPage() {
               <BarChart3 className="w-4 h-4 mr-1" />
               Analytics
             </TabsTrigger>
+            {canViewAllRecordings && (
+              <TabsTrigger value="all-recordings" data-testid="tab-all-recordings">
+                <Headphones className="w-4 h-4 mr-1" />
+                All Recordings
+              </TabsTrigger>
+            )}
           </TabsList>
-
-          <TabsContent value="dialer">
-            <DialerTab defaultNumber={defaultNumber} phoneNumbers={phoneNumbers || []} />
-          </TabsContent>
 
           <TabsContent value="call-logs">
             <CallLogsTab />
@@ -253,6 +256,12 @@ export default function RingCentralPage() {
           <TabsContent value="stats">
             <StatsTab />
           </TabsContent>
+
+          {canViewAllRecordings && (
+            <TabsContent value="all-recordings">
+              <AllRecordingsTab />
+            </TabsContent>
+          )}
         </Tabs>
       )}
     </div>
@@ -542,7 +551,7 @@ function ConnectionPanel({
         ) : (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              Connect your RingCentral account to make calls, send SMS, fax, and sync call logs.
+              Connect your RingCentral account to automatically record and log your calls, send SMS, fax, and sync call history.
             </p>
             <Button
               onClick={onConnect}
@@ -552,632 +561,6 @@ function ConnectionPanel({
               {connectPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Link2 className="w-4 h-4 mr-2" />}
               {connectPending ? "Connecting..." : "Connect RingCentral"}
             </Button>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-type ActiveCallState = {
-  telephonySessionId: string;
-  partyId: string;
-  status: string;
-  direction: string;
-  fromNumber: string;
-  toNumber: string;
-  startedAt: number;
-  connectedAt: number | null;
-  onHold: boolean;
-  muted: boolean;
-  recordingActive: boolean;
-  ringOutSessionId?: string;
-};
-
-function formatDuration(ms: number): string {
-  const totalSecs = Math.floor(ms / 1000);
-  const mins = Math.floor(totalSecs / 60);
-  const secs = totalSecs % 60;
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
-}
-
-function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneNumbers: RCPhoneNumber[] }) {
-  const { toast } = useToast();
-  const widget = useRcWidget();
-  const [fromNumber, setFromNumber] = useState(defaultNumber);
-  const [callerId, setCallerId] = useState("");
-  const [toNumber, setToNumber] = useState("");
-
-  useEffect(() => {
-    if (!defaultNumber) return;
-    if (!fromNumber) {
-      setFromNumber(defaultNumber);
-    } else if (phoneNumbers.length > 0 && !phoneNumbers.some(p => p.phoneNumber === fromNumber)) {
-      setFromNumber(defaultNumber);
-    }
-  }, [defaultNumber, phoneNumbers]);
-  const [callStatus, setCallStatus] = useState<string | null>(null);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null);
-  const [callDuration, setCallDuration] = useState(0);
-  const [holdPending, setHoldPending] = useState(false);
-  const [mutePending, setMutePending] = useState(false);
-  const [showDebug, setShowDebug] = useState(false);
-  const [callDebug, setCallDebug] = useState<{ request?: any; legA?: string; legB?: string; ringOutId?: string; timestamps?: string[] } | null>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const durationRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const sseActiveRef = useRef(false);
-
-  useEffect(() => {
-    fetch("/api/ringcentral/active-call", { credentials: "include" })
-      .then(r => r.json())
-      .then(data => {
-        if (data && data.status && data.status !== "Disconnected") {
-          setActiveCall(data);
-          setCallStatus(data.status === "Answered" ? "Connected" : data.status);
-          if (data.toNumber) setToNumber(data.toNumber);
-        }
-      })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (activeCall?.connectedAt) {
-      if (durationRef.current) clearInterval(durationRef.current);
-      durationRef.current = setInterval(() => {
-        setCallDuration(Date.now() - activeCall.connectedAt!);
-      }, 1000);
-    } else {
-      if (durationRef.current) clearInterval(durationRef.current);
-      setCallDuration(0);
-    }
-    return () => { if (durationRef.current) clearInterval(durationRef.current); };
-  }, [activeCall?.connectedAt]);
-
-  const handleCallStateEvent = useCallback((data: any) => {
-    if (!data || !data.telephonySessionId) return;
-    sseActiveRef.current = true;
-
-    if (data.status === "Disconnected" || data.status === "Gone") {
-      setActiveCall(null);
-      setCallStatus("Call ended");
-      if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
-      setTimeout(() => { setCallStatus(null); setSessionId(null); }, 3000);
-      return;
-    }
-
-    setActiveCall(data);
-    if (data.status === "Answered") {
-      setCallStatus("Connected");
-      if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
-    } else if (data.status === "Proceeding") {
-      setCallStatus("Connecting to recipient...");
-    } else if (data.status === "Setup") {
-      setCallStatus("Setting up call...");
-    } else if (data.status === "Hold") {
-      setCallStatus("On Hold");
-    }
-  }, []);
-
-  useSSE({ rc_call_state: handleCallStateEvent });
-
-  useEffect(() => {
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
-      if (durationRef.current) clearInterval(durationRef.current);
-    };
-  }, []);
-
-  const stopPolling = useCallback(() => {
-    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
-  }, []);
-
-  const endCall = useCallback((message: string, isError = false) => {
-    stopPolling();
-    setCallStatus(message);
-    if (isError) {
-      toast({ title: "Call Error", description: message, variant: "destructive" });
-    }
-    setTimeout(() => { setCallStatus(null); setSessionId(null); setActiveCall(null); }, 3000);
-  }, [stopPolling, toast]);
-
-  const pollCallStatus = useCallback((sid: string) => {
-    stopPolling();
-    sseActiveRef.current = false;
-    let pollCount = 0;
-    let lastStateChange = Date.now();
-    let lastStatus = "";
-
-    pollRef.current = setInterval(async () => {
-      pollCount++;
-
-      if (pollCount > 90) {
-        endCall("Call timed out");
-        return;
-      }
-
-      if (sseActiveRef.current) return;
-
-      try {
-        const res = await fetch(`/api/ringcentral/ring-out/${sid}/status`, { credentials: "include" });
-        if (!res.ok) { endCall("Call failed"); return; }
-        const data = await res.json();
-        const overallStatus = data?.status?.callStatus;
-        const callerStatus = data?.status?.callerStatus;
-        const calleeStatus = data?.status?.calleeStatus;
-
-        setCallDebug(prev => ({
-          ...prev,
-          legA: callerStatus || "unknown",
-          legB: calleeStatus || "unknown",
-          ringOutId: sid,
-          timestamps: [...(prev?.timestamps || []), `${new Date().toLocaleTimeString()}: A=${callerStatus} B=${calleeStatus} overall=${overallStatus}`].slice(-10),
-        }));
-
-        const currentStatus = `${overallStatus}|${callerStatus}|${calleeStatus}`;
-        if (currentStatus !== lastStatus) {
-          lastStatus = currentStatus;
-          lastStateChange = Date.now();
-        } else if (Date.now() - lastStateChange > 60000) {
-          endCall("Call timed out - no response");
-          try { await fetch(`/api/ringcentral/ring-out/${sid}`, { method: "DELETE", credentials: "include" }); } catch {}
-          return;
-        }
-
-        if (overallStatus === "Success" || overallStatus === "NoCall" || overallStatus === "CannotReach") {
-          endCall(overallStatus === "Success" ? "Call completed" : "Call ended");
-          return;
-        }
-
-        const errorStatuses: Record<string, string> = {
-          "RingOutFromThisNumberIsNotSupported": "This 'From' number doesn't support RingOut calling. Try a different number.",
-          "Invalid": "Invalid phone number",
-          "Busy": "Line is busy",
-          "FinishedWithError": "Call failed - please try again",
-          "InternationalDisabled": "International calling is not enabled on this account",
-          "DestinationBlocked": "This number is blocked",
-        };
-
-        for (const [errStatus, errMsg] of Object.entries(errorStatuses)) {
-          if (callerStatus === errStatus || calleeStatus === errStatus) {
-            endCall(callerStatus === errStatus ? errMsg : `Recipient: ${errMsg}`, true);
-            try { await fetch(`/api/ringcentral/ring-out/${sid}`, { method: "DELETE", credentials: "include" }); } catch {}
-            return;
-          }
-        }
-
-        if (callerStatus === "InProgress") {
-          setCallStatus("Ringing your phone...");
-        } else if (callerStatus === "Success" && calleeStatus === "InProgress") {
-          setCallStatus("Connecting to recipient...");
-        } else if (callerStatus === "Success" && calleeStatus === "Success") {
-          setCallStatus("Connected");
-        } else if (callerStatus === "NoAnswer") {
-          endCall("No answer from your phone");
-          return;
-        } else if (calleeStatus === "NoAnswer") {
-          endCall("Recipient didn't answer");
-          return;
-        } else if (callerStatus === "Finished" || calleeStatus === "Finished") {
-          endCall("Call ended");
-          return;
-        }
-      } catch {
-        endCall("Connection error");
-      }
-    }, 2000);
-  }, [stopPolling, endCall]);
-
-  const callMutation = useMutation({
-    mutationFn: async () => {
-      const effectiveFrom = fromNumber || defaultNumber || phoneNumbers?.[0]?.phoneNumber;
-      if (!effectiveFrom) throw new Error("No From Number available. Please connect RingCentral phone numbers first.");
-      if (!toNumber) throw new Error("Please enter a phone number to call.");
-      if (effectiveFrom !== fromNumber) setFromNumber(effectiveFrom);
-      const maskedFrom = effectiveFrom.replace(/(\+\d{1,3})\d{4}(\d{4})/, "$1****$2");
-      const maskedTo = toNumber.replace(/(\+?\d{1,3})?\d{4}(\d{4})/, "$1****$2");
-      setCallDebug({
-        request: { from: maskedFrom, to: maskedTo },
-        legA: "initiating",
-        legB: "waiting",
-        timestamps: [`${new Date().toLocaleTimeString()}: Call initiated`],
-      });
-      const effectiveCallerId = callerId && callerId !== "default" ? callerId : undefined;
-      const res = await apiRequest("POST", "/api/ringcentral/call", { fromNumber: effectiveFrom, toNumber, callerId: effectiveCallerId });
-      return res.json();
-    },
-    onSuccess: (data: any) => {
-      setCallStatus("Ringing your phone...");
-      if (data?.id) {
-        setSessionId(data.id);
-        setCallDebug(prev => ({ ...prev, ringOutId: data.id }));
-        pollCallStatus(data.id);
-      }
-      toast({
-        title: "Calling your phone now",
-        description: `Answer your RingCentral phone to connect to ${toNumber}`,
-      });
-    },
-    onError: (err: Error) => toast({ title: "Call failed", description: err.message, variant: "destructive" }),
-  });
-
-  const cancelCall = async () => {
-    if (activeCall?.telephonySessionId) {
-      try {
-        await apiRequest("POST", `/api/ringcentral/call-control/${activeCall.telephonySessionId}/hangup`);
-      } catch {}
-    }
-    if (sessionId) {
-      try {
-        await apiRequest("DELETE", `/api/ringcentral/ring-out/${sessionId}`);
-      } catch {}
-    }
-    if (pollRef.current) clearInterval(pollRef.current);
-    setCallStatus(null);
-    setSessionId(null);
-    setActiveCall(null);
-  };
-
-  const toggleHold = async () => {
-    if (!activeCall) return;
-    setHoldPending(true);
-    try {
-      const action = activeCall.onHold ? "unhold" : "hold";
-      await apiRequest("POST", `/api/ringcentral/call-control/${activeCall.telephonySessionId}/${action}`);
-      setActiveCall(prev => prev ? { ...prev, onHold: !prev.onHold } : null);
-      setCallStatus(activeCall.onHold ? "Connected" : "On Hold");
-    } catch (err: any) {
-      toast({ title: "Hold failed", description: err.message, variant: "destructive" });
-    } finally {
-      setHoldPending(false);
-    }
-  };
-
-  const toggleMute = async () => {
-    if (!activeCall) return;
-    setMutePending(true);
-    try {
-      const action = activeCall.muted ? "unmute" : "mute";
-      await apiRequest("POST", `/api/ringcentral/call-control/${activeCall.telephonySessionId}/${action}`);
-      setActiveCall(prev => prev ? { ...prev, muted: !prev.muted } : null);
-    } catch (err: any) {
-      toast({ title: "Mute failed", description: err.message, variant: "destructive" });
-    } finally {
-      setMutePending(false);
-    }
-  };
-
-  const isConnected = callStatus === "Connected" || callStatus === "On Hold";
-  const isActive = !!callStatus && !callStatus.includes("ended") && !callStatus.includes("completed") && !callStatus.includes("failed") && callStatus !== "No answer";
-
-  return (
-    <Card data-testid="card-dialer">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base flex items-center gap-2">
-          <PhoneCall className="w-4 h-4" />
-          Make a Call
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex items-center gap-2 p-2 bg-muted/30 rounded-lg">
-          <Label className="text-xs shrink-0">Call Mode:</Label>
-          <div className="flex gap-1">
-            <button
-              onClick={() => widget.setCallMode("rcapp")}
-              className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
-                widget.callMode === "rcapp"
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted text-muted-foreground hover:text-foreground"
-              }`}
-              data-testid="button-mode-rcapp"
-            >
-              📞 RingCentral App
-            </button>
-            <button
-              onClick={() => widget.setCallMode("ringout")}
-              className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
-                widget.callMode === "ringout"
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted text-muted-foreground hover:text-foreground"
-              }`}
-              data-testid="button-mode-ringout"
-            >
-              📱 RingOut
-            </button>
-          </div>
-          {widget.callMode === "rcapp" && (
-            <span className="text-[10px] text-green-500 ml-auto">Ready</span>
-          )}
-          {widget.callMode === "ringout" && (
-            <span className="text-[10px] text-red-500 ml-auto">Not supported</span>
-          )}
-        </div>
-
-        {widget.callMode === "rcapp" ? (
-          <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
-            <p className="font-medium text-foreground mb-1">RingCentral App — opens your RC desktop or web app</p>
-            <p>1. Click Call — RingCentral app opens with the number</p>
-            <p>2. Audio is handled by the RingCentral app (no browser audio issues)</p>
-            <p>3. Recording and call logging happen automatically via MIRODATA</p>
-          </div>
-        ) : (
-          <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
-            <p className="font-medium text-red-400 mb-1">⚠ RingOut — Not Supported</p>
-            <p className="text-red-400/80">Your current RingCentral numbers do not support RingOut calling.</p>
-            <p className="mt-1">Please switch to <strong>RingCentral App</strong> mode to make calls.</p>
-          </div>
-        )}
-
-        <div>
-          <Label>
-            {widget.callMode === "rcapp"
-              ? <>Caller ID <span className="text-xs text-muted-foreground font-normal">(what recipient sees)</span></>
-              : <>From Number <span className="text-xs text-muted-foreground font-normal">(your phone that rings first)</span></>
-            }
-          </Label>
-          {phoneNumbers.length > 0 ? (
-            <Select value={fromNumber || defaultNumber} onValueChange={setFromNumber}>
-              <SelectTrigger data-testid="select-dialer-from">
-                <SelectValue placeholder="Select number" />
-              </SelectTrigger>
-              <SelectContent>
-                {phoneNumbers.map((pn, idx) => {
-                  const isQueue = pn.usageType === "MainCompanyNumber" || pn.usageType === "CompanyNumber";
-                  return (
-                    <SelectItem key={idx} value={pn.phoneNumber}>
-                      <span className="flex items-center gap-2">
-                        {pn.phoneNumber}
-                        {pn.usageType === "DirectNumber" && (
-                          <span className="text-[10px] bg-green-500/20 text-green-500 px-1 rounded">Direct</span>
-                        )}
-                        {isQueue && (
-                          <span className="text-[10px] bg-yellow-500/20 text-yellow-500 px-1 rounded flex items-center gap-0.5">
-                            <AlertTriangle className="w-2.5 h-2.5" /> Main/Queue
-                          </span>
-                        )}
-                        {pn.usageType === "ForwardedNumber" && (
-                          <span className="text-[10px] bg-blue-500/20 text-blue-500 px-1 rounded">Forwarded</span>
-                        )}
-                      </span>
-                    </SelectItem>
-                  );
-                })}
-              </SelectContent>
-            </Select>
-          ) : (
-            <Input
-              value={fromNumber}
-              onChange={(e) => setFromNumber(e.target.value)}
-              placeholder="Your phone number"
-              data-testid="input-dialer-from"
-            />
-          )}
-          {phoneNumbers.find(p => p.phoneNumber === (fromNumber || defaultNumber))?.usageType === "MainCompanyNumber" && (
-            <p className="text-[11px] text-yellow-500 mt-1 flex items-center gap-1">
-              <AlertTriangle className="w-3 h-3" />
-              This is a Main Company Number. If it routes to a call queue/IVR, calls may go to hold music. Use a Direct number instead.
-            </p>
-          )}
-        </div>
-
-        <div>
-          <Label>To Number</Label>
-          <Input
-            value={toNumber}
-            onChange={(e) => setToNumber(e.target.value)}
-            placeholder="Phone number to call"
-            disabled={isActive}
-            data-testid="input-dialer-to"
-          />
-          {toNumber && phoneNumbers.some(pn => {
-            const toDigits = toNumber.replace(/\D/g, '');
-            const pnDigits = pn.phoneNumber.replace(/\D/g, '');
-            return pnDigits === toDigits || pnDigits === `1${toDigits}` || toDigits === `1${pnDigits}`;
-          }) && (
-            <p className="text-xs text-yellow-500 mt-1 flex items-center gap-1">
-              <AlertTriangle className="w-3 h-3 shrink-0" />
-              This appears to be your own RingCentral number. Calling it may route to an IVR/queue and play hold music instead of connecting.
-            </p>
-          )}
-        </div>
-
-        {widget.callMode === "ringout" && (
-        <div>
-          <Label>Caller ID Override <span className="text-xs text-muted-foreground font-normal">(optional — what recipient sees)</span></Label>
-          {phoneNumbers.length > 0 ? (
-            <Select value={callerId} onValueChange={setCallerId}>
-              <SelectTrigger data-testid="select-dialer-callerid">
-                <SelectValue placeholder="Default (same as From)" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="default">Default (same as From)</SelectItem>
-                {phoneNumbers.map((pn, idx) => (
-                  <SelectItem key={idx} value={pn.phoneNumber}>
-                    {pn.phoneNumber}
-                    {pn.label && <span className="ml-1 text-muted-foreground">({pn.label})</span>}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
-            <Input
-              value={callerId}
-              onChange={(e) => setCallerId(e.target.value)}
-              placeholder="Caller ID number (optional)"
-              data-testid="input-dialer-callerid"
-            />
-          )}
-        </div>
-        )}
-
-        {callStatus && (
-          <div className={`rounded-lg border p-4 space-y-3 ${
-            isConnected ? "border-green-500/30 bg-green-500/5" :
-            callStatus.includes("Hold") ? "border-yellow-500/30 bg-yellow-500/5" :
-            callStatus.includes("failed") || callStatus.includes("No answer") || callStatus.includes("ended") ? "border-red-500/30 bg-red-500/5" :
-            "border-primary/30 bg-primary/5"
-          }`} data-testid="text-call-status">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                {isConnected && !activeCall?.onHold ? (
-                  <Phone className="w-4 h-4 text-green-500 animate-pulse" />
-                ) : activeCall?.onHold ? (
-                  <Pause className="w-4 h-4 text-yellow-500" />
-                ) : callStatus.includes("failed") || callStatus.includes("No answer") || callStatus.includes("ended") || callStatus.includes("completed") ? (
-                  <PhoneOff className="w-4 h-4 text-red-500" />
-                ) : (
-                  <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                )}
-                <div>
-                  <span className="text-sm font-medium">{callStatus}</span>
-                  {activeCall?.muted && <Badge variant="outline" className="ml-2 text-xs">Muted</Badge>}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {isConnected && callDuration > 0 && (
-                  <span className="text-xs text-muted-foreground flex items-center gap-1" data-testid="text-call-duration">
-                    <Timer className="w-3 h-3" />
-                    {formatDuration(callDuration)}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {activeCall && toNumber && (
-              <div className="text-xs text-muted-foreground">
-                {fromNumber} → {toNumber}
-              </div>
-            )}
-
-            {isActive && (
-              <div className="flex items-center gap-2">
-                {isConnected && activeCall && (
-                  <>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={toggleHold}
-                      disabled={holdPending}
-                      data-testid="button-hold"
-                    >
-                      {holdPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> :
-                        activeCall.onHold ? <Play className="w-3.5 h-3.5 mr-1" /> : <Pause className="w-3.5 h-3.5 mr-1" />}
-                      {activeCall.onHold ? "Resume" : "Hold"}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={toggleMute}
-                      disabled={mutePending}
-                      data-testid="button-mute"
-                    >
-                      {mutePending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> :
-                        activeCall.muted ? <Mic className="w-3.5 h-3.5 mr-1" /> : <MicOff className="w-3.5 h-3.5 mr-1" />}
-                      {activeCall.muted ? "Unmute" : "Mute"}
-                    </Button>
-                  </>
-                )}
-                <Button variant="destructive" size="sm" onClick={cancelCall} data-testid="button-cancel-call">
-                  <PhoneOff className="w-3.5 h-3.5 mr-1" /> End
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-
-        <Button
-          className="w-full"
-          onClick={() => {
-            if (widget.callMode === "rcapp") {
-              widget.dial(toNumber);
-              toast({ title: "Opening RingCentral", description: "Launching call in RingCentral app. Call monitoring active." });
-            } else {
-              toast({
-                title: "RingOut not supported",
-                description: "Your numbers do not support RingOut. Please switch to RingCentral App mode.",
-                variant: "destructive",
-              });
-            }
-          }}
-          disabled={!toNumber || !!callStatus || widget.callMode === "ringout"}
-          data-testid="button-make-call"
-        >
-          <ExternalLink className="w-4 h-4 mr-2" />
-          {widget.callMode === "ringout"
-            ? "RingOut Not Supported"
-            : "Call via RingCentral App"}
-        </Button>
-
-        <button
-          onClick={() => setShowDebug(!showDebug)}
-          className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors w-full justify-center pt-2"
-          data-testid="button-toggle-debug"
-        >
-          <Bug className="w-3 h-3" />
-          Call Debug {showDebug ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-        </button>
-
-        {showDebug && callDebug && (
-          <div className="border border-zinc-800 rounded-md p-3 text-xs font-mono space-y-2 bg-zinc-950" data-testid="card-call-debug">
-            <div className="flex items-center gap-2 text-muted-foreground">
-              <Bug className="w-3 h-3" />
-              <span className="font-sans font-medium">Call Debug Info</span>
-            </div>
-            {callDebug.request && (
-              <div>
-                <span className="text-muted-foreground">Request: </span>
-                <span>from={callDebug.request.from} to={callDebug.request.to}</span>
-              </div>
-            )}
-            {callDebug.ringOutId && (
-              <div>
-                <span className="text-muted-foreground">RingOut ID: </span>
-                <span>{callDebug.ringOutId}</span>
-              </div>
-            )}
-            <div className="flex gap-4">
-              <div>
-                <span className="text-muted-foreground">Leg A (Agent): </span>
-                <span className={callDebug.legA === "Success" ? "text-green-500" : callDebug.legA === "InProgress" ? "text-yellow-500" : "text-foreground"}>
-                  {callDebug.legA}
-                </span>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Leg B (Customer): </span>
-                <span className={callDebug.legB === "Success" ? "text-green-500" : callDebug.legB === "InProgress" ? "text-yellow-500" : "text-foreground"}>
-                  {callDebug.legB}
-                </span>
-              </div>
-            </div>
-            {callDebug.timestamps && callDebug.timestamps.length > 0 && (
-              <div className="border-t border-zinc-800 pt-2 space-y-0.5 max-h-32 overflow-y-auto">
-                {callDebug.timestamps.map((t, i) => (
-                  <div key={i} className="text-[10px] text-muted-foreground">{t}</div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {showDebug && (
-          <div className="border border-zinc-800 rounded-md p-3 text-xs font-mono space-y-2 bg-zinc-950" data-testid="card-widget-debug">
-            <div className="flex items-center gap-2 text-muted-foreground">
-              <Bug className="w-3 h-3" />
-              <span className="font-sans font-medium">Call Debug</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div><span className="text-muted-foreground">Call Mode: </span><span>{widget.callMode === "rcapp" ? "RingCentral App" : "RingOut"}</span></div>
-              <div><span className="text-muted-foreground">RC Connected: </span><span className={widget.rcConnected ? "text-green-500" : "text-red-500"}>{widget.rcConnected ? "Yes" : "No"}</span></div>
-              <div><span className="text-muted-foreground">RingOut: </span><span className="text-red-500">Not Supported</span></div>
-            </div>
-            {widget.widgetEvents.length > 0 && (
-              <div className="border-t border-zinc-800 pt-2 space-y-0.5 max-h-32 overflow-y-auto">
-                <span className="text-muted-foreground font-sans text-[10px]">Events:</span>
-                {widget.widgetEvents.map((ev, i) => (
-                  <div key={i} className="text-[10px] text-muted-foreground">{ev}</div>
-                ))}
-              </div>
-            )}
           </div>
         )}
       </CardContent>
@@ -1339,6 +722,245 @@ function CallLogsTab() {
                 ))}
               </TableBody>
             </Table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+type EnrichedCallLog = RingcentralCallLog & { userName: string };
+
+function AllRecordingsTab() {
+  const { toast } = useToast();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [userFilter, setUserFilter] = useState("all");
+  const [directionFilter, setDirectionFilter] = useState("all");
+  const [recordingOnly, setRecordingOnly] = useState(false);
+  const [expandedLog, setExpandedLog] = useState<number | null>(null);
+
+  const { data: allLogs, isLoading } = useQuery<EnrichedCallLog[]>({
+    queryKey: ["/api/ringcentral/all-call-logs"],
+    refetchInterval: 30000,
+  });
+
+  const syncMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/ringcentral/sync-calls");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/all-call-logs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/call-logs"] });
+      toast({ title: "Call logs synced" });
+    },
+    onError: (err: Error) => toast({ title: "Sync failed", description: err.message, variant: "destructive" }),
+  });
+
+  const uniqueUsers = useMemo(() => {
+    if (!allLogs) return [];
+    const map = new Map<number, string>();
+    for (const log of allLogs) {
+      if (!map.has(log.userId)) map.set(log.userId, log.userName);
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [allLogs]);
+
+  const filteredLogs = useMemo(() => {
+    if (!allLogs) return [];
+    let result = allLogs;
+    if (userFilter !== "all") {
+      result = result.filter(l => l.userId === Number(userFilter));
+    }
+    if (directionFilter !== "all") {
+      result = result.filter(l => l.direction === directionFilter);
+    }
+    if (recordingOnly) {
+      result = result.filter(l => !!l.recordingUrl);
+    }
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      result = result.filter(l =>
+        l.contactName?.toLowerCase().includes(q) ||
+        l.fromNumber?.toLowerCase().includes(q) ||
+        l.toNumber?.toLowerCase().includes(q) ||
+        l.userName.toLowerCase().includes(q)
+      );
+    }
+    return result;
+  }, [allLogs, userFilter, directionFilter, recordingOnly, searchQuery]);
+
+  function formatDate(dateStr: string | Date | null | undefined): string {
+    if (!dateStr) return "-";
+    const d = new Date(dateStr);
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+
+  function formatCallDuration(seconds: number | null | undefined): string {
+    if (!seconds) return "-";
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${m}:${s.toString().padStart(2, "0")}`;
+  }
+
+  return (
+    <Card data-testid="card-all-recordings">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Headphones className="w-4 h-4" />
+            All User Call Recordings
+          </CardTitle>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => syncMutation.mutate()}
+              disabled={syncMutation.isPending}
+              data-testid="button-sync-all-calls"
+            >
+              {syncMutation.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <RefreshCw className="w-3 h-3 mr-1" />}
+              Sync
+            </Button>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2 mt-2">
+          <div className="relative">
+            <Search className="absolute left-2.5 top-2.5 h-3 w-3 text-muted-foreground" />
+            <Input
+              placeholder="Search..."
+              className="pl-8 h-8 w-40"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              data-testid="input-search-all-recordings"
+            />
+          </div>
+          <Select value={userFilter} onValueChange={setUserFilter}>
+            <SelectTrigger className="h-8 w-[160px]" data-testid="select-user-filter">
+              <SelectValue placeholder="All Users" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Users</SelectItem>
+              {uniqueUsers.map(u => (
+                <SelectItem key={u.id} value={String(u.id)}>{u.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={directionFilter} onValueChange={setDirectionFilter}>
+            <SelectTrigger className="h-8 w-[130px]" data-testid="select-direction-filter">
+              <SelectValue placeholder="All Directions" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Directions</SelectItem>
+              <SelectItem value="Inbound">Inbound</SelectItem>
+              <SelectItem value="Outbound">Outbound</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button
+            variant={recordingOnly ? "default" : "outline"}
+            size="sm"
+            className="h-8"
+            onClick={() => setRecordingOnly(!recordingOnly)}
+            data-testid="button-recording-only"
+          >
+            <Headphones className="w-3 h-3 mr-1" />
+            {recordingOnly ? "Recordings Only" : "All Calls"}
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <div className="space-y-2">
+            {[1, 2, 3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
+          </div>
+        ) : !filteredLogs.length ? (
+          <div className="text-center py-12">
+            <Headphones className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
+            <p className="text-muted-foreground">No call recordings found</p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground mb-2">{filteredLogs.length} call{filteredLogs.length !== 1 ? "s" : ""} found</p>
+            {filteredLogs.map(log => (
+              <div
+                key={log.id}
+                className="border rounded-md p-3 hover:border-primary/30 transition-colors cursor-pointer"
+                onClick={() => setExpandedLog(expandedLog === log.id ? null : log.id)}
+                data-testid={`card-recording-${log.id}`}
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline" className="text-xs flex items-center gap-1">
+                      <User className="w-3 h-3" />
+                      {log.userName}
+                    </Badge>
+                    <Badge variant={log.direction === "Inbound" ? "default" : "secondary"} className="text-xs">
+                      {log.direction === "Inbound" ? <PhoneIncoming className="w-3 h-3 mr-1" /> : <PhoneOutgoing className="w-3 h-3 mr-1" />}
+                      {log.direction}
+                    </Badge>
+                    {log.recordingUrl && (
+                      <Badge variant="outline" className="text-xs text-green-500 border-green-500/30">
+                        <Headphones className="w-3 h-3 mr-1" /> Recording
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                    <span>{formatCallDuration(log.duration)}</span>
+                    <span>{formatDate(log.startTime)}</span>
+                  </div>
+                </div>
+                <div className="mt-1 text-sm">
+                  <span className="text-muted-foreground">
+                    {log.direction === "Outbound" ? "To: " : "From: "}
+                  </span>
+                  <span className="font-medium">{log.contactName || (log.direction === "Outbound" ? log.toNumber : log.fromNumber) || "Unknown"}</span>
+                  {log.contactName && (
+                    <span className="text-xs text-muted-foreground ml-2">
+                      ({log.direction === "Outbound" ? log.toNumber : log.fromNumber})
+                    </span>
+                  )}
+                </div>
+
+                {expandedLog === log.id && (
+                  <div className="mt-3 space-y-3 border-t pt-3">
+                    {log.recordingUrl && (
+                      <div>
+                        <p className="text-xs text-muted-foreground mb-1">Recording</p>
+                        <audio
+                          controls
+                          src={`/api/ringcentral/recordings/${log.id}/audio`}
+                          className="w-full h-8"
+                          preload="none"
+                          data-testid={`audio-recording-${log.id}`}
+                        />
+                      </div>
+                    )}
+                    {log.aiNotes && (
+                      <div>
+                        <p className="text-xs text-muted-foreground mb-1">AI Summary</p>
+                        <div className="text-sm bg-muted/30 rounded p-2 whitespace-pre-wrap">{log.aiNotes}</div>
+                      </div>
+                    )}
+                    {log.transcription && (
+                      <div>
+                        <p className="text-xs text-muted-foreground mb-1">Transcription</p>
+                        <div className="text-sm bg-muted/30 rounded p-2 whitespace-pre-wrap max-h-40 overflow-y-auto">{log.transcription}</div>
+                      </div>
+                    )}
+                    {log.aiNextSteps && (
+                      <div>
+                        <p className="text-xs text-muted-foreground mb-1">Next Steps</p>
+                        <div className="text-sm bg-muted/30 rounded p-2 whitespace-pre-wrap">{log.aiNextSteps}</div>
+                      </div>
+                    )}
+                    <div className="flex gap-4 text-xs text-muted-foreground">
+                      <span>From: {log.fromNumber || "-"}</span>
+                      <span>To: {log.toNumber || "-"}</span>
+                      <span>Result: {log.result || "-"}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         )}
       </CardContent>
