@@ -75,11 +75,14 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
   });
   const rcConnected = rcStatus?.connected === true;
 
+  const loginRetryRef = useRef(0);
+
   const { data: tokenData, refetch: refetchToken } = useQuery<{
     accessToken: string;
     expiresIn: number;
     appServer: string;
     clientId: string;
+    ownerId: string;
   }>({
     queryKey: ["/api/ringcentral/widget-token"],
     retry: false,
@@ -100,6 +103,27 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
       iframe.contentWindow.postMessage(message, "*");
     }
   }, []);
+
+  const injectToken = useCallback((token: { accessToken: string; expiresIn: number; ownerId: string }) => {
+    const tokenObj = {
+      access_token: token.accessToken,
+      token_type: "bearer",
+      expires_in: token.expiresIn,
+      owner_id: token.ownerId,
+    };
+
+    const rcAdapter = (window as any).RCAdapter;
+    if (rcAdapter && typeof rcAdapter.login === "function") {
+      addEvent("Injecting token via RCAdapter.login()...");
+      rcAdapter.login(tokenObj);
+    } else {
+      addEvent("RCAdapter not available, using postMessage...");
+      postToWidget({
+        type: "rc-adapter-login",
+        ...tokenObj,
+      });
+    }
+  }, [addEvent, postToWidget]);
 
   const checkMicPermission = useCallback(async () => {
     try {
@@ -213,16 +237,26 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
           setIsLoggedIn(loggedIn);
           addEvent(`Login status: ${loggedIn ? "logged in" : "logged out"}`);
 
-          if (!loggedIn && tokenData?.accessToken && !loginAttemptedRef.current) {
+          if (loggedIn) {
+            loginRetryRef.current = 0;
             loginAttemptedRef.current = true;
-            addEvent("Injecting access token...");
+          }
+
+          if (!loggedIn && tokenData?.accessToken && loginRetryRef.current < 3) {
+            loginRetryRef.current += 1;
+            const attempt = loginRetryRef.current;
+            const delay = attempt === 1 ? 1500 : 3000;
+            addEvent(`Token injection attempt ${attempt}/3 (in ${delay}ms)...`);
             setTimeout(() => {
-              postToWidget({
-                type: "rc-adapter-login",
+              injectToken({
                 accessToken: tokenData.accessToken,
-                tokenType: "bearer",
+                expiresIn: tokenData.expiresIn,
+                ownerId: tokenData.ownerId || "",
               });
-            }, 1000);
+            }, delay);
+          } else if (!loggedIn && loginRetryRef.current >= 3) {
+            addEvent("Token injection failed after 3 attempts — RingOut fallback active");
+            setWidgetError("Browser phone could not authenticate. Using RingOut fallback.");
           }
           break;
         }
@@ -304,7 +338,7 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
 
     window.addEventListener("message", handler);
     return () => window.removeEventListener("message", handler);
-  }, [tokenData?.accessToken, addEvent, postToWidget]);
+  }, [tokenData?.accessToken, tokenData?.expiresIn, tokenData?.ownerId, addEvent, postToWidget, injectToken]);
 
   useEffect(() => {
     if (!tokenData?.expiresIn || !tokenData.accessToken) return;
@@ -316,10 +350,10 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
       addEvent("Refreshing widget token...");
       const { data } = await refetchToken();
       if (data?.accessToken) {
-        postToWidget({
-          type: "rc-adapter-login",
+        injectToken({
           accessToken: data.accessToken,
-          tokenType: "bearer",
+          expiresIn: data.expiresIn,
+          ownerId: data.ownerId || "",
         });
         addEvent("Token refreshed and re-injected");
       }
@@ -339,7 +373,13 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
     style.id = "rc-widget-hide-styles";
     style.textContent = `
       #rc-widget-adapter-frame {
-        display: none !important;
+        position: fixed !important;
+        left: -9999px !important;
+        top: -9999px !important;
+        width: 0 !important;
+        height: 0 !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
       }
       .rc-widget-toggle {
         display: none !important;
