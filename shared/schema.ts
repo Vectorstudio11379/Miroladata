@@ -1362,3 +1362,46 @@ export const screenerApplicants = pgTable("screener_applicants", {
 export const insertScreenerApplicantSchema = createInsertSchema(screenerApplicants).omit({ id: true, createdAt: true });
 export type ScreenerApplicant = typeof screenerApplicants.$inferSelect;
 export type InsertScreenerApplicant = z.infer<typeof insertScreenerApplicantSchema>;
+
+export const callDispositions = pgTable("call_dispositions", {
+  id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
+  callLogId: integer("call_log_id").references(() => ringcentralCallLogs.id, { onDelete: "cascade" }).notNull(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  booking: boolean("booking").notNull().default(false),
+  dm: boolean("dm").notNull().default(false),
+  email: boolean("email").notNull().default(false),
+  emailAddress: text("email_address"),
+  sp: boolean("sp").notNull().default(false),
+  dmName: boolean("dm_name").notNull().default(false),
+  dmNameValue: text("dm_name_value"),
+  callback: boolean("callback").notNull().default(false),
+  callbackDate: timestamp("callback_date"),
+  callbackCompleted: boolean("callback_completed").notNull().default(false),
+  callbackCompletedAt: timestamp("callback_completed_at"),
+  notificationSent: boolean("notification_sent").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const insertCallDispositionSchema = createInsertSchema(callDispositions).omit({ id: true, createdAt: true, updatedAt: true });
+export type CallDisposition = typeof callDispositions.$inferSelect;
+export type InsertCallDisposition = z.infer<typeof insertCallDispositionSchema>;
+
+export const dispositionBookings = pgTable("disposition_bookings", {
+  id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
+  dispositionId: integer("disposition_id").references(() => callDispositions.id, { onDelete: "cascade" }).notNull(),
+  callLogId: integer("call_log_id").references(() => ringcentralCallLogs.id, { onDelete: "cascade" }).notNull(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  facilityName: text("facility_name").notNull(),
+  facilityPhone: text("facility_phone"),
+  contactName: text("contact_name"),
+  walkthroughDate: text("walkthrough_date"),
+  walkthroughTime: text("walkthrough_time"),
+  notes: text("notes"),
+  salesBookingId: integer("sales_booking_id").references(() => salesBookings.id),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertDispositionBookingSchema = createInsertSchema(dispositionBookings).omit({ id: true, createdAt: true });
+export type DispositionBooking = typeof dispositionBookings.$inferSelect;
+export type InsertDispositionBooking = z.infer<typeof insertDispositionBookingSchema>;

@@ -30,7 +30,8 @@ import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
-import type { RingcentralCallLog, RingcentralSmsLog, RingcentralVoicemail, RingcentralFaxLog } from "@shared/schema";
+import type { RingcentralCallLog, RingcentralSmsLog, RingcentralVoicemail, RingcentralFaxLog, CallDisposition } from "@shared/schema";
+import CallDispositionDialog from "@/components/call-disposition-dialog";
 
 type RCStatus = {
   connected: boolean;
@@ -252,6 +253,12 @@ export default function RingCentralPage() {
                 All Recordings
               </TabsTrigger>
             )}
+            {canViewAllRecordings && (
+              <TabsTrigger value="dispositions" data-testid="tab-dispositions">
+                <CheckCircle2 className="w-4 h-4 mr-1" />
+                Dispositions
+              </TabsTrigger>
+            )}
           </TabsList>
 
           <TabsContent value="call-logs">
@@ -277,6 +284,11 @@ export default function RingCentralPage() {
           {canViewAllRecordings && (
             <TabsContent value="all-recordings">
               <AllRecordingsTab />
+            </TabsContent>
+          )}
+          {canViewAllRecordings && (
+            <TabsContent value="dispositions">
+              <DispositionsTab />
             </TabsContent>
           )}
         </Tabs>
@@ -588,11 +600,19 @@ function ConnectionPanel({
 function CallLogsTab() {
   const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
+  const [dispositionLog, setDispositionLog] = useState<RingcentralCallLog | null>(null);
 
   const { data: callLogs, isLoading } = useQuery<RingcentralCallLog[]>({
     queryKey: ["/api/ringcentral/call-logs"],
     refetchInterval: 30000,
   });
+
+  const { data: undisposedLogs } = useQuery<RingcentralCallLog[]>({
+    queryKey: ["/api/ringcentral/undisposed"],
+    refetchInterval: 30000,
+  });
+
+  const undisposedIds = useMemo(() => new Set((undisposedLogs || []).map(l => l.id)), [undisposedLogs]);
 
   const syncMutation = useMutation({
     mutationFn: async () => {
@@ -699,47 +719,78 @@ function CallLogsTab() {
                   <TableHead>Result</TableHead>
                   <TableHead>Time</TableHead>
                   <TableHead>AI</TableHead>
+                  <TableHead>Disposition</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredLogs.map(log => (
-                  <TableRow key={log.id} data-testid={`row-call-${log.id}`}>
-                    <TableCell>
-                      <Badge variant={log.direction === "Inbound" ? "default" : "secondary"}>
-                        {log.direction === "Inbound" ? (
-                          <PhoneIncoming className="w-3 h-3 mr-1" />
+                {filteredLogs.map(log => {
+                  const needsDisposition = undisposedIds.has(log.id);
+                  return (
+                    <TableRow key={log.id} data-testid={`row-call-${log.id}`} className={needsDisposition ? "bg-amber-500/5" : ""}>
+                      <TableCell>
+                        <Badge variant={log.direction === "Inbound" ? "default" : "secondary"}>
+                          {log.direction === "Inbound" ? (
+                            <PhoneIncoming className="w-3 h-3 mr-1" />
+                          ) : (
+                            <PhoneOutgoing className="w-3 h-3 mr-1" />
+                          )}
+                          {log.direction}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="font-medium">{log.contactName || "-"}</TableCell>
+                      <TableCell className="text-xs">{log.fromNumber || "-"}</TableCell>
+                      <TableCell className="text-xs">{log.toNumber || "-"}</TableCell>
+                      <TableCell>{formatDuration(log.duration)}</TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className="text-xs">
+                          {log.result || "-"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {formatDate(log.startTime)}
+                      </TableCell>
+                      <TableCell>
+                        {log.aiProcessing ? (
+                          <Loader2 className="w-3 h-3 animate-spin text-primary" />
+                        ) : log.aiNotes ? (
+                          <Badge variant="outline" className="text-xs text-green-500">Ready</Badge>
+                        ) : log.recordingUrl ? (
+                          <Badge variant="outline" className="text-xs">Has Recording</Badge>
+                        ) : null}
+                      </TableCell>
+                      <TableCell>
+                        {needsDisposition ? (
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            className="text-xs h-7"
+                            onClick={() => setDispositionLog(log)}
+                            data-testid={`button-disposition-${log.id}`}
+                          >
+                            <AlertTriangle className="w-3 h-3 mr-1" />
+                            Required
+                          </Button>
                         ) : (
-                          <PhoneOutgoing className="w-3 h-3 mr-1" />
+                          <Badge variant="outline" className="text-xs text-green-500" data-testid={`badge-disposed-${log.id}`}>
+                            <CheckCircle2 className="w-3 h-3 mr-1" />
+                            Done
+                          </Badge>
                         )}
-                        {log.direction}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-medium">{log.contactName || "-"}</TableCell>
-                    <TableCell className="text-xs">{log.fromNumber || "-"}</TableCell>
-                    <TableCell className="text-xs">{log.toNumber || "-"}</TableCell>
-                    <TableCell>{formatDuration(log.duration)}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className="text-xs">
-                        {log.result || "-"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {formatDate(log.startTime)}
-                    </TableCell>
-                    <TableCell>
-                      {log.aiProcessing ? (
-                        <Loader2 className="w-3 h-3 animate-spin text-primary" />
-                      ) : log.aiNotes ? (
-                        <Badge variant="outline" className="text-xs text-green-500">Ready</Badge>
-                      ) : log.recordingUrl ? (
-                        <Badge variant="outline" className="text-xs">Has Recording</Badge>
-                      ) : null}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </div>
+        )}
+
+        {dispositionLog && (
+          <CallDispositionDialog
+            callLog={dispositionLog}
+            open={!!dispositionLog}
+            onComplete={() => setDispositionLog(null)}
+          />
         )}
       </CardContent>
     </Card>
@@ -979,6 +1030,292 @@ function AllRecordingsTab() {
               </div>
             ))}
           </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+type DispositionWithMeta = CallDisposition & { userName: string };
+type PendingCallback = CallDisposition & {
+  userName: string;
+  callLog: RingcentralCallLog | null;
+};
+type DispositionBookingItem = {
+  id: number;
+  dispositionId: number;
+  callLogId: number;
+  userId: number;
+  facilityName: string;
+  facilityPhone: string | null;
+  contactName: string | null;
+  walkthroughDate: string | null;
+  walkthroughTime: string | null;
+  notes: string | null;
+  salesBookingId: number | null;
+  createdAt: string;
+  userName: string;
+};
+
+function DispositionsTab() {
+  const { toast } = useToast();
+  const [filterUser, setFilterUser] = useState<string>("all");
+  const [subTab, setSubTab] = useState<"dispositions" | "callbacks" | "bookings">("dispositions");
+
+  const { data: dispositions, isLoading: loadingDisps } = useQuery<DispositionWithMeta[]>({
+    queryKey: ["/api/ringcentral/dispositions"],
+  });
+
+  const { data: pendingCallbacks, isLoading: loadingCb } = useQuery<PendingCallback[]>({
+    queryKey: ["/api/ringcentral/callbacks/pending"],
+  });
+
+  const { data: bookings, isLoading: loadingBookings } = useQuery<DispositionBookingItem[]>({
+    queryKey: ["/api/ringcentral/disposition-bookings"],
+  });
+
+  const completeCallbackMutation = useMutation({
+    mutationFn: async (dispositionId: number) => {
+      await apiRequest("PATCH", `/api/ringcentral/callbacks/${dispositionId}/complete`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/callbacks/pending"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/dispositions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      toast({ title: "Callback marked completed" });
+    },
+    onError: (err: Error) => toast({ title: "Failed", description: err.message, variant: "destructive" }),
+  });
+
+  const userNames = useMemo(() => {
+    const names = new Set<string>();
+    dispositions?.forEach(d => names.add(d.userName));
+    return Array.from(names).sort();
+  }, [dispositions]);
+
+  const filteredDispositions = useMemo(() => {
+    if (!dispositions) return [];
+    if (filterUser === "all") return dispositions;
+    return dispositions.filter(d => d.userName === filterUser);
+  }, [dispositions, filterUser]);
+
+  const filteredCallbacks = useMemo(() => {
+    if (!pendingCallbacks) return [];
+    if (filterUser === "all") return pendingCallbacks;
+    return pendingCallbacks.filter(c => c.userName === filterUser);
+  }, [pendingCallbacks, filterUser]);
+
+  const filteredBookings = useMemo(() => {
+    if (!bookings) return [];
+    if (filterUser === "all") return bookings;
+    return bookings.filter(b => b.userName === filterUser);
+  }, [bookings, filterUser]);
+
+  return (
+    <Card data-testid="card-dispositions-overview">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <CardTitle className="text-base flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4" />
+            Dispositions Overview
+          </CardTitle>
+          <div className="flex items-center gap-2">
+            <Select value={filterUser} onValueChange={setFilterUser}>
+              <SelectTrigger className="w-40 h-8" data-testid="select-filter-user">
+                <SelectValue placeholder="All Users" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Users</SelectItem>
+                {userNames.map(name => (
+                  <SelectItem key={name} value={name}>{name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <div className="flex gap-2 mt-2">
+          <Button
+            variant={subTab === "dispositions" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setSubTab("dispositions")}
+            data-testid="button-subtab-dispositions"
+          >
+            All Dispositions ({filteredDispositions.length})
+          </Button>
+          <Button
+            variant={subTab === "callbacks" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setSubTab("callbacks")}
+            data-testid="button-subtab-callbacks"
+          >
+            Pending Callbacks ({filteredCallbacks.length})
+          </Button>
+          <Button
+            variant={subTab === "bookings" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setSubTab("bookings")}
+            data-testid="button-subtab-bookings"
+          >
+            Bookings ({filteredBookings.length})
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {subTab === "dispositions" && (
+          loadingDisps ? (
+            <div className="space-y-2">{[1,2,3].map(i => <Skeleton key={i} className="h-10 w-full" />)}</div>
+          ) : !filteredDispositions.length ? (
+            <div className="text-center py-8 text-muted-foreground">No dispositions found</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>User</TableHead>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Booking</TableHead>
+                    <TableHead>DM</TableHead>
+                    <TableHead>Email</TableHead>
+                    <TableHead>SP</TableHead>
+                    <TableHead>DM Name</TableHead>
+                    <TableHead>Callback</TableHead>
+                    <TableHead>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredDispositions.map(d => (
+                    <TableRow key={d.id} data-testid={`row-disp-${d.id}`}>
+                      <TableCell className="text-sm font-medium">{d.userName}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {d.createdAt ? new Date(d.createdAt).toLocaleDateString() : "-"}
+                      </TableCell>
+                      <TableCell>{d.booking ? <CheckCircle2 className="w-4 h-4 text-green-500" /> : <XCircle className="w-4 h-4 text-muted-foreground/30" />}</TableCell>
+                      <TableCell>{d.dm ? <CheckCircle2 className="w-4 h-4 text-green-500" /> : <XCircle className="w-4 h-4 text-muted-foreground/30" />}</TableCell>
+                      <TableCell>
+                        {d.email ? (
+                          <div className="flex items-center gap-1">
+                            <CheckCircle2 className="w-4 h-4 text-green-500" />
+                            <span className="text-xs text-muted-foreground">{d.emailAddress}</span>
+                          </div>
+                        ) : <XCircle className="w-4 h-4 text-muted-foreground/30" />}
+                      </TableCell>
+                      <TableCell>{d.sp ? <CheckCircle2 className="w-4 h-4 text-green-500" /> : <XCircle className="w-4 h-4 text-muted-foreground/30" />}</TableCell>
+                      <TableCell>
+                        {d.dmName ? (
+                          <div className="flex items-center gap-1">
+                            <CheckCircle2 className="w-4 h-4 text-green-500" />
+                            <span className="text-xs text-muted-foreground">{d.dmNameValue}</span>
+                          </div>
+                        ) : <XCircle className="w-4 h-4 text-muted-foreground/30" />}
+                      </TableCell>
+                      <TableCell>
+                        {d.callback ? (
+                          <div className="flex items-center gap-1">
+                            <Clock className="w-4 h-4 text-blue-500" />
+                            <span className="text-xs">{d.callbackDate ? new Date(d.callbackDate).toLocaleDateString() : "-"}</span>
+                          </div>
+                        ) : <XCircle className="w-4 h-4 text-muted-foreground/30" />}
+                      </TableCell>
+                      <TableCell>
+                        {d.callback && !d.callbackCompleted ? (
+                          <Badge variant="outline" className="text-xs text-amber-500">Pending Callback</Badge>
+                        ) : d.callbackCompleted ? (
+                          <Badge variant="outline" className="text-xs text-green-500">Callback Done</Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-xs text-green-500">Complete</Badge>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )
+        )}
+
+        {subTab === "callbacks" && (
+          loadingCb ? (
+            <div className="space-y-2">{[1,2,3].map(i => <Skeleton key={i} className="h-10 w-full" />)}</div>
+          ) : !filteredCallbacks.length ? (
+            <div className="text-center py-8 text-muted-foreground">No pending callbacks</div>
+          ) : (
+            <div className="space-y-2">
+              {filteredCallbacks.map(cb => {
+                const isOverdue = cb.callbackDate && new Date(cb.callbackDate) < new Date();
+                const contact = cb.callLog?.contactName || cb.callLog?.toNumber || cb.callLog?.fromNumber || "Unknown";
+                return (
+                  <div
+                    key={cb.id}
+                    className={`flex items-center gap-3 p-3 rounded-lg border ${isOverdue ? "bg-red-500/10 border-red-500/30" : "bg-muted/30"}`}
+                    data-testid={`callback-overview-${cb.id}`}
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium">{cb.userName}</span>
+                        <span className="text-xs text-muted-foreground">→</span>
+                        <span className="text-sm">{contact}</span>
+                        {isOverdue && <Badge variant="destructive" className="text-[10px]">OVERDUE</Badge>}
+                      </div>
+                      <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
+                        <Clock className="w-3 h-3" />
+                        {cb.callbackDate ? new Date(cb.callbackDate).toLocaleString() : "-"}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={completeCallbackMutation.isPending}
+                      onClick={() => completeCallbackMutation.mutate(cb.id)}
+                      data-testid={`button-complete-cb-${cb.id}`}
+                    >
+                      <CheckCircle2 className="w-3 h-3 mr-1" />
+                      Mark Done
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        )}
+
+        {subTab === "bookings" && (
+          loadingBookings ? (
+            <div className="space-y-2">{[1,2,3].map(i => <Skeleton key={i} className="h-10 w-full" />)}</div>
+          ) : !filteredBookings.length ? (
+            <div className="text-center py-8 text-muted-foreground">No disposition bookings found</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>User</TableHead>
+                    <TableHead>Facility</TableHead>
+                    <TableHead>Contact</TableHead>
+                    <TableHead>Phone</TableHead>
+                    <TableHead>Walkthrough</TableHead>
+                    <TableHead>Created</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredBookings.map(b => (
+                    <TableRow key={b.id} data-testid={`row-disp-booking-${b.id}`}>
+                      <TableCell className="text-sm font-medium">{b.userName}</TableCell>
+                      <TableCell className="text-sm">{b.facilityName}</TableCell>
+                      <TableCell className="text-sm">{b.contactName || "-"}</TableCell>
+                      <TableCell className="text-xs">{b.facilityPhone || "-"}</TableCell>
+                      <TableCell className="text-xs">
+                        {b.walkthroughDate || "-"} {b.walkthroughTime || ""}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {b.createdAt ? new Date(b.createdAt).toLocaleDateString() : "-"}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )
         )}
       </CardContent>
     </Card>

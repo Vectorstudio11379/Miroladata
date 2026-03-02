@@ -90,6 +90,9 @@ import {
   type ScreenerBatch, type InsertScreenerBatch,
   type ScreenerApplicant, type InsertScreenerApplicant,
   ringcentralVoicemails, setterFeedback, mirobrainKnowledge, mirobrainUsageLogs,
+  callDispositions, dispositionBookings,
+  type CallDisposition, type InsertCallDisposition,
+  type DispositionBooking, type InsertDispositionBooking,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -394,6 +397,7 @@ export interface IStorage {
   getRcTokenByUserId(userId: number): Promise<RingcentralToken | undefined>;
   deleteRcToken(userId: number): Promise<void>;
   getRcCallLogs(userId: number): Promise<RingcentralCallLog[]>;
+  getRcCallLog(id: number): Promise<RingcentralCallLog | undefined>;
   getRcSmsLogs(userId: number): Promise<RingcentralSmsLog[]>;
   getRcFaxLogs(userId: number): Promise<RingcentralFaxLog[]>;
   createRcFaxLog(data: InsertRingcentralFaxLog): Promise<RingcentralFaxLog>;
@@ -440,6 +444,17 @@ export interface IStorage {
   getAllScreenerApplicants(filters?: Record<string, any>): Promise<(ScreenerApplicant & { jobTitle?: string })[]>;
   findDuplicateApplicants(jobId: number, email?: string, phone?: string): Promise<ScreenerApplicant[]>;
   getScreenerJobApplicantCount(jobId: number): Promise<number>;
+
+  createCallDisposition(data: InsertCallDisposition): Promise<CallDisposition>;
+  getCallDisposition(callLogId: number): Promise<CallDisposition | undefined>;
+  getCallDispositionsByUser(userId: number): Promise<CallDisposition[]>;
+  getAllCallDispositions(): Promise<CallDisposition[]>;
+  updateCallDisposition(id: number, data: Partial<CallDisposition>): Promise<CallDisposition | undefined>;
+  getPendingCallbacks(userId?: number): Promise<CallDisposition[]>;
+  markCallbackCompleted(dispositionId: number): Promise<CallDisposition | undefined>;
+  createDispositionBooking(data: InsertDispositionBooking): Promise<DispositionBooking>;
+  getDispositionBookings(userId?: number): Promise<DispositionBooking[]>;
+  getUndisposedCallLogs(userId: number): Promise<RingcentralCallLog[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2127,6 +2142,11 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(ringcentralCallLogs).where(eq(ringcentralCallLogs.userId, userId)).orderBy(desc(ringcentralCallLogs.createdAt));
   }
 
+  async getRcCallLog(id: number): Promise<RingcentralCallLog | undefined> {
+    const [log] = await db.select().from(ringcentralCallLogs).where(eq(ringcentralCallLogs.id, id));
+    return log;
+  }
+
   async getRcSmsLogs(userId: number): Promise<RingcentralSmsLog[]> {
     return db.select().from(ringcentralSmsLogs).where(eq(ringcentralSmsLogs.userId, userId)).orderBy(desc(ringcentralSmsLogs.createdAt));
   }
@@ -2392,6 +2412,66 @@ export class DatabaseStorage implements IStorage {
   async getScreenerJobApplicantCount(jobId: number): Promise<number> {
     const [result] = await db.select({ count: count() }).from(screenerApplicants).where(eq(screenerApplicants.jobId, jobId));
     return result?.count || 0;
+  }
+
+  async createCallDisposition(data: InsertCallDisposition): Promise<CallDisposition> {
+    const [disposition] = await db.insert(callDispositions).values(data).returning();
+    return disposition;
+  }
+
+  async getCallDisposition(callLogId: number): Promise<CallDisposition | undefined> {
+    const [disposition] = await db.select().from(callDispositions).where(eq(callDispositions.callLogId, callLogId));
+    return disposition;
+  }
+
+  async getCallDispositionsByUser(userId: number): Promise<CallDisposition[]> {
+    return db.select().from(callDispositions).where(eq(callDispositions.userId, userId)).orderBy(desc(callDispositions.createdAt));
+  }
+
+  async getAllCallDispositions(): Promise<CallDisposition[]> {
+    return db.select().from(callDispositions).orderBy(desc(callDispositions.createdAt));
+  }
+
+  async updateCallDisposition(id: number, data: Partial<CallDisposition>): Promise<CallDisposition | undefined> {
+    const [updated] = await db.update(callDispositions).set({ ...data, updatedAt: new Date() }).where(eq(callDispositions.id, id)).returning();
+    return updated;
+  }
+
+  async getPendingCallbacks(userId?: number): Promise<CallDisposition[]> {
+    const conditions = [eq(callDispositions.callback, true), eq(callDispositions.callbackCompleted, false)];
+    if (userId) conditions.push(eq(callDispositions.userId, userId));
+    return db.select().from(callDispositions).where(and(...conditions)).orderBy(asc(callDispositions.callbackDate));
+  }
+
+  async markCallbackCompleted(dispositionId: number): Promise<CallDisposition | undefined> {
+    const [updated] = await db.update(callDispositions).set({
+      callbackCompleted: true,
+      callbackCompletedAt: new Date(),
+      updatedAt: new Date(),
+    }).where(eq(callDispositions.id, dispositionId)).returning();
+    return updated;
+  }
+
+  async createDispositionBooking(data: InsertDispositionBooking): Promise<DispositionBooking> {
+    const [booking] = await db.insert(dispositionBookings).values(data).returning();
+    return booking;
+  }
+
+  async getDispositionBookings(userId?: number): Promise<DispositionBooking[]> {
+    if (userId) {
+      return db.select().from(dispositionBookings).where(eq(dispositionBookings.userId, userId)).orderBy(desc(dispositionBookings.createdAt));
+    }
+    return db.select().from(dispositionBookings).orderBy(desc(dispositionBookings.createdAt));
+  }
+
+  async getUndisposedCallLogs(userId: number): Promise<RingcentralCallLog[]> {
+    return db.select().from(ringcentralCallLogs)
+      .where(and(
+        eq(ringcentralCallLogs.userId, userId),
+        sql`${ringcentralCallLogs.result} IN ('Accepted', 'Call connected', 'Completed')`,
+        sql`${ringcentralCallLogs.id} NOT IN (SELECT call_log_id FROM call_dispositions)`,
+      ))
+      .orderBy(desc(ringcentralCallLogs.startTime));
   }
 }
 

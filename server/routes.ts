@@ -963,6 +963,34 @@ export async function registerRoutes(
         }
       }
 
+      let pendingCallbacks: any[] = [];
+      let pendingCallbackCount = 0;
+      let undisposedCallCount = 0;
+      const userPosition = user.position || "";
+      const hasRcAccess = isAdmin || userPosition === "Appointment Setter" || userPosition === "Lead Appointment Setter";
+      if (hasRcAccess) {
+        const isLeader = user.isAppointmentSetterLeader;
+        const callbacks = isAdmin || isLeader
+          ? await storage.getPendingCallbacks()
+          : await storage.getPendingCallbacks(user.id);
+        const dueCallbacks = callbacks.filter(cb => cb.callbackDate && new Date(cb.callbackDate) <= now);
+        const callLogIds = dueCallbacks.map(c => c.callLogId);
+        const callLogs = await Promise.all(callLogIds.map(id => storage.getRcCallLog(id)));
+        const callLogMap = new Map(callLogs.filter(Boolean).map(cl => [cl!.id, cl!]));
+        const allUsersForCb = await storage.getAllUsers();
+        const userMapCb = new Map(allUsersForCb.map(u => [u.id, u.name || u.username]));
+        pendingCallbacks = dueCallbacks.map(cb => ({
+          ...cb,
+          callLog: callLogMap.get(cb.callLogId) || null,
+          userName: userMapCb.get(cb.userId) || "Unknown",
+        }));
+        pendingCallbackCount = callbacks.length;
+        if (!isAdmin && !isLeader) {
+          const undisposed = await storage.getUndisposedCallLogs(user.id);
+          undisposedCallCount = undisposed.length;
+        }
+      }
+
       const alerts: Array<{type: string; message: string; link: string; severity: string}> = [];
       if (operationsPanel) {
         if (operationsPanel.needsScheduleFixCount > 0) {
@@ -998,6 +1026,9 @@ export async function registerRoutes(
         setterLeaderAlerts,
         leaderHasTodayBookings,
         setterZeroBookingAlert,
+        pendingCallbacks,
+        pendingCallbackCount,
+        undisposedCallCount,
       });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -9333,6 +9364,195 @@ ${signature}`;
     }
   });
 
+  // ==================== CALL DISPOSITION ROUTES ====================
+
+  app.post("/api/ringcentral/dispositions", requireRcAccess, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const { insertCallDispositionSchema, insertSalesBookingSchema } = await import("@shared/schema");
+      const parsed = insertCallDispositionSchema.safeParse({ ...req.body, userId });
+      if (!parsed.success) return res.status(400).json({ message: "Invalid data", errors: parsed.error.flatten() });
+
+      if (parsed.data.email && !parsed.data.emailAddress) {
+        return res.status(400).json({ message: "Email address is required when EMAIL is checked" });
+      }
+      if (parsed.data.dmName && !parsed.data.dmNameValue) {
+        return res.status(400).json({ message: "DM Name value is required when DM NAME is checked" });
+      }
+      if (parsed.data.callback && !parsed.data.callbackDate) {
+        return res.status(400).json({ message: "Callback date/time is required when CALL BACK is checked" });
+      }
+
+      const existing = await storage.getCallDisposition(parsed.data.callLogId);
+      if (existing) return res.status(409).json({ message: "Disposition already exists for this call" });
+
+      const disposition = await storage.createCallDisposition(parsed.data);
+
+      if (parsed.data.booking && req.body.bookingData) {
+        const bd = req.body.bookingData;
+        const dispBooking = await storage.createDispositionBooking({
+          dispositionId: disposition.id,
+          callLogId: parsed.data.callLogId,
+          userId,
+          facilityName: bd.facilityName || "Unknown",
+          facilityPhone: bd.facilityPhone || null,
+          contactName: bd.contactName || null,
+          walkthroughDate: bd.walkthroughDate || null,
+          walkthroughTime: bd.walkthroughTime || null,
+          notes: bd.notes || null,
+        });
+
+        const callLog = await storage.getRcCallLog(parsed.data.callLogId);
+        const user = await storage.getUser(userId);
+        const salesBookingData = {
+          createdById: userId,
+          appSetterName: user?.name || user?.username || "Unknown",
+          facilityName: bd.facilityName || "Unknown",
+          facilityAddress: "",
+          facilityPhone: bd.facilityPhone || "",
+          facilityEmail: "",
+          walkthroughDate: bd.walkthroughDate || new Date().toISOString().split("T")[0],
+          walkthroughTime: bd.walkthroughTime || "",
+          walkthroughTimezone: "America/New_York",
+          pocName: bd.contactName || callLog?.contactName || "",
+          pocPosition: "",
+          reasonForBooking: "Booked via call disposition",
+          notes: bd.notes || "",
+          status: "scheduled",
+        };
+        const salesBookingParsed = insertSalesBookingSchema.safeParse(salesBookingData);
+        if (salesBookingParsed.success) {
+          const salesBooking = await storage.createSalesBooking(salesBookingParsed.data);
+          await storage.updateCallDisposition(disposition.id, {});
+          await db.update(dispositionBookings).set({ salesBookingId: salesBooking.id }).where(eq(dispositionBookings.id, dispBooking.id));
+        }
+      }
+
+      res.status(201).json(disposition);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/dispositions", requireRcAccess, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const isAdmin = user.role === "admin";
+      const isLeader = user.isAppointmentSetterLeader;
+      if (isAdmin || isLeader) {
+        const dispositions = await storage.getAllCallDispositions();
+        const allUsers = await storage.getAllUsers();
+        const userMap = new Map(allUsers.map(u => [u.id, u.name || u.username]));
+        return res.json(dispositions.map(d => ({ ...d, userName: userMap.get(d.userId) || "Unknown" })));
+      }
+      const dispositions = await storage.getCallDispositionsByUser(userId);
+      res.json(dispositions.map(d => ({ ...d, userName: user.name || user.username })));
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/dispositions/:callLogId", requireRcAccess, async (req: Request, res: Response) => {
+    try {
+      const callLogId = parseInt(req.params.callLogId);
+      if (isNaN(callLogId)) return res.status(400).json({ message: "Invalid call log ID" });
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const disposition = await storage.getCallDisposition(callLogId);
+      if (!disposition) return res.json(null);
+      const isAdmin = user.role === "admin";
+      const isLeader = user.isAppointmentSetterLeader;
+      if (!isAdmin && !isLeader && disposition.userId !== userId) {
+        return res.status(403).json({ message: "No access to this disposition" });
+      }
+      res.json(disposition);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/callbacks/pending", requireRcAccess, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const isAdmin = user.role === "admin";
+      const isLeader = user.isAppointmentSetterLeader;
+      const callbacks = isAdmin || isLeader
+        ? await storage.getPendingCallbacks()
+        : await storage.getPendingCallbacks(userId);
+      const callLogIds = callbacks.map(c => c.callLogId);
+      const callLogs = await Promise.all(callLogIds.map(id => storage.getRcCallLog(id)));
+      const callLogMap = new Map(callLogs.filter(Boolean).map(cl => [cl!.id, cl!]));
+      const allUsers = await storage.getAllUsers();
+      const userMap = new Map(allUsers.map(u => [u.id, u.name || u.username]));
+      const enriched = callbacks.map(cb => ({
+        ...cb,
+        callLog: callLogMap.get(cb.callLogId) || null,
+        userName: userMap.get(cb.userId) || "Unknown",
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/ringcentral/callbacks/:dispositionId/complete", requireRcAccess, async (req: Request, res: Response) => {
+    try {
+      const dispositionId = parseInt(req.params.dispositionId);
+      if (isNaN(dispositionId)) return res.status(400).json({ message: "Invalid disposition ID" });
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const allDisps = await storage.getAllCallDispositions();
+      const disp = allDisps.find(d => d.id === dispositionId);
+      if (!disp) return res.status(404).json({ message: "Callback not found" });
+      const isAdmin = user.role === "admin";
+      const isLeader = user.isAppointmentSetterLeader;
+      if (!isAdmin && !isLeader && disp.userId !== userId) {
+        return res.status(403).json({ message: "You can only complete your own callbacks" });
+      }
+      const updated = await storage.markCallbackCompleted(dispositionId);
+      if (!updated) return res.status(404).json({ message: "Callback not found" });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/undisposed", requireRcAccess, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const undisposed = await storage.getUndisposedCallLogs(userId);
+      res.json(undisposed);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/ringcentral/disposition-bookings", requireRcAccess, async (req: Request, res: Response) => {
+    try {
+      const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(401).json({ message: "Not authenticated" });
+      const isAdmin = user.role === "admin";
+      const isLeader = user.isAppointmentSetterLeader;
+      const bookings = isAdmin || isLeader
+        ? await storage.getDispositionBookings()
+        : await storage.getDispositionBookings(userId);
+      const allUsers = await storage.getAllUsers();
+      const userMap = new Map(allUsers.map(u => [u.id, u.name || u.username]));
+      res.json(bookings.map(b => ({ ...b, userName: userMap.get(b.userId) || "Unknown" })));
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  // ==================== END DISPOSITION ROUTES ====================
+
   app.post("/api/ringcentral/sync-sms", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const daysBack = req.body?.daysBack ? Number(req.body.daysBack) : 7;
@@ -9880,6 +10100,74 @@ ${signature}`;
   }, RC_SYNC_INTERVAL_MS);
 
   console.log("[RC SYNC] Auto-sync started (5-min interval, webhook check every ~60min)");
+
+  // ==================== CALLBACK REMINDER SCHEDULER ====================
+  const CALLBACK_CHECK_INTERVAL_MS = 60 * 1000;
+
+  setInterval(async () => {
+    try {
+      const { callDispositions } = await import("@shared/schema");
+      const pendingCallbacks = await storage.getPendingCallbacks();
+      const now = new Date();
+      const adminUsers = await db.select({ id: users.id }).from(users).where(eq(users.role, "admin"));
+      const adminIds = adminUsers.map(u => u.id);
+
+      for (const cb of pendingCallbacks) {
+        if (!cb.callbackDate) continue;
+        if (new Date(cb.callbackDate) > now) continue;
+        if (cb.notificationSent) continue;
+
+        const { callDispositions: cdTable } = await import("@shared/schema");
+        const [claimed] = await db.update(cdTable)
+          .set({ notificationSent: true })
+          .where(and(eq(cdTable.id, cb.id), eq(cdTable.notificationSent, false)))
+          .returning();
+        if (!claimed) continue;
+
+        const callLog = await storage.getRcCallLog(cb.callLogId);
+        const contactDisplay = callLog?.contactName || callLog?.toNumber || callLog?.fromNumber || "Unknown";
+
+        const notification = await storage.createNotification({
+          userId: cb.userId,
+          type: "callback_reminder",
+          title: "Callback Due",
+          message: `Time to call back ${contactDisplay}`,
+          link: "/",
+        });
+
+        broadcastNotification(cb.userId, {
+          id: notification.id,
+          type: "callback_reminder",
+          title: "Callback Due",
+          message: `Time to call back ${contactDisplay}`,
+          link: "/",
+        });
+
+        for (const adminId of adminIds) {
+          if (adminId === cb.userId) continue;
+          const adminNotif = await storage.createNotification({
+            userId: adminId,
+            type: "callback_reminder",
+            title: "Callback Due",
+            message: `Callback due for ${contactDisplay} (assigned to user ${cb.userId})`,
+            link: "/ringcentral",
+          });
+          broadcastNotification(adminId, {
+            id: adminNotif.id,
+            type: "callback_reminder",
+            title: "Callback Due",
+            message: `Callback due for ${contactDisplay}`,
+            link: "/ringcentral",
+          });
+        }
+
+      }
+    } catch (err) {
+      console.error("[CALLBACK] Reminder check failed:", err);
+    }
+  }, CALLBACK_CHECK_INTERVAL_MS);
+
+  console.log("[CALLBACK] Callback reminder scheduler started (60-sec checks)");
 
   // ==================== HR INTERVIEWS ====================
 
@@ -10782,7 +11070,7 @@ ${rubric.rubricText}`;
 
 import { db, pool } from "./db";
 import { eq, sql, desc, and, or } from "drizzle-orm";
-import { users, nigerianTeamMembers, permissions, sections, setterFeedback, ringcentralTokens } from "@shared/schema";
+import { users, nigerianTeamMembers, permissions, sections, setterFeedback, ringcentralTokens, dispositionBookings } from "@shared/schema";
 
 async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string, role: string = "team_member", position: string = "") {
   const [created] = await db.insert(users).values({

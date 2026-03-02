@@ -114,6 +114,16 @@ type DashboardData = {
   setterLeaderAlerts: Array<{ memberName: string; date: string }> | null;
   leaderHasTodayBookings: boolean;
   setterZeroBookingAlert: { hadZeroYesterday: boolean; hasTodayBooking: boolean; memberName: string } | null;
+  pendingCallbacks: Array<{
+    id: number;
+    callLogId: number;
+    userId: number;
+    callbackDate: string;
+    userName: string;
+    callLog: { contactName?: string; fromNumber?: string; toNumber?: string } | null;
+  }>;
+  pendingCallbackCount: number;
+  undisposedCallCount: number;
 };
 
 export default function Dashboard() {
@@ -255,6 +265,44 @@ export default function Dashboard() {
                 <Flame className="w-4 h-4 text-blue-400" />
               </div>
             </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {data && data.pendingCallbacks && data.pendingCallbacks.length > 0 && (
+        <Card className="border-red-500/40 bg-gradient-to-r from-red-500/10 via-red-500/5 to-transparent" data-testid="card-pending-callbacks">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2 text-red-400">
+              <Phone className="w-4 h-4" />
+              Pending Callbacks ({data.pendingCallbacks.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {data.pendingCallbacks.map((cb) => (
+              <CallbackAlertItem key={cb.id} callback={cb} />
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {data && data.undisposedCallCount > 0 && (
+        <Card className="border-amber-500/40 bg-gradient-to-r from-amber-500/10 to-transparent" data-testid="card-undisposed-calls">
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-amber-500/15 flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-4 h-4 text-amber-500" />
+            </div>
+            <div className="flex-1">
+              <p className="text-sm font-semibold text-amber-400" data-testid="text-undisposed-count">
+                {data.undisposedCallCount} completed call{data.undisposedCallCount > 1 ? "s" : ""} need disposition
+              </p>
+              <p className="text-xs text-muted-foreground">Go to RingCentral → Call Logs to complete your call checklists.</p>
+            </div>
+            <Link href="/ringcentral">
+              <Button variant="outline" size="sm" data-testid="button-go-to-dispositions">
+                <ArrowRight className="w-3 h-3 mr-1" />
+                Go
+              </Button>
+            </Link>
           </CardContent>
         </Card>
       )}
@@ -889,6 +937,53 @@ function MyTasksPanel() {
           </div>
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+function CallbackAlertItem({ callback }: { callback: { id: number; callLogId: number; callbackDate: string; userName: string; callLog: { contactName?: string; fromNumber?: string; toNumber?: string } | null } }) {
+  const { toast } = useToast();
+  const completeMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("PATCH", `/api/ringcentral/callbacks/${callback.id}/complete`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/ringcentral/callbacks/pending"] });
+      toast({ title: "Callback marked as completed" });
+    },
+    onError: (err: Error) => toast({ title: "Failed", description: err.message, variant: "destructive" }),
+  });
+
+  const isOverdue = new Date(callback.callbackDate) < new Date();
+  const contactDisplay = callback.callLog?.contactName || callback.callLog?.toNumber || callback.callLog?.fromNumber || "Unknown";
+
+  return (
+    <div className={`flex items-center gap-3 p-3 rounded-lg ${isOverdue ? "bg-red-500/10 border border-red-500/30" : "bg-muted/30 border border-border/50"}`} data-testid={`callback-item-${callback.id}`}>
+      <div className="w-8 h-8 rounded-full bg-red-500/15 flex items-center justify-center shrink-0">
+        <Phone className="w-4 h-4 text-red-400" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-medium truncate" data-testid={`text-callback-contact-${callback.id}`}>
+          {contactDisplay}
+        </p>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Clock className="w-3 h-3" />
+          <span>{new Date(callback.callbackDate).toLocaleString()}</span>
+          {isOverdue && <Badge variant="destructive" className="text-[10px]">OVERDUE</Badge>}
+        </div>
+      </div>
+      <Button
+        size="sm"
+        variant="outline"
+        className="shrink-0"
+        disabled={completeMutation.isPending}
+        onClick={() => completeMutation.mutate()}
+        data-testid={`button-complete-callback-${callback.id}`}
+      >
+        <CheckCircle2 className="w-3 h-3 mr-1" />
+        Called
+      </Button>
     </div>
   );
 }
