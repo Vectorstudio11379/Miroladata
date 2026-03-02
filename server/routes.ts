@@ -398,19 +398,7 @@ export async function registerRoutes(
       const { username, password } = req.body;
       const user = await storage.getUserByUsername(username.trim());
       if (!user) {
-        const userLower = await storage.getUserByUsername(username.trim().toLowerCase());
-        if (!userLower) {
-          return res.status(401).json({ message: "Invalid credentials" });
-        }
-        const validLower = await bcrypt.compare(password, userLower.password);
-        if (!validLower) {
-          return res.status(401).json({ message: "Invalid credentials" });
-        }
-        if (userLower.firedAt) {
-          return res.status(403).json({ message: "Your account has been terminated. Contact an administrator." });
-        }
-        req.session.userId = userLower.id;
-        return res.json({ id: userLower.id, username: userLower.username, name: userLower.name, role: userLower.role });
+        return res.status(401).json({ message: "Invalid credentials" });
       }
       const valid = await bcrypt.compare(password, user.password);
       if (!valid) {

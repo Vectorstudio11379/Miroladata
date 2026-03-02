@@ -587,6 +587,15 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
   const [fromNumber, setFromNumber] = useState(defaultNumber);
   const [callerId, setCallerId] = useState("");
   const [toNumber, setToNumber] = useState("");
+
+  useEffect(() => {
+    if (!defaultNumber) return;
+    if (!fromNumber) {
+      setFromNumber(defaultNumber);
+    } else if (phoneNumbers.length > 0 && !phoneNumbers.some(p => p.phoneNumber === fromNumber)) {
+      setFromNumber(defaultNumber);
+    }
+  }, [defaultNumber, phoneNumbers]);
   const [callStatus, setCallStatus] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [activeCall, setActiveCall] = useState<ActiveCallState | null>(null);
@@ -761,7 +770,11 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
 
   const callMutation = useMutation({
     mutationFn: async () => {
-      const maskedFrom = fromNumber.replace(/(\+\d{1,3})\d{4}(\d{4})/, "$1****$2");
+      const effectiveFrom = fromNumber || defaultNumber || phoneNumbers?.[0]?.phoneNumber;
+      if (!effectiveFrom) throw new Error("No From Number available. Please connect RingCentral phone numbers first.");
+      if (!toNumber) throw new Error("Please enter a phone number to call.");
+      if (effectiveFrom !== fromNumber) setFromNumber(effectiveFrom);
+      const maskedFrom = effectiveFrom.replace(/(\+\d{1,3})\d{4}(\d{4})/, "$1****$2");
       const maskedTo = toNumber.replace(/(\+?\d{1,3})?\d{4}(\d{4})/, "$1****$2");
       setCallDebug({
         request: { from: maskedFrom, to: maskedTo },
@@ -770,7 +783,7 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
         timestamps: [`${new Date().toLocaleTimeString()}: Call initiated`],
       });
       const effectiveCallerId = callerId && callerId !== "default" ? callerId : undefined;
-      const res = await apiRequest("POST", "/api/ringcentral/call", { fromNumber, toNumber, callerId: effectiveCallerId });
+      const res = await apiRequest("POST", "/api/ringcentral/call", { fromNumber: effectiveFrom, toNumber, callerId: effectiveCallerId });
       return res.json();
     },
     onSuccess: (data: any) => {
@@ -902,11 +915,15 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
           </div>
         )}
 
-        {widget.callMode === "ringout" && (
         <div>
-          <Label>From Number <span className="text-xs text-muted-foreground font-normal">(your phone that rings first)</span></Label>
+          <Label>
+            {widget.callMode === "widget"
+              ? <>Caller ID / Fallback Number <span className="text-xs text-muted-foreground font-normal">(used if browser call unavailable)</span></>
+              : <>From Number <span className="text-xs text-muted-foreground font-normal">(your phone that rings first)</span></>
+            }
+          </Label>
           {phoneNumbers.length > 0 ? (
-            <Select value={fromNumber} onValueChange={setFromNumber}>
+            <Select value={fromNumber || defaultNumber} onValueChange={setFromNumber}>
               <SelectTrigger data-testid="select-dialer-from">
                 <SelectValue placeholder="Select number" />
               </SelectTrigger>
@@ -942,14 +959,13 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
               data-testid="input-dialer-from"
             />
           )}
-          {phoneNumbers.find(p => p.phoneNumber === fromNumber)?.usageType === "MainCompanyNumber" && (
+          {phoneNumbers.find(p => p.phoneNumber === (fromNumber || defaultNumber))?.usageType === "MainCompanyNumber" && (
             <p className="text-[11px] text-yellow-500 mt-1 flex items-center gap-1">
               <AlertTriangle className="w-3 h-3" />
               This is a Main Company Number. If it routes to a call queue/IVR, calls may go to hold music. Use a Direct number instead.
             </p>
           )}
         </div>
-        )}
 
         <div>
           <Label>To Number</Label>
@@ -1392,6 +1408,16 @@ function validatePhoneNumber(phone: string): { valid: boolean; error?: string } 
 function SmsTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; phoneNumbers: RCPhoneNumber[] }) {
   const { toast } = useToast();
   const [fromNumber, setFromNumber] = useState(defaultNumber);
+
+  useEffect(() => {
+    if (!defaultNumber) return;
+    if (!fromNumber) {
+      setFromNumber(defaultNumber);
+    } else if (phoneNumbers.length > 0 && !phoneNumbers.some(p => p.phoneNumber === fromNumber)) {
+      setFromNumber(defaultNumber);
+    }
+  }, [defaultNumber, phoneNumbers]);
+
   const [selectedContact, setSelectedContact] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
   const [showCompose, setShowCompose] = useState(false);
