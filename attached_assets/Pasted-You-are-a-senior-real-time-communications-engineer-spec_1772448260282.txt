@@ -1,0 +1,89 @@
+You are a senior real-time communications engineer specializing in RingCentral browser calling and call control.
+
+My app can place calls, but browser calls fail to connect audio (recipient hears music) and RingCentral requires a valid “from number” which is sometimes missing or invalid. Fix both issues permanently.
+
+Platform:
+- Frontend: React
+- Backend: Node.js + Express
+- Host: Replit
+- Provider: RingCentral
+
+REQUIREMENTS
+
+BROWSER CALLING (AUDIO MUST WORK)
+- Implement in-browser calling using RingCentral WebRTC softphone OR embedded RingCentral web softphone.
+- Ensure the caller leg is attached to a live media session before dialing.
+- Bind incoming and outgoing audio tracks to HTMLAudioElement.
+- Request and validate microphone permissions before initiating calls.
+- Prevent calls from starting if media devices are unavailable.
+- Fix the “recipient hears hold music” issue by ensuring the caller leg is answered and media is flowing.
+- Implement a 5-second media-attach timeout:
+  - If media fails, cancel the call and surface an error.
+- Provide UI state transitions:
+  - Idle → Dialing → Ringing → Connected → Ended
+  - Only show “Connected” after audio is attached.
+
+FROM NUMBER (CALLER ID) — REQUIRED
+- Enforce a valid RingCentral “from number” on every outbound call.
+- Fetch the user’s assigned RingCentral phone numbers via API on connect.
+- Validate:
+  - the number is call-enabled
+  - the number is SMS-enabled (if SMS is used)
+  - the number belongs to the authenticated extension
+- Allow the user to select a default “from number” in the UI.
+- Persist the default “from number” per user.
+- Fail fast with a clear UI error if no valid from-number exists.
+- Never attempt a call without a validated from-number.
+
+CALL FLOW (NO BRIDGE CALLS)
+- Remove any RingOut / PSTN bridge call logic.
+- Use Call Control APIs or embedded softphone only.
+- Do not trigger “Answer your RingCentral phone to connect…” flows.
+
+REAL-TIME SYNC
+- Register webhooks for call events:
+  - dialing
+  - ringing
+  - connected
+  - ended
+  - recording available
+- Stream events to UI via WebSockets.
+- UI must update instantly without refresh.
+
+ERROR HANDLING & LOGGING
+- Auto-refresh expired tokens.
+- Retry transient API failures.
+- Log:
+  - call session IDs
+  - media attach success/failure
+  - from-number validation failures
+- Surface meaningful errors in UI for:
+  - missing from-number
+  - invalid from-number
+  - mic permission denied
+  - audio device unavailable
+  - call failed
+
+DELIVERABLES
+- Full backend code (Express)
+- Full frontend code (React)
+- WebRTC or softphone embed integration
+- From-number discovery + validation logic
+- Webhook handlers
+- WebSocket real-time updates
+- Environment variable template
+- Postman collection
+- Step-by-step setup instructions
+- Debug checklist for:
+  - no audio
+  - music playing
+  - stuck connecting
+  - from-number missing/invalid
+  - webhook not firing
+
+If the current RingCentral plan restricts browser calling or web softphone:
+- Detect it
+- Explain exactly why
+- Implement the closest working alternative that guarantees audio connectivity.
+
+Output only production-ready runnable code and setup steps.
