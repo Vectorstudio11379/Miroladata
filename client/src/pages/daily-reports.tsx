@@ -48,30 +48,7 @@ export default function DailyReportsPage() {
   }
 
   if (isAdmin) return <AdminView />;
-  if (myStatus?.assigned) return <MemberView myStatus={myStatus!} />;
-
-  if (myStatus?.isNigerianMember) {
-    return (
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2" data-testid="heading-daily-reports">
-            <FileText className="w-6 h-6 text-primary" />
-            Daily Reports
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">Submit your end-of-day work report</p>
-        </div>
-        <Card>
-          <CardContent className="p-8 text-center space-y-3">
-            <AlertCircle className="w-10 h-10 text-amber-500 mx-auto" />
-            <p className="text-lg font-medium">Not Yet Assigned</p>
-            <p className="text-sm text-muted-foreground">
-              You are a team member but have not been assigned to submit daily reports yet. Please contact your admin or team leader to get assigned.
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
+  if (myStatus?.isNigerianMember) return <MemberView myStatus={myStatus!} />;
 
   return <AdminView readOnly />;
 }

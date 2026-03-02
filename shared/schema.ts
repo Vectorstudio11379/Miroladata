@@ -23,6 +23,7 @@ export const users = pgTable("users", {
   firedPermissionsSnapshot: jsonb("fired_permissions_snapshot"),
   hideReadReceipts: boolean("hide_read_receipts").notNull().default(false),
   isAppointmentSetterLeader: boolean("is_appointment_setter_leader").notNull().default(false),
+  position: text("position").notNull().default(""),
 });
 
 export const accountRequests = pgTable("account_requests", {

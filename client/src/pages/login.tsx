@@ -370,41 +370,31 @@ export default function LoginPage() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="req-position">Position in Company</Label>
-                  {reqTeamType === "nigerian" ? (
+                  <select
+                    id="req-position"
+                    data-testid="input-req-position"
+                    value={reqPosition}
+                    onChange={(e) => setReqPosition(e.target.value)}
+                    required
+                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  >
+                    <option value="">Select your position...</option>
+                    <option value="Appointment Setter">Appointment Setter</option>
+                    <option value="Virtual Assistant">Virtual Assistant</option>
+                    <option value="Data Curator">Data Curator</option>
+                    <option value="Lead Appointment Setter">Lead Appointment Setter</option>
+                    <option value="Human Resources">Human Resources</option>
+                    <option value="Data Caller">Data Caller</option>
+                    <option value="Other">Other</option>
+                  </select>
+                  {reqPosition === "Other" && (
                     <Input
-                      id="req-position"
-                      data-testid="input-req-position"
-                      value={reqPosition}
-                      onChange={(e) => setReqPosition(e.target.value)}
+                      data-testid="input-req-position-custom"
+                      value={reqCustomPosition}
+                      onChange={(e) => setReqCustomPosition(e.target.value)}
                       placeholder="Enter your position..."
                       required
                     />
-                  ) : (
-                    <>
-                      <select
-                        id="req-position"
-                        data-testid="input-req-position"
-                        value={reqPosition}
-                        onChange={(e) => setReqPosition(e.target.value)}
-                        required
-                        className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                      >
-                        <option value="">Select your position...</option>
-                        <option value="Partner">Partner/Subcontractor</option>
-                        <option value="Sales Staff">Sales Staff</option>
-                        <option value="Operations Staff">Operations Staff</option>
-                        <option value="Other">Other</option>
-                      </select>
-                      {reqPosition === "Other" && (
-                        <Input
-                          data-testid="input-req-position-custom"
-                          value={reqCustomPosition}
-                          onChange={(e) => setReqCustomPosition(e.target.value)}
-                          placeholder="Enter your position..."
-                          required
-                        />
-                      )}
-                    </>
                   )}
                 </div>
                 <div className="space-y-2">

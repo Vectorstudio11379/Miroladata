@@ -68,7 +68,24 @@ export default function RingCentralPage() {
   const isAdmin = user?.role === "admin";
   const isLeader = user?.isAppointmentSetterLeader === true;
   const canViewAllRecordings = isAdmin || isLeader;
+  const hasRcAccess = isAdmin || user?.position === "Appointment Setter" || user?.position === "Lead Appointment Setter";
   const [activeTab, setActiveTab] = useState("call-logs");
+
+  if (!hasRcAccess) {
+    return (
+      <div className="p-6">
+        <Card>
+          <CardContent className="p-8 text-center space-y-3">
+            <Phone className="w-10 h-10 text-muted-foreground mx-auto" />
+            <p className="text-lg font-medium">Access Restricted</p>
+            <p className="text-sm text-muted-foreground">
+              RingCentral is only available to Appointment Setters, Lead Appointment Setters, and Admins.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   const handleRcUpdate = useCallback((data: any) => {
     const typeToKeys: Record<string, string[]> = {

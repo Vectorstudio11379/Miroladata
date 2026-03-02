@@ -472,6 +472,29 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
     },
   });
 
+  const [editPositionId, setEditPositionId] = useState<number | null>(null);
+  const [editPositionValue, setEditPositionValue] = useState("");
+  const [editPositionCustom, setEditPositionCustom] = useState("");
+
+  const positionOptions = ["Appointment Setter", "Virtual Assistant", "Data Curator", "Lead Appointment Setter", "Human Resources", "Data Caller", "Other"];
+
+  const changePositionMutation = useMutation({
+    mutationFn: async ({ userId, position }: { userId: number; position: string }) => {
+      const res = await apiRequest("PATCH", `/api/admin/users/${userId}/position`, { position });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      toast({ title: "Position updated" });
+      setEditPositionId(null);
+      setEditPositionValue("");
+      setEditPositionCustom("");
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
   const [resetPasswordUserId, setResetPasswordUserId] = useState<number | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [credentialsSearch, setCredentialsSearch] = useState("");
@@ -923,6 +946,30 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
                             </button>
                           )}
                         </p>
+                        {u.role !== "admin" && (
+                          <p className="text-xs text-muted-foreground truncate flex items-center gap-1">
+                            {(u as any).position ? (u as any).position : <span className="italic">No position set</span>}
+                            {(isAdmin || hasManageTeamEdit) && (
+                              <button
+                                className="inline-flex items-center justify-center hover:text-primary transition-colors"
+                                onClick={() => {
+                                  setEditPositionId(u.id);
+                                  const pos = (u as any).position || "";
+                                  if (positionOptions.includes(pos) || pos === "") {
+                                    setEditPositionValue(pos);
+                                    setEditPositionCustom("");
+                                  } else {
+                                    setEditPositionValue("Other");
+                                    setEditPositionCustom(pos);
+                                  }
+                                }}
+                                data-testid={`button-edit-position-${u.id}`}
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            )}
+                          </p>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
@@ -1571,6 +1618,59 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
               data-testid="button-confirm-username-change"
             >
               {changeUsernameMutation.isPending ? "Saving..." : "Save Username"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!editPositionId}
+        onOpenChange={(v) => { if (!v) { setEditPositionId(null); setEditPositionValue(""); setEditPositionCustom(""); } }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Pencil className="w-5 h-5" />
+              Change Position
+            </DialogTitle>
+            <DialogDescription>
+              Select the position for this team member.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>Position</Label>
+              <select
+                value={editPositionValue}
+                onChange={(e) => { setEditPositionValue(e.target.value); if (e.target.value !== "Other") setEditPositionCustom(""); }}
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                data-testid="select-edit-position"
+              >
+                <option value="">Select position...</option>
+                {positionOptions.map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+              {editPositionValue === "Other" && (
+                <Input
+                  value={editPositionCustom}
+                  onChange={(e) => setEditPositionCustom(e.target.value)}
+                  placeholder="Enter custom position..."
+                  data-testid="input-edit-position-custom"
+                />
+              )}
+            </div>
+            <Button
+              className="w-full"
+              onClick={() => {
+                if (!editPositionId) return;
+                const finalPosition = editPositionValue === "Other" ? editPositionCustom.trim() : editPositionValue;
+                changePositionMutation.mutate({ userId: editPositionId, position: finalPosition });
+              }}
+              disabled={changePositionMutation.isPending || !editPositionValue || (editPositionValue === "Other" && !editPositionCustom.trim())}
+              data-testid="button-confirm-position-change"
+            >
+              {changePositionMutation.isPending ? "Saving..." : "Save Position"}
             </Button>
           </div>
         </DialogContent>

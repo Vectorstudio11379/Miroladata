@@ -183,6 +183,22 @@ async function requireAuth(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
+async function requireRcAccess(req: Request, res: Response, next: NextFunction) {
+  if (!req.session.userId) {
+    return res.status(401).json({ message: "Unauthorized" });
+  }
+  const user = await storage.getUser(req.session.userId);
+  if (!user) return res.status(401).json({ message: "User not found" });
+  if (user.firedAt) {
+    req.session.destroy(() => {});
+    return res.status(403).json({ message: "Your account has been terminated." });
+  }
+  if (user.role === "admin" || user.position === "Appointment Setter" || user.position === "Lead Appointment Setter") {
+    return next();
+  }
+  return res.status(403).json({ message: "RingCentral access is restricted to Appointment Setters, Lead Appointment Setters, and Admins." });
+}
+
 async function requireAdmin(req: Request, res: Response, next: NextFunction) {
   if (!req.session.userId) {
     return res.status(401).json({ message: "Unauthorized" });
@@ -440,7 +456,7 @@ export async function registerRoutes(
       }
     }
     const needsUsernameChange = /\s/.test(user.username);
-    res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt, needsOnboarding, partnerQuestionnaireStatus, needsUsernameChange, isAppointmentSetterLeader: user.isAppointmentSetterLeader });
+    res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt, needsOnboarding, partnerQuestionnaireStatus, needsUsernameChange, isAppointmentSetterLeader: user.isAppointmentSetterLeader, position: user.position });
   });
 
   app.get("/api/me/permissions", requireAuth, async (req: Request, res: Response) => {
@@ -623,7 +639,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Username is already taken by another user" });
       }
 
-      const newUser = await db_createUserWithHashedPassword(request.username, request.password, request.name, isPartnerRequest ? "partner" : "team_member");
+      const newUser = await db_createUserWithHashedPassword(request.username, request.password, request.name, isPartnerRequest ? "partner" : "team_member", request.position || "");
 
       const { permissions: permList } = req.body;
       if (permList && Array.isArray(permList)) {
@@ -1454,7 +1470,7 @@ export async function registerRoutes(
     const allNigerianMembers = [...nigerianMembers, ...firedNigerianMembers];
     const nigerianUserIds = new Set(allNigerianMembers.map(m => m.userId).filter(Boolean));
     const filtered = userList.filter(u => !nigerianUserIds.has(u.id));
-    res.json(filtered.map((u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt, isAppointmentSetterLeader: u.isAppointmentSetterLeader })));
+    res.json(filtered.map((u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt, isAppointmentSetterLeader: u.isAppointmentSetterLeader, position: u.position })));
   });
 
   app.get("/api/us-team-members", requireAuth, async (_req: Request, res: Response) => {
@@ -1587,6 +1603,22 @@ export async function registerRoutes(
       }
       await db.update(users).set({ username: cleaned }).where(eq(users.id, userId));
       res.json({ id: userId, username: cleaned });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/admin/users/:userId/position", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const userId = Number(req.params.userId);
+      const { position } = req.body;
+      if (typeof position !== "string") {
+        return res.status(400).json({ message: "Position is required" });
+      }
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(404).json({ message: "User not found" });
+      await db.update(users).set({ position }).where(eq(users.id, userId));
+      res.json({ id: userId, position });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -2807,7 +2839,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/ringcentral/recordings/:callLogId/audio", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/recordings/:callLogId/audio", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const callLogId = Number(req.params.callLogId);
       const [callLog] = await db.select().from(ringcentralCallLogs).where(eq(ringcentralCallLogs.id, callLogId));
@@ -7898,11 +7930,6 @@ ${signature}`;
       const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
       if (!nigerianMember) return res.status(403).json({ message: "Only Nigerian team members can submit daily reports" });
 
-      const assignment = await storage.getDailyReportAssignmentByMember(nigerianMember.id);
-      if (!assignment || !assignment.active) {
-        return res.status(403).json({ message: "You are not assigned to submit daily reports" });
-      }
-
       const reportDate = req.body.reportDate;
       const content = req.body.content;
       if (!reportDate || !content) return res.status(400).json({ message: "Report date and content are required" });
@@ -7936,9 +7963,6 @@ ${signature}`;
     try {
       const nigerianMember = await storage.getNigerianTeamMemberByUserId(req.session.userId!);
       if (!nigerianMember) return res.json({ assigned: false, submittedToday: false, isNigerianMember: false });
-
-      const assignment = await storage.getDailyReportAssignmentByMember(nigerianMember.id);
-      if (!assignment || !assignment.active) return res.json({ assigned: false, submittedToday: false, isNigerianMember: true });
 
       const today = new Date().toISOString().split("T")[0];
       const todayReport = await storage.getDailyReportByDateAndMember(nigerianMember.id, today);
@@ -8635,7 +8659,7 @@ ${signature}`;
     res.json({ success: true });
   });
 
-  app.get("/api/ringcentral/debug/auth", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/debug/auth", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const user = await storage.getUser(req.session.userId!);
       if (!user || user.role !== "admin") {
@@ -8669,7 +8693,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/widget-token", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/widget-token", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const accessToken = await rcModule.getValidToken(req.session.userId!);
       const [token] = await db
@@ -8695,7 +8719,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/debug/audio", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/debug/audio", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const user = await storage.getUser(req.session.userId!);
       if (!user || user.role !== "admin") {
@@ -8727,7 +8751,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/debug/full-diagnostic", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/debug/full-diagnostic", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const user = await storage.getUser(req.session.userId!);
       if (!user || user.role !== "admin") {
@@ -8863,7 +8887,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/auth-url", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/auth-url", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const origin = req.query.origin as string;
       if (!origin) return res.status(400).json({ message: "Missing origin parameter" });
@@ -8912,7 +8936,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/status", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/status", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const status = await rcModule.getRcConnectionStatus(req.session.userId!);
       res.json(status);
@@ -8921,7 +8945,7 @@ ${signature}`;
     }
   });
 
-  app.delete("/api/ringcentral/disconnect", requireAuth, async (req: Request, res: Response) => {
+  app.delete("/api/ringcentral/disconnect", requireRcAccess, async (req: Request, res: Response) => {
     try {
       await rcModule.disconnectRc(req.session.userId!);
       res.json({ ok: true });
@@ -8930,7 +8954,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/phone-numbers", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/phone-numbers", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const numbers = await rcModule.getPhoneNumbers(req.session.userId!);
       res.json(numbers);
@@ -8939,7 +8963,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/call", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/call", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const { fromNumber, toNumber, callerId } = req.body;
       if (!fromNumber || !toNumber) {
@@ -8980,7 +9004,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/ring-out/:sessionId/status", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/ring-out/:sessionId/status", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const result = await rcModule.getRingOutStatus(req.session.userId!, req.params.sessionId);
       res.json(result);
@@ -8989,7 +9013,7 @@ ${signature}`;
     }
   });
 
-  app.delete("/api/ringcentral/ring-out/:sessionId", requireAuth, async (req: Request, res: Response) => {
+  app.delete("/api/ringcentral/ring-out/:sessionId", requireRcAccess, async (req: Request, res: Response) => {
     try {
       await rcModule.cancelRingOut(req.session.userId!, req.params.sessionId);
       res.json({ status: "cancelled" });
@@ -8998,7 +9022,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/active-call", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/active-call", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const callState = rcModule.getActiveCall(req.session.userId!);
       res.json(callState || null);
@@ -9007,7 +9031,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/call-control/:sessionId/hold", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/call-control/:sessionId/hold", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const activeCall = rcModule.getActiveCall(req.session.userId!);
       if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
@@ -9021,7 +9045,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/call-control/:sessionId/unhold", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/call-control/:sessionId/unhold", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const activeCall = rcModule.getActiveCall(req.session.userId!);
       if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
@@ -9035,7 +9059,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/call-control/:sessionId/mute", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/call-control/:sessionId/mute", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const activeCall = rcModule.getActiveCall(req.session.userId!);
       if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
@@ -9049,7 +9073,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/call-control/:sessionId/unmute", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/call-control/:sessionId/unmute", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const activeCall = rcModule.getActiveCall(req.session.userId!);
       if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
@@ -9063,7 +9087,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/call-control/:sessionId/hangup", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/call-control/:sessionId/hangup", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const activeCall = rcModule.getActiveCall(req.session.userId!);
       if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
@@ -9078,7 +9102,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/session/:sessionId", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/session/:sessionId", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const sessionInfo = await rcModule.getActiveSessionInfo(req.session.userId!, req.params.sessionId);
       if (!sessionInfo) {
@@ -9091,7 +9115,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/active-calls", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/active-calls", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const calls = await rcModule.getActiveCalls(req.session.userId!);
       res.json(calls);
@@ -9101,7 +9125,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/call-control/:sessionId/recover", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/call-control/:sessionId/recover", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const activeCall = rcModule.getActiveCall(req.session.userId!);
       if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
@@ -9115,7 +9139,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/call-control/:sessionId/start-recording", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/call-control/:sessionId/start-recording", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const activeCall = rcModule.getActiveCall(req.session.userId!);
       if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
@@ -9133,7 +9157,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/call-control/:sessionId/pause-recording", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/call-control/:sessionId/pause-recording", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const activeCall = rcModule.getActiveCall(req.session.userId!);
       if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
@@ -9150,7 +9174,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/call-control/:sessionId/resume-recording", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/call-control/:sessionId/resume-recording", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const activeCall = rcModule.getActiveCall(req.session.userId!);
       if (!activeCall || activeCall.telephonySessionId !== req.params.sessionId) {
@@ -9167,7 +9191,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/sms/validate", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/sms/validate", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const { phoneNumber } = req.body;
       if (!phoneNumber) {
@@ -9180,7 +9204,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/sms/capability", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/sms/capability", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const result = await rcModule.validateSmsCapability(req.session.userId!);
       res.json(result);
@@ -9190,7 +9214,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/sms", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/sms", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const { fromNumber, toNumber, text } = req.body;
       if (!fromNumber || !toNumber || !text) {
@@ -9204,7 +9228,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/sms/bulk", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/sms/bulk", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const { fromNumber, recipients, text } = req.body;
       if (!fromNumber || !text) {
@@ -9246,7 +9270,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/call-logs", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/call-logs", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const logs = await storage.getRcCallLogs(req.session.userId!);
       res.json(logs);
@@ -9255,7 +9279,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/all-call-logs", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/all-call-logs", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const userId = req.session.userId!;
       const user = await storage.getUser(userId);
@@ -9278,7 +9302,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/sync-calls", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/sync-calls", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const daysBack = req.body?.daysBack ? Number(req.body.daysBack) : 7;
       const synced = await rcModule.syncCallLogs(req.session.userId!, daysBack);
@@ -9289,7 +9313,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/sync-sms", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/sync-sms", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const daysBack = req.body?.daysBack ? Number(req.body.daysBack) : 7;
       const synced = await rcModule.syncSmsMessages(req.session.userId!, daysBack);
@@ -9300,7 +9324,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/sms-logs", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/sms-logs", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const logs = await storage.getRcSmsLogs(req.session.userId!);
       res.json(logs);
@@ -9309,7 +9333,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/voicemails", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/voicemails", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const vms = await db
         .select()
@@ -9322,7 +9346,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/sync-voicemails", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/sync-voicemails", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const daysBack = req.body?.daysBack ? Number(req.body.daysBack) : 7;
       const synced = await rcModule.syncVoicemails(req.session.userId!, daysBack);
@@ -9333,7 +9357,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/fax", requireAuth, upload.single("file"), async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/fax", requireRcAccess, upload.single("file"), async (req: Request, res: Response) => {
     try {
       const { toNumber, coverPageText } = req.body;
       if (!toNumber) {
@@ -9355,7 +9379,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/fax-logs", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/fax-logs", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const logs = await storage.getRcFaxLogs(req.session.userId!);
       res.json(logs);
@@ -9364,7 +9388,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/sync-fax", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/sync-fax", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const daysBack = req.body?.daysBack ? Number(req.body.daysBack) : 7;
       const synced = await rcModule.syncFaxLogs(req.session.userId!, daysBack);
@@ -9375,7 +9399,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/call-logs/:id/recording-status", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/call-logs/:id/recording-status", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const callLogId = Number(req.params.id);
       const [callLog] = await db.select().from(ringcentralCallLogs).where(eq(ringcentralCallLogs.id, callLogId));
@@ -9388,7 +9412,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/permissions", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/permissions", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const result = await rcModule.validateScopes(req.session.userId!);
       res.json(result);
@@ -9397,7 +9421,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/health", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/health", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const combined = await rcModule.healthCheckCombined();
       res.json(combined);
@@ -9406,7 +9430,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/health/tokens", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/health/tokens", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const result = await rcModule.healthCheckTokens();
       res.json(result);
@@ -9415,7 +9439,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/health/media", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/health/media", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const result = await rcModule.healthCheckMedia();
       res.json(result);
@@ -9424,7 +9448,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/health/sms", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/health/sms", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const result = await rcModule.healthCheckSms();
       res.json(result);
@@ -9517,7 +9541,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/webhook-status", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/webhook-status", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const subscriptions = await rcModule.getWebhookSubscriptions(req.session.userId!);
       res.json({ subscriptions });
@@ -9526,7 +9550,7 @@ ${signature}`;
     }
   });
 
-  app.post("/api/ringcentral/webhook-subscribe", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/ringcentral/webhook-subscribe", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const user = await storage.getUser(req.session.userId!);
       if (!user || user.role !== "admin") {
@@ -9541,7 +9565,7 @@ ${signature}`;
     }
   });
 
-  app.delete("/api/ringcentral/webhook-subscription/:id", requireAuth, async (req: Request, res: Response) => {
+  app.delete("/api/ringcentral/webhook-subscription/:id", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const user = await storage.getUser(req.session.userId!);
       if (!user || user.role !== "admin") {
@@ -9554,7 +9578,7 @@ ${signature}`;
     }
   });
 
-  app.get("/api/ringcentral/analytics", requireAuth, async (req: Request, res: Response) => {
+  app.get("/api/ringcentral/analytics", requireRcAccess, async (req: Request, res: Response) => {
     try {
       const user = await storage.getUser(req.session.userId!);
       if (!user || user.role !== "admin") {
@@ -10740,12 +10764,13 @@ import { db, pool } from "./db";
 import { eq, sql, desc, and, or } from "drizzle-orm";
 import { users, nigerianTeamMembers, permissions, sections, setterFeedback, ringcentralTokens } from "@shared/schema";
 
-async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string, role: string = "team_member") {
+async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string, role: string = "team_member", position: string = "") {
   const [created] = await db.insert(users).values({
     username,
     password: hashedPassword,
     name,
     role,
+    position,
   }).returning();
   return created;
 }

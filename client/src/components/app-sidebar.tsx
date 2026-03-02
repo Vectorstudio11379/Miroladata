@@ -701,7 +701,7 @@ export function AppSidebar() {
                 </SidebarMenuButton>
               </SidebarMenuItem>
               )}
-              {canSee("TOOLS", "ringcentral") && (
+              {canSee("TOOLS", "ringcentral") && (user?.role === "admin" || user?.position === "Appointment Setter" || user?.position === "Lead Appointment Setter") && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="RingCentral" data-active={location.startsWith("/ringcentral")}>
                   <Link href="/ringcentral" data-testid="link-ringcentral" onClick={closeMobileSidebar}>
