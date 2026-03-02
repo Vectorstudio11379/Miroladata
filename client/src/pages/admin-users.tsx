@@ -437,6 +437,8 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
   });
 
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
+  const [editUsernameId, setEditUsernameId] = useState<number | null>(null);
+  const [editUsernameValue, setEditUsernameValue] = useState("");
 
   const deleteUserMutation = useMutation({
     mutationFn: async (userId: number) => {
@@ -447,6 +449,23 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
       queryClient.invalidateQueries({ queryKey: ["/api/admin/partner-questionnaires"] });
       toast({ title: "Team member permanently deleted" });
       setDeleteConfirmId(null);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const changeUsernameMutation = useMutation({
+    mutationFn: async ({ userId, username }: { userId: number; username: string }) => {
+      const res = await apiRequest("PATCH", `/api/admin/users/${userId}/username`, { username });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/credentials"] });
+      toast({ title: "Username updated" });
+      setEditUsernameId(null);
+      setEditUsernameValue("");
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -892,7 +911,18 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
                       </div>
                       <div className="min-w-0">
                         <p className="font-medium truncate">{u.name}</p>
-                        <p className="text-sm text-muted-foreground truncate">@{u.username}</p>
+                        <p className="text-sm text-muted-foreground truncate flex items-center gap-1">
+                          @{u.username}
+                          {u.role !== "admin" && (isAdmin || hasManageTeamEdit) && (
+                            <button
+                              className="inline-flex items-center justify-center hover:text-primary transition-colors"
+                              onClick={() => { setEditUsernameId(u.id); setEditUsernameValue(u.username); }}
+                              data-testid={`button-edit-username-${u.id}`}
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                        </p>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
@@ -1504,6 +1534,45 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
               </div>
             ) : null;
           })()}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!editUsernameId}
+        onOpenChange={(v) => { if (!v) { setEditUsernameId(null); setEditUsernameValue(""); } }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Pencil className="w-5 h-5" />
+              Change Username
+            </DialogTitle>
+            <DialogDescription>
+              Enter the new username for this team member.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>New Username</Label>
+              <div className="flex items-center gap-2">
+                <span className="text-muted-foreground">@</span>
+                <Input
+                  value={editUsernameValue}
+                  onChange={(e) => setEditUsernameValue(e.target.value.toLowerCase().replace(/\s+/g, ""))}
+                  placeholder="username"
+                  data-testid="input-edit-username"
+                />
+              </div>
+            </div>
+            <Button
+              className="w-full"
+              onClick={() => editUsernameId && changeUsernameMutation.mutate({ userId: editUsernameId, username: editUsernameValue })}
+              disabled={changeUsernameMutation.isPending || !editUsernameValue.trim() || editUsernameValue.trim().length < 2}
+              data-testid="button-confirm-username-change"
+            >
+              {changeUsernameMutation.isPending ? "Saving..." : "Save Username"}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 

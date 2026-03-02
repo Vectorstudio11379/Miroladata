@@ -1567,6 +1567,31 @@ export async function registerRoutes(
     }
   });
 
+  app.patch("/api/admin/users/:userId/username", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const userId = Number(req.params.userId);
+      const { username } = req.body;
+      if (!username || typeof username !== "string" || !username.trim()) {
+        return res.status(400).json({ message: "Username is required" });
+      }
+      const cleaned = username.trim().toLowerCase().replace(/\s+/g, "");
+      if (cleaned.length < 2) {
+        return res.status(400).json({ message: "Username must be at least 2 characters" });
+      }
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(404).json({ message: "User not found" });
+      if (user.role === "admin") return res.status(400).json({ message: "Cannot change admin username" });
+      const existing = await storage.getUserByUsername(cleaned);
+      if (existing && existing.id !== userId) {
+        return res.status(409).json({ message: "Username already taken" });
+      }
+      await db.update(users).set({ username: cleaned }).where(eq(users.id, userId));
+      res.json({ id: userId, username: cleaned });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.patch("/api/admin/users/:userId/role", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const updated = await storage.updateUserRole(Number(req.params.userId), req.body.role);

@@ -89,6 +89,7 @@ import {
   type ScreenerRubric, type InsertScreenerRubric,
   type ScreenerBatch, type InsertScreenerBatch,
   type ScreenerApplicant, type InsertScreenerApplicant,
+  ringcentralVoicemails, setterFeedback, mirobrainKnowledge, mirobrainUsageLogs,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -494,37 +495,136 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteUser(id: number): Promise<void> {
-    await db.delete(activityLogs).where(eq(activityLogs.userId, id));
+    await db.transaction(async (tx) => {
+      await tx.delete(activityLogs).where(eq(activityLogs.userId, id));
+      await tx.delete(notifications).where(eq(notifications.userId, id));
+      await tx.delete(userPreferences).where(eq(userPreferences.userId, id));
 
-    await db.delete(partnerQuestionnaires).where(eq(partnerQuestionnaires.userId, id));
-    await db.delete(nigerianTeamMembers).where(eq(nigerianTeamMembers.userId, id));
-    await db.delete(permissions).where(eq(permissions.userId, id));
+      await tx.delete(partnerQuestionnaires).where(eq(partnerQuestionnaires.userId, id));
+      await tx.update(partnerQuestionnaires).set({ reviewedBy: null }).where(eq(partnerQuestionnaires.reviewedBy, id));
+      await tx.delete(permissions).where(eq(permissions.userId, id));
 
-    await db.update(accountRequests).set({ reviewedBy: null }).where(eq(accountRequests.reviewedBy, id));
+      const nigerianMembers = await tx.select({ id: nigerianTeamMembers.id }).from(nigerianTeamMembers).where(eq(nigerianTeamMembers.userId, id));
+      for (const nm of nigerianMembers) {
+        await tx.delete(misconductLogs).where(eq(misconductLogs.teamMemberId, nm.id));
+        await tx.delete(nigerianPayments).where(eq(nigerianPayments.teamMemberId, nm.id));
+        await tx.execute(sql`DELETE FROM daily_report_assignments WHERE nigerian_member_id = ${nm.id}`);
+        await tx.execute(sql`DELETE FROM daily_reports WHERE nigerian_member_id = ${nm.id}`);
+      }
+      await tx.delete(nigerianTeamMembers).where(eq(nigerianTeamMembers.userId, id));
 
-    await db.update(sections).set({ createdById: null }).where(eq(sections.createdById, id));
-    await db.update(collections).set({ createdById: null }).where(eq(collections.createdById, id));
-    await db.update(cleaningAccounts).set({ createdById: null }).where(eq(cleaningAccounts.createdById, id));
-    await db.delete(partners).where(eq(partners.userId, id));
-    await db.update(partners).set({ createdById: null }).where(eq(partners.createdById, id));
-    await db.update(complaints).set({ createdById: null }).where(eq(complaints.createdById, id));
-    await db.update(breakIns).set({ createdById: null }).where(eq(breakIns.createdById, id));
+      await tx.update(accountRequests).set({ reviewedBy: null }).where(eq(accountRequests.reviewedBy, id));
 
-    const walkthroughs = await db.select({ id: physicalSalesWalkthroughs.id }).from(physicalSalesWalkthroughs).where(eq(physicalSalesWalkthroughs.salespersonUserId, id));
-    for (const wt of walkthroughs) {
-      await db.delete(walkthroughHistory).where(eq(walkthroughHistory.walkthroughId, wt.id));
-      await db.delete(physicalSalesSowAreas).where(eq(physicalSalesSowAreas.walkthroughId, wt.id));
-    }
-    await db.delete(physicalSalesWalkthroughs).where(eq(physicalSalesWalkthroughs.salespersonUserId, id));
-    await db.delete(salespersonProfiles).where(eq(salespersonProfiles.userId, id));
+      await tx.update(sections).set({ createdById: null }).where(eq(sections.createdById, id));
+      await tx.update(collections).set({ createdById: null }).where(eq(collections.createdById, id));
+      await tx.update(cleaningAccounts).set({ createdById: null }).where(eq(cleaningAccounts.createdById, id));
+      await tx.update(cleaningAccounts).set({ assignedUserId: null }).where(eq(cleaningAccounts.assignedUserId, id));
+      const userPartners = await tx.select({ id: partners.id }).from(partners).where(eq(partners.userId, id));
+      for (const p of userPartners) {
+        await tx.execute(sql`UPDATE active_cleans SET partner_id = NULL WHERE partner_id = ${p.id}`);
+        await tx.execute(sql`UPDATE break_ins SET partner_id = NULL WHERE partner_id = ${p.id}`);
+        await tx.execute(sql`UPDATE cleaning_accounts SET partner_id = NULL WHERE partner_id = ${p.id}`);
+        await tx.execute(sql`UPDATE complaints SET partner_id = NULL WHERE partner_id = ${p.id}`);
+        await tx.execute(sql`UPDATE final_walkthroughs SET partner_id = NULL WHERE partner_id = ${p.id}`);
+        await tx.execute(sql`UPDATE nigerian_payments SET partner_id = NULL WHERE partner_id = ${p.id}`);
+        await tx.execute(sql`UPDATE ops_call_logs SET partner_id = NULL WHERE partner_id = ${p.id}`);
+        await tx.execute(sql`UPDATE ringcentral_call_logs SET linked_partner_id = NULL WHERE linked_partner_id = ${p.id}`);
+      }
+      await tx.delete(partners).where(eq(partners.userId, id));
+      await tx.update(partners).set({ createdById: null }).where(eq(partners.createdById, id));
+      await tx.update(complaints).set({ createdById: null }).where(eq(complaints.createdById, id));
+      await tx.update(breakIns).set({ createdById: null }).where(eq(breakIns.createdById, id));
 
-    const bookings = await db.select({ id: salesBookings.id }).from(salesBookings).where(eq(salesBookings.createdById, id));
-    for (const b of bookings) {
-      await db.delete(salesBookingRecordings).where(eq(salesBookingRecordings.bookingId, b.id));
-    }
-    await db.delete(salesBookings).where(eq(salesBookings.createdById, id));
+      await tx.delete(salesAppointmentMembers).where(eq(salesAppointmentMembers.userId, id));
 
-    await db.delete(users).where(eq(users.id, id));
+      const walkthroughs = await tx.select({ id: physicalSalesWalkthroughs.id }).from(physicalSalesWalkthroughs).where(eq(physicalSalesWalkthroughs.salespersonUserId, id));
+      for (const wt of walkthroughs) {
+        await tx.delete(walkthroughHistory).where(eq(walkthroughHistory.walkthroughId, wt.id));
+        await tx.delete(physicalSalesSowAreas).where(eq(physicalSalesSowAreas.walkthroughId, wt.id));
+      }
+      await tx.delete(physicalSalesWalkthroughs).where(eq(physicalSalesWalkthroughs.salespersonUserId, id));
+      await tx.delete(salespersonProfiles).where(eq(salespersonProfiles.userId, id));
+
+      await tx.update(salesBookings).set({ outcomeMarkedBy: null }).where(eq(salesBookings.outcomeMarkedBy, id));
+      const bookings = await tx.select({ id: salesBookings.id }).from(salesBookings).where(eq(salesBookings.createdById, id));
+      for (const b of bookings) {
+        await tx.delete(salesBookingRecordings).where(eq(salesBookingRecordings.bookingId, b.id));
+      }
+      await tx.delete(salesBookings).where(eq(salesBookings.createdById, id));
+
+      await tx.delete(activeCleans).where(eq(activeCleans.userId, id));
+      await tx.delete(chatDesignations).where(eq(chatDesignations.userId, id));
+      await tx.delete(chatMessages).where(eq(chatMessages.senderId, id));
+      await tx.delete(chatConversations).where(eq(chatConversations.partnerId, id));
+      await tx.delete(chatConversations).where(eq(chatConversations.teamMemberId, id));
+
+      await tx.delete(dailyReports).where(eq(dailyReports.userId, id));
+      await tx.execute(sql`DELETE FROM daily_report_assignments WHERE assigned_by = ${id}`);
+
+      await tx.delete(mirobrainConversations).where(eq(mirobrainConversations.userId, id));
+      await tx.delete(mirobrainKnowledge).where(eq(mirobrainKnowledge.userId, id));
+      await tx.delete(mirobrainUsageLogs).where(eq(mirobrainUsageLogs.userId, id));
+
+      await tx.delete(misconductLogs).where(eq(misconductLogs.loggedById, id));
+      await tx.delete(nigerianPayments).where(eq(nigerianPayments.userId, id));
+      await tx.delete(nigerianPayments).where(eq(nigerianPayments.loggedById, id));
+      await tx.delete(partnerNotificationPreferences).where(eq(partnerNotificationPreferences.userId, id));
+
+      await tx.delete(ringcentralTokens).where(eq(ringcentralTokens.userId, id));
+      await tx.delete(ringcentralCallLogs).where(eq(ringcentralCallLogs.userId, id));
+      await tx.delete(ringcentralSmsLogs).where(eq(ringcentralSmsLogs.userId, id));
+      await tx.delete(ringcentralFaxLogs).where(eq(ringcentralFaxLogs.userId, id));
+      await tx.delete(ringcentralVoicemails).where(eq(ringcentralVoicemails.userId, id));
+
+      await tx.delete(salesCallAttempts).where(eq(salesCallAttempts.createdById, id));
+      const salesFollowUps = await tx.select({ id: salesFollowUpCalls.id }).from(salesFollowUpCalls).where(eq(salesFollowUpCalls.createdById, id));
+      for (const fu of salesFollowUps) {
+        await tx.delete(salesFollowUpRecordings).where(eq(salesFollowUpRecordings.callId, fu.id));
+      }
+      await tx.delete(salesFollowUpCalls).where(eq(salesFollowUpCalls.createdById, id));
+
+      const nigerianFollowUps = await tx.select({ id: nigerianFollowUpCalls.id }).from(nigerianFollowUpCalls).where(eq(nigerianFollowUpCalls.createdById, id));
+      for (const fu of nigerianFollowUps) {
+        await tx.delete(nigerianFollowUpRecordings).where(eq(nigerianFollowUpRecordings.callId, fu.id));
+      }
+      await tx.delete(nigerianFollowUpCalls).where(eq(nigerianFollowUpCalls.createdById, id));
+
+      const opsLogs = await tx.select({ id: opsCallLogs.id }).from(opsCallLogs).where(eq(opsCallLogs.createdById, id));
+      for (const ol of opsLogs) {
+        await tx.delete(opsCallRecordings).where(eq(opsCallRecordings.callId, ol.id));
+      }
+      await tx.delete(opsCallLogs).where(eq(opsCallLogs.createdById, id));
+
+      await tx.delete(leaderCallReviews).where(eq(leaderCallReviews.leaderUserId, id));
+
+      await tx.delete(setterFeedback).where(eq(setterFeedback.fromUserId, id));
+      await tx.delete(setterFeedback).where(eq(setterFeedback.toUserId, id));
+
+      await tx.delete(taskWatchers).where(eq(taskWatchers.userId, id));
+      await tx.delete(tasks).where(eq(tasks.assignedToId, id));
+      await tx.delete(tasks).where(eq(tasks.createdById, id));
+
+      await tx.update(finalWalkthroughs).set({ reviewedById: null }).where(eq(finalWalkthroughs.reviewedById, id));
+      await tx.update(finalWalkthroughs).set({ assignedUserId: null }).where(eq(finalWalkthroughs.assignedUserId, id));
+
+      await tx.update(formerTeamMembers).set({ createdById: null }).where(eq(formerTeamMembers.createdById, id));
+
+      await tx.delete(hrInterviews).where(eq(hrInterviews.uploadedById, id));
+
+      await tx.execute(sql`DELETE FROM quality_check_media WHERE quality_check_id IN (SELECT id FROM quality_checks WHERE inspected_by_id = ${id})`);
+      await tx.delete(qualityChecks).where(eq(qualityChecks.inspectedById, id));
+
+      await tx.update(screenerBatches).set({ importedById: null }).where(eq(screenerBatches.importedById, id));
+      await tx.update(screenerJobs).set({ createdById: null }).where(eq(screenerJobs.createdById, id));
+
+      await tx.execute(sql`UPDATE cleaning_jobs SET created_by_id = NULL WHERE created_by_id = ${id}`);
+      await tx.execute(sql`DELETE FROM keyword_feedback WHERE user_id = ${id}`);
+      await tx.execute(sql`DELETE FROM scrape_jobs WHERE user_id = ${id}`);
+      await tx.execute(sql`DELETE FROM scrape_queue WHERE user_id = ${id}`);
+      await tx.execute(sql`DELETE FROM scrape_sessions WHERE user_id = ${id}`);
+
+      await tx.delete(users).where(eq(users.id, id));
+    });
   }
 
   async createAccountRequest(req: InsertAccountRequest): Promise<AccountRequest> {
