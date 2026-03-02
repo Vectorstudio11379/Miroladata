@@ -1,0 +1,202 @@
+We need to fix our RingCentral integration end-to-end. Right now it is broken in multiple ways:
+
+CURRENT ISSUES
+
+The UI shows “Connected”, and RingCentral calls my phone when I click call, but when I answer I only hear:
+“waiting for next available agent” + hold music.
+The person I’m calling does NOT hear me / the call is not bridging correctly.
+
+OAuth sign-in is a mess: it says I’m signed in, but a small embedded RingCentral sign-in appears again.
+
+When trying to sign in via the embedded UI, OAuth fails with:
+error: invalid_grant
+error_description: Redirect URIs do not match
+errorCode: OAU-109
+
+After attempting high usage, auth becomes unstable and app behavior is inconsistent.
+
+We are building a calling + SMS + auto-call-logging system for appointment setters. RingCentral must work smoothly and reliably.
+
+REQUIRED FIXES (DO ALL)
+A) FIX OAUTH PROPERLY (Redirect URI mismatch + eliminate duplicate sign-in UI)
+
+Identify exactly which OAuth flow we are using (Authorization Code + PKCE preferred).
+
+Fix the Redirect URI mismatch:
+
+In RingCentral Developer Portal (app settings), set the Redirect URI to EXACTLY match what we use in code, including:
+
+https vs http
+
+domain (replit preview URL vs production URL vs custom domain)
+
+path (e.g. /api/ringcentral/callback)
+
+trailing slash or no trailing slash
+
+DO NOT use multiple random URLs. Use ONE stable production URL.
+
+If we don’t have a stable domain, add one (custom domain) and use it for OAuth.
+
+Update code so the OAuth redirect_uri used in requests matches the exact value in the RingCentral app settings.
+
+Remove the “double auth UI” problem:
+
+The app must have ONE authentication state.
+
+If token exists + valid, do NOT show a second embedded sign-in.
+
+Replace the embedded login widget with a single “Connect / Disconnect RingCentral” button and a clean status indicator.
+
+Token handling:
+
+Store access_token + refresh_token securely in DB (encrypted if possible) per user.
+
+Implement refresh flow reliably (refresh before expiry).
+
+On refresh failure, force reconnect cleanly.
+
+Do not rely on in-memory tokens (causes random logouts).
+
+Add an internal /ringcentral/debug/auth page (admin-only) that shows:
+
+which redirect_uri is configured
+
+whether token exists
+
+expiry time
+
+last refresh attempt status
+(No secrets printed, just status.)
+
+B) FIX CALLING: STOP HOLD MUSIC / “WAITING FOR NEXT AVAILABLE AGENT”
+
+The hold music / “waiting for next available agent” strongly suggests we are accidentally routing calls through a CALL QUEUE / IVR / MAIN COMPANY NUMBER instead of doing a proper bridged outbound call.
+
+We must fix call logic so when an agent clicks “Call”:
+
+the agent’s phone rings
+
+agent answers
+
+the call immediately bridges to the target number
+
+target hears the agent
+
+agent hears the target
+NO queues, no IVR, no hold music.
+
+REQUIRED CALL IMPLEMENTATION RULES
+
+Confirm which call method we are using:
+
+RingOut (two-leg PSTN bridging), OR
+
+WebRTC in-browser calling, OR
+
+Call control / telephony sessions
+
+If using RingOut (most likely since the phone rings):
+
+Ensure we are calling the correct endpoint for RingOut and passing correct parameters.
+
+from MUST be the agent’s direct number or extension that can receive the “ring back”.
+
+callerId MUST be a direct number assigned to the agent (NOT the main number if it’s a queue/IVR).
+
+Do NOT use a call queue number as callerId or from-number.
+
+Ensure we are NOT dialing an internal call queue extension by mistake.
+
+Add call bridging verification:
+
+After starting RingOut, poll RingOut status until both legs are connected.
+
+If the second leg fails, show a clear error (do NOT leave the agent in hold music).
+
+Log the failure reason.
+
+Add a “Safe Mode: Direct Dial” option:
+
+A toggle: Use agent direct number as callerId (default ON).
+
+This prevents queue routing issues.
+
+If the business requires calls to appear from a main number:
+
+Use a main number ONLY if it is a standard direct DID, not a call queue/IVR.
+
+If main number is a queue, we must provision a proper direct outbound caller ID number.
+
+Add a debug view per call:
+
+show the exact API request payload used (with phone numbers masked)
+
+show returned call session ids / RingOut ids
+
+show leg A status (agent)
+
+show leg B status (customer)
+This is necessary to stop guessing.
+
+C) MAKE THE UI CLEAN AND RELIABLE
+
+Remove the confusing small embedded sign-in window.
+
+Only show:
+
+Connect button (if disconnected)
+
+Connected status (if connected)
+
+Reconnect button (if refresh fails)
+
+If “Connected”, calling/SMS must work without additional sign-in prompts.
+
+If auth breaks, show a single actionable message: “RingCentral expired — reconnect”.
+
+D) SMS + AUTO CALL LOGGING (FOUNDATIONAL)
+
+Once calling is stable:
+
+Ensure we can send SMS from approved numbers.
+
+Implement auto call logging:
+
+log outbound calls with: agent, from number, to number, start time, duration, result
+
+attach recording link if available
+
+store call disposition notes from agent
+
+ACCEPTANCE TESTS (MUST PASS)
+
+OAuth:
+
+Connect once, no embedded login repeats, no redirect mismatch errors.
+
+Refresh tokens automatically without user intervention.
+
+Calling:
+
+10 test calls and 100 test calls (over time) do NOT route to hold music.
+
+Calls bridge correctly: customer hears agent immediately.
+
+No app downtime due to calling.
+
+UI:
+
+“Connected” means fully connected, no extra sign-in window.
+
+Logging:
+
+Each call produces a log entry with correct data.
+
+Before coding, identify the exact root causes:
+
+Why redirect_uri is mismatched (which URL is being used vs what’s registered)
+
+Why calls are hitting “waiting for next available agent” (which number/extension is being used as callerId/from and whether it’s a queue/IVR)
+
+Then implement fixes without breaking existing features.
