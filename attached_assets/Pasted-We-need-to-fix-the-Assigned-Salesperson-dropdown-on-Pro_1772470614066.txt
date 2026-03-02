@@ -1,0 +1,85 @@
+We need to fix the “Assigned Salesperson” dropdown on Proposals.
+
+Current problem
+
+Right now, the “Assigned Salesperson” dropdown shows EVERYONE on the team. That is wrong.
+
+Required behavior
+
+The “Assigned Salesperson” dropdown must ONLY show users who are labeled as Sales Staff.
+
+We also need an obvious, simple way inside the app to mark a user as Sales Staff (and unmark them).
+
+REQUIRED CHANGES (DO ALL)
+1) Add a Sales Staff flag to Users
+
+Add a field to the user record:
+
+isSalesStaff (boolean, default: false)
+
+(If we already have roles, use that — but still enforce the same behavior: only Sales Staff appear.)
+
+2) Create a very obvious way to assign/unassign Sales Staff
+
+Add an Admin-only section:
+
+Admin → Team / Users
+
+For each user row/card, include:
+
+A clear label: “Sales Staff”
+
+A toggle switch: ON/OFF
+
+When toggled:
+
+Save immediately
+
+Show a success message (“Sales Staff enabled/disabled”)
+
+Update the dropdown options everywhere instantly (or on refresh)
+
+Make it impossible to miss:
+
+Put the toggle near the user’s name
+
+Use a visible badge on the user like: Sales (when ON)
+
+3) Filter the Proposal “Assigned Salesperson” dropdown
+
+Update the proposal assignment UI so:
+
+The dropdown query ONLY returns users where isSalesStaff = true
+
+Do not show admin/HR/ops/curators/etc unless they are marked Sales Staff
+
+If no sales staff exists, show a clear message:
+“No Sales Staff found. Go to Admin → Team to assign Sales Staff.”
+
+4) Data integrity & permissions
+
+Only Admin (and optionally Sales Manager role) can change isSalesStaff.
+
+Regular users cannot toggle it.
+
+Existing proposals assigned to non-sales users:
+
+Keep the existing assignment for historical data
+
+But show a warning: “Assigned user is not Sales Staff”
+
+Provide a one-click reassign dropdown to a valid Sales Staff user
+
+5) Acceptance tests (must pass)
+
+Create user A (not sales) → does NOT appear in Assigned Salesperson dropdown.
+
+Toggle user A to Sales Staff → appears immediately.
+
+Toggle back OFF → disappears immediately.
+
+Only Sales Staff users appear in the dropdown.
+
+Admin can toggle; normal users cannot.
+
+Implement this cleanly and confirm the dropdown is pulling from the filtered Sales Staff list.
