@@ -8643,13 +8643,19 @@ ${signature}`;
     try {
       const accessToken = await rcModule.getValidToken(req.session.userId!);
       const [token] = await db
-        .select({ expiresAt: ringcentralTokens.expiresAt, rcUserId: ringcentralTokens.rcUserId })
+        .select({
+          expiresAt: ringcentralTokens.expiresAt,
+          rcUserId: ringcentralTokens.rcUserId,
+          refreshToken: ringcentralTokens.refreshToken,
+        })
         .from(ringcentralTokens)
         .where(eq(ringcentralTokens.userId, req.session.userId!));
       const expiresIn = token ? Math.max(0, Math.floor((token.expiresAt.getTime() - Date.now()) / 1000)) : 0;
       res.json({
         accessToken,
+        refreshToken: token?.refreshToken || "",
         expiresIn,
+        refreshTokenExpiresIn: 604800,
         appServer: process.env.RINGCENTRAL_SERVER_URL || "https://platform.ringcentral.com",
         clientId: process.env.RINGCENTRAL_CLIENT_ID || "",
         ownerId: token?.rcUserId || "",

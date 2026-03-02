@@ -885,11 +885,17 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
               📱 RingOut
             </button>
           </div>
-          {widget.callMode === "widget" && !widget.isLoggedIn && (
-            <span className="text-[10px] text-yellow-500 ml-auto">Widget loading...</span>
+          {widget.callMode === "widget" && !widget.isLoggedIn && !widget.widgetAuthFailed && (
+            <span className="text-[10px] text-yellow-500 ml-auto">Browser phone connecting...</span>
+          )}
+          {widget.callMode === "widget" && !widget.isLoggedIn && widget.widgetAuthFailed && (
+            <span className="text-[10px] text-red-500 ml-auto">Auth failed</span>
           )}
           {widget.callMode === "widget" && widget.isLoggedIn && (
             <span className="text-[10px] text-green-500 ml-auto">Ready</span>
+          )}
+          {widget.callMode === "ringout" && (
+            <span className="text-[10px] text-red-500 ml-auto">Not supported</span>
           )}
         </div>
 
@@ -908,10 +914,9 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
           </div>
         ) : (
           <div className="bg-muted/50 rounded-lg p-3 text-xs text-muted-foreground" data-testid="text-dialer-instructions">
-            <p className="font-medium text-foreground mb-1">RingOut — bridges via your phone</p>
-            <p>1. Click Call — RingCentral rings your phone (From Number) first</p>
-            <p>2. Answer your phone — it will connect to the destination</p>
-            <p className="text-yellow-500 mt-1">⚠ If your From Number routes to a queue/IVR, the recipient may hear hold music.</p>
+            <p className="font-medium text-red-400 mb-1">⚠ RingOut — Not Supported</p>
+            <p className="text-red-400/80">Your current RingCentral numbers do not support RingOut calling.</p>
+            <p className="mt-1">Please switch to <strong>Browser Call</strong> mode to make calls.</p>
           </div>
         )}
 
@@ -1119,24 +1124,36 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
                 toast({ title: "Microphone blocked", description: "Please allow microphone access in your browser settings.", variant: "destructive" });
                 return;
               }
-              const success = widget.dial(toNumber);
-              if (!success) {
-                toast({ title: "Browser phone not ready — using RingOut", description: "Falling back to phone bridge mode.", variant: "default" });
-                callMutation.mutate();
+              if (!widget.isLoggedIn || !widget.widgetReady) {
+                toast({
+                  title: "Browser phone not ready",
+                  description: widget.widgetAuthFailed
+                    ? "Browser calling could not authenticate. Please check debug panel for details."
+                    : "Browser phone is still connecting. Please wait a moment.",
+                  variant: "destructive",
+                });
+                return;
               }
+              widget.dial(toNumber);
             } else {
-              callMutation.mutate();
+              toast({
+                title: "RingOut not supported",
+                description: "Your numbers do not support RingOut. Please switch to Browser Call mode.",
+                variant: "destructive",
+              });
             }
           }}
-          disabled={!toNumber || callMutation.isPending || !!callStatus || !!widget.activeWidgetCall}
+          disabled={!toNumber || !!callStatus || !!widget.activeWidgetCall || (widget.callMode === "widget" && !widget.isLoggedIn) || widget.callMode === "ringout"}
           data-testid="button-make-call"
         >
-          {callMutation.isPending ? (
-            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-          ) : (
-            <Phone className="w-4 h-4 mr-2" />
-          )}
-          {callMutation.isPending ? "Initiating..." : widget.callMode === "widget" ? "Browser Call" : "Call via RingOut"}
+          <Phone className="w-4 h-4 mr-2" />
+          {widget.callMode === "ringout"
+            ? "RingOut Not Supported"
+            : widget.isLoggedIn
+              ? "Browser Call"
+              : widget.widgetAuthFailed
+                ? "Browser Call Unavailable"
+                : "Connecting..."}
         </Button>
 
         <button
@@ -1207,6 +1224,8 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
               <div><span className="text-muted-foreground">Widget: </span><span className={widget.widgetReady ? "text-green-500" : "text-yellow-500"}>{widget.widgetReady ? "Ready" : "Loading"}</span></div>
               <div><span className="text-muted-foreground">Logged In: </span><span className={widget.isLoggedIn ? "text-green-500" : "text-red-500"}>{widget.isLoggedIn ? "Yes" : "No"}</span></div>
               <div><span className="text-muted-foreground">Mic: </span><span className={widget.micPermission === "granted" ? "text-green-500" : widget.micPermission === "denied" ? "text-red-500" : "text-yellow-500"}>{widget.micPermission}</span></div>
+              <div><span className="text-muted-foreground">WebPhone: </span><span className={widget.webPhoneStatus === "connected" ? "text-green-500" : widget.webPhoneStatus === "connecting" ? "text-yellow-500" : widget.webPhoneStatus === "disconnected" || widget.webPhoneStatus === "failed" ? "text-red-500" : "text-muted-foreground"}>{widget.webPhoneStatus}</span></div>
+              <div><span className="text-muted-foreground">RingOut: </span><span className="text-red-500">Not Supported</span></div>
             </div>
             {widget.widgetEvents.length > 0 && (
               <div className="border-t border-zinc-800 pt-2 space-y-0.5 max-h-32 overflow-y-auto">
@@ -1222,6 +1241,7 @@ function DialerTab({ defaultNumber, phoneNumbers }: { defaultNumber: string; pho
                 <div className="text-[10px]">{widget.micPermission === "granted" ? "✅" : "❌"} Microphone permitted</div>
                 <div className="text-[10px]">{widget.isLoggedIn ? "✅" : "❌"} Widget authenticated</div>
                 <div className="text-[10px]">{widget.widgetReady ? "✅" : "❌"} Widget loaded</div>
+                <div className="text-[10px]">{widget.webPhoneStatus === "connected" ? "✅" : widget.webPhoneStatus === "connecting" ? "⏳" : "❌"} WebPhone SIP registered</div>
                 <div className="text-[10px]">{typeof window !== "undefined" && window.RTCPeerConnection ? "✅" : "❌"} Browser supports WebRTC</div>
               </div>
             </div>

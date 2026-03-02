@@ -30,6 +30,8 @@ interface RcWidgetContextType {
   micPermission: "granted" | "denied" | "prompt" | "unknown";
   checkMicPermission: () => Promise<void>;
   rcConnected: boolean;
+  webPhoneStatus: string;
+  widgetAuthFailed: boolean;
 }
 
 const RcWidgetContext = createContext<RcWidgetContextType>({
@@ -49,6 +51,8 @@ const RcWidgetContext = createContext<RcWidgetContextType>({
   micPermission: "unknown",
   checkMicPermission: async () => {},
   rcConnected: false,
+  webPhoneStatus: "unknown",
+  widgetAuthFailed: false,
 });
 
 export function useRcWidget() {
@@ -63,6 +67,8 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
   const [widgetEvents, setWidgetEvents] = useState<string[]>([]);
   const [widgetError, setWidgetError] = useState<string | null>(null);
   const [micPermission, setMicPermission] = useState<"granted" | "denied" | "prompt" | "unknown">("unknown");
+  const [webPhoneStatus, setWebPhoneStatus] = useState("unknown");
+  const [widgetAuthFailed, setWidgetAuthFailed] = useState(false);
   const mediaTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tokenRefreshRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const widgetFrameRef = useRef<HTMLIFrameElement | null>(null);
@@ -79,7 +85,9 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
 
   const { data: tokenData, refetch: refetchToken } = useQuery<{
     accessToken: string;
+    refreshToken: string;
     expiresIn: number;
+    refreshTokenExpiresIn: number;
     appServer: string;
     clientId: string;
     ownerId: string;
@@ -94,30 +102,38 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
   const addEvent = useCallback((msg: string) => {
     const ts = new Date().toLocaleTimeString();
     console.log(`[RC WIDGET] ${msg}`);
-    setWidgetEvents(prev => [`${ts}: ${msg}`, ...prev].slice(0, 20));
+    setWidgetEvents(prev => [`${ts}: ${msg}`, ...prev].slice(0, 30));
   }, []);
 
   const postToWidget = useCallback((message: any) => {
     const iframe = document.querySelector("#rc-widget-adapter-frame") as HTMLIFrameElement;
     if (iframe?.contentWindow) {
-      iframe.contentWindow.postMessage(message, "*");
+      iframe.contentWindow.postMessage(message, "https://apps.ringcentral.com");
     }
   }, []);
 
-  const injectToken = useCallback((token: { accessToken: string; expiresIn: number; ownerId: string }) => {
+  const injectToken = useCallback((token: {
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+    refreshTokenExpiresIn: number;
+    ownerId: string;
+  }) => {
     const tokenObj = {
       access_token: token.accessToken,
       token_type: "bearer",
       expires_in: token.expiresIn,
+      refresh_token: token.refreshToken,
+      refresh_token_expires_in: token.refreshTokenExpiresIn,
       owner_id: token.ownerId,
     };
 
     const rcAdapter = (window as any).RCAdapter;
     if (rcAdapter && typeof rcAdapter.login === "function") {
-      addEvent("Injecting token via RCAdapter.login()...");
+      addEvent("Injecting token via RCAdapter.login() (with refresh_token)...");
       rcAdapter.login(tokenObj);
     } else {
-      addEvent("RCAdapter not available, using postMessage...");
+      addEvent("RCAdapter not available, using postMessage (with refresh_token)...");
       postToWidget({
         type: "rc-adapter-login",
         ...tokenObj,
@@ -138,9 +154,15 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const webPhoneReady = webPhoneStatus === "connected" || webPhoneStatus === "unknown";
+
   const dial = useCallback((number: string): boolean => {
     if (!widgetReady || !isLoggedIn) {
-      addEvent("Widget not ready for browser call — use RingOut fallback");
+      addEvent("Widget not ready for browser call");
+      return false;
+    }
+    if (webPhoneStatus === "disconnected" || webPhoneStatus === "failed") {
+      addEvent(`WebPhone SIP not ready (status: ${webPhoneStatus}) — cannot place call`);
       return false;
     }
     addEvent(`Dialing ${number.replace(/(\d{3})\d{4}(\d+)/, "$1****$2")}`);
@@ -164,7 +186,7 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
       }
     }, 5000);
     return true;
-  }, [widgetReady, isLoggedIn, addEvent, postToWidget]);
+  }, [widgetReady, isLoggedIn, webPhoneStatus, addEvent, postToWidget]);
 
   const hangup = useCallback(() => {
     if (mediaTimeoutRef.current) {
@@ -235,28 +257,33 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
         case "rc-login-status-notify": {
           const loggedIn = payload.loggedIn;
           setIsLoggedIn(loggedIn);
-          addEvent(`Login status: ${loggedIn ? "logged in" : "logged out"}`);
+          addEvent(`Login status: ${loggedIn ? "logged in ✓" : "logged out"}`);
 
           if (loggedIn) {
             loginRetryRef.current = 0;
             loginAttemptedRef.current = true;
+            setWidgetAuthFailed(false);
+            setWidgetError(null);
           }
 
           if (!loggedIn && tokenData?.accessToken && loginRetryRef.current < 3) {
             loginRetryRef.current += 1;
             const attempt = loginRetryRef.current;
-            const delay = attempt === 1 ? 1500 : 3000;
-            addEvent(`Token injection attempt ${attempt}/3 (in ${delay}ms)...`);
+            const delay = attempt === 1 ? 2000 : 4000;
+            addEvent(`Token injection attempt ${attempt}/3 (in ${delay}ms, with refresh_token)...`);
             setTimeout(() => {
               injectToken({
                 accessToken: tokenData.accessToken,
+                refreshToken: tokenData.refreshToken || "",
                 expiresIn: tokenData.expiresIn,
+                refreshTokenExpiresIn: tokenData.refreshTokenExpiresIn || 604800,
                 ownerId: tokenData.ownerId || "",
               });
             }, delay);
           } else if (!loggedIn && loginRetryRef.current >= 3) {
-            addEvent("Token injection failed after 3 attempts — RingOut fallback active");
-            setWidgetError("Browser phone could not authenticate. Using RingOut fallback.");
+            addEvent("Token injection failed after 3 attempts — browser calling unavailable");
+            setWidgetAuthFailed(true);
+            setWidgetError("Browser phone could not authenticate. Your numbers do not support RingOut as fallback. Please check RingCentral app settings.");
           }
           break;
         }
@@ -294,7 +321,7 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
             if (status === "CallConnected" && mediaTimeoutRef.current) {
               clearTimeout(mediaTimeoutRef.current);
               mediaTimeoutRef.current = null;
-              addEvent("MEDIA ATTACHED — audio connected");
+              addEvent("MEDIA ATTACHED — audio connected ✓");
             }
 
             setActiveWidgetCall(prev => {
@@ -323,7 +350,13 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
           break;
         }
         case "rc-webphone-connection-status-notify": {
-          addEvent(`WebPhone connection: ${payload.connectionStatus || "?"}`);
+          const connStatus = payload.connectionStatus || "unknown";
+          addEvent(`WebPhone: ${connStatus}`);
+          setWebPhoneStatus(connStatus);
+          break;
+        }
+        case "rc-login-popup-notify": {
+          addEvent("Widget requested login popup (blocked — injecting token instead)");
           break;
         }
         case "rc-route-changed-notify":
@@ -338,7 +371,7 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
 
     window.addEventListener("message", handler);
     return () => window.removeEventListener("message", handler);
-  }, [tokenData?.accessToken, tokenData?.expiresIn, tokenData?.ownerId, addEvent, postToWidget, injectToken]);
+  }, [tokenData?.accessToken, tokenData?.refreshToken, tokenData?.expiresIn, tokenData?.refreshTokenExpiresIn, tokenData?.ownerId, addEvent, postToWidget, injectToken]);
 
   useEffect(() => {
     if (!tokenData?.expiresIn || !tokenData.accessToken) return;
@@ -352,7 +385,9 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
       if (data?.accessToken) {
         injectToken({
           accessToken: data.accessToken,
+          refreshToken: data.refreshToken || "",
           expiresIn: data.expiresIn,
+          refreshTokenExpiresIn: data.refreshTokenExpiresIn || 604800,
           ownerId: data.ownerId || "",
         });
         addEvent("Token refreshed and re-injected");
@@ -362,7 +397,7 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
     return () => {
       if (tokenRefreshRef.current) clearTimeout(tokenRefreshRef.current);
     };
-  }, [tokenData?.expiresIn, tokenData?.accessToken, addEvent, postToWidget, refetchToken]);
+  }, [tokenData?.expiresIn, tokenData?.accessToken, addEvent, refetchToken, injectToken]);
 
   useEffect(() => {
     checkMicPermission();
@@ -376,8 +411,8 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
         position: fixed !important;
         left: -9999px !important;
         top: -9999px !important;
-        width: 0 !important;
-        height: 0 !important;
+        width: 1px !important;
+        height: 1px !important;
         opacity: 0 !important;
         pointer-events: none !important;
       }
@@ -410,6 +445,8 @@ export function RcWidgetProvider({ children }: { children: React.ReactNode }) {
       micPermission,
       checkMicPermission,
       rcConnected,
+      webPhoneStatus,
+      widgetAuthFailed,
     }}>
       {children}
     </RcWidgetContext.Provider>

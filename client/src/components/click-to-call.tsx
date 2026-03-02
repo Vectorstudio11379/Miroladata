@@ -35,25 +35,10 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
     enabled: status?.connected === true,
   });
 
-  const callMutation = useMutation({
-    mutationFn: async () => {
-      const from = fromNumber || phoneNumbers?.[0]?.phoneNumber;
-      if (!from) throw new Error("No from number available");
-      await apiRequest("POST", "/api/ringcentral/call", { fromNumber: from, toNumber: phoneNumber });
-    },
-    onSuccess: () => {
-      toast({
-        title: "Calling your phone now",
-        description: `Answer your RingCentral phone to connect to ${contactName || phoneNumber}`,
-      });
-      setOpen(false);
-    },
-    onError: (err: Error) => toast({ title: "Call failed", description: err.message, variant: "destructive" }),
-  });
-
   const smsMutation = useMutation({
     mutationFn: async () => {
-      const from = fromNumber || phoneNumbers?.[0]?.phoneNumber;
+      const directNum = phoneNumbers?.find(p => p.usageType === "DirectNumber")?.phoneNumber;
+      const from = fromNumber || directNum || phoneNumbers?.[0]?.phoneNumber;
       if (!from) throw new Error("No from number available");
       if (!smsText.trim()) throw new Error("Message is empty");
       await apiRequest("POST", "/api/ringcentral/sms", { fromNumber: from, toNumber: phoneNumber, text: smsText });
@@ -67,23 +52,30 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
   });
 
   const handleCall = () => {
-    if (widget.callMode === "widget") {
-      const success = widget.dial(phoneNumber);
-      if (success) {
-        toast({ title: "Browser call initiated", description: `Calling ${contactName || phoneNumber} via browser` });
-        setOpen(false);
-        return;
-      }
-      toast({ title: "Browser phone not ready", description: "Falling back to RingOut phone bridge." });
+    if (!widget.isLoggedIn || !widget.widgetReady) {
+      toast({
+        title: "Browser phone not ready",
+        description: widget.widgetAuthFailed
+          ? "Browser calling could not authenticate. Please check the RingCentral page for details."
+          : "Browser phone is still connecting. Please try again in a moment.",
+        variant: "destructive",
+      });
+      return;
     }
-    callMutation.mutate();
+    const success = widget.dial(phoneNumber);
+    if (success) {
+      toast({ title: "Browser call initiated", description: `Calling ${contactName || phoneNumber} via browser` });
+      setOpen(false);
+    } else {
+      toast({ title: "Call failed", description: "Could not initiate browser call. Please try from the RingCentral page.", variant: "destructive" });
+    }
   };
 
   if (!status?.connected) {
     return null;
   }
 
-  const usesBrowserCall = widget.isLoggedIn && widget.callMode === "widget";
+  const browserReady = widget.isLoggedIn && widget.widgetReady;
 
   return (
     <>
@@ -122,39 +114,23 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
                 Calling: <span className="font-mono font-medium text-foreground">{phoneNumber}</span>
               </div>
               <div className="text-xs text-muted-foreground bg-muted/50 rounded p-2">
-                {usesBrowserCall
+                {browserReady
                   ? "Audio will connect through your browser — no phone needed."
-                  : "Your RingCentral phone will ring first. Answer it to connect to the destination."}
+                  : widget.widgetAuthFailed
+                    ? "Browser phone could not authenticate. Please check the RingCentral page."
+                    : "Browser phone is connecting... Please wait a moment."}
               </div>
-              {!usesBrowserCall && phoneNumbers && phoneNumbers.length > 1 && (
-                <div>
-                  <label className="text-xs text-muted-foreground">From number</label>
-                  <Select value={fromNumber || phoneNumbers[0]?.phoneNumber} onValueChange={setFromNumber}>
-                    <SelectTrigger data-testid="select-from-number-call">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {phoneNumbers.map((pn) => (
-                        <SelectItem key={pn.phoneNumber} value={pn.phoneNumber}>
-                          {pn.phoneNumber} {pn.usageType === "MainCompanyNumber" ? "(Main)" : pn.usageType === "DirectNumber" ? "(Direct)" : ""}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+              {widget.micPermission === "denied" && (
+                <p className="text-xs text-red-500 font-medium">⚠ Microphone access denied. Please allow mic access in your browser settings.</p>
               )}
               <Button
                 className="w-full"
                 onClick={handleCall}
-                disabled={callMutation.isPending}
+                disabled={!browserReady}
                 data-testid="button-initiate-call"
               >
-                {callMutation.isPending ? (
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                ) : (
-                  <Phone className="w-4 h-4 mr-2" />
-                )}
-                {usesBrowserCall ? "Browser Call" : "Call Now"}
+                <Phone className="w-4 h-4 mr-2" />
+                {browserReady ? "Browser Call" : widget.widgetAuthFailed ? "Browser Call Unavailable" : "Connecting..."}
               </Button>
             </TabsContent>
 
@@ -165,14 +141,14 @@ export function ClickToCall({ phoneNumber, contactName }: ClickToCallProps) {
               {phoneNumbers && phoneNumbers.length > 1 && (
                 <div>
                   <label className="text-xs text-muted-foreground">From number</label>
-                  <Select value={fromNumber || phoneNumbers[0]?.phoneNumber} onValueChange={setFromNumber}>
+                  <Select value={fromNumber || phoneNumbers.find(p => p.usageType === "DirectNumber")?.phoneNumber || phoneNumbers[0]?.phoneNumber} onValueChange={setFromNumber}>
                     <SelectTrigger data-testid="select-from-number-sms">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       {phoneNumbers.map((pn) => (
                         <SelectItem key={pn.phoneNumber} value={pn.phoneNumber}>
-                          {pn.phoneNumber}
+                          {pn.phoneNumber} {pn.usageType === "MainCompanyNumber" ? "(Main)" : pn.usageType === "DirectNumber" ? "(Direct)" : ""}
                         </SelectItem>
                       ))}
                     </SelectContent>
