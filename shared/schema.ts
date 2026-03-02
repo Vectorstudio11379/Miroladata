@@ -24,6 +24,7 @@ export const users = pgTable("users", {
   hideReadReceipts: boolean("hide_read_receipts").notNull().default(false),
   isAppointmentSetterLeader: boolean("is_appointment_setter_leader").notNull().default(false),
   position: text("position").notNull().default(""),
+  isSalesStaff: boolean("is_sales_staff").notNull().default(false),
 });
 
 export const accountRequests = pgTable("account_requests", {

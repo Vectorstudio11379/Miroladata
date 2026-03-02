@@ -456,7 +456,7 @@ export async function registerRoutes(
       }
     }
     const needsUsernameChange = /\s/.test(user.username);
-    res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt, needsOnboarding, partnerQuestionnaireStatus, needsUsernameChange, isAppointmentSetterLeader: user.isAppointmentSetterLeader, position: user.position });
+    res.json({ id: user.id, username: user.username, name: user.name, role: user.role, createdAt: user.createdAt, needsOnboarding, partnerQuestionnaireStatus, needsUsernameChange, isAppointmentSetterLeader: user.isAppointmentSetterLeader, position: user.position, isSalesStaff: user.isSalesStaff });
   });
 
   app.get("/api/me/permissions", requireAuth, async (req: Request, res: Response) => {
@@ -1470,7 +1470,7 @@ export async function registerRoutes(
     const allNigerianMembers = [...nigerianMembers, ...firedNigerianMembers];
     const nigerianUserIds = new Set(allNigerianMembers.map(m => m.userId).filter(Boolean));
     const filtered = userList.filter(u => !nigerianUserIds.has(u.id));
-    res.json(filtered.map((u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt, isAppointmentSetterLeader: u.isAppointmentSetterLeader, position: u.position })));
+    res.json(filtered.map((u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt, isAppointmentSetterLeader: u.isAppointmentSetterLeader, position: u.position, isSalesStaff: u.isSalesStaff })));
   });
 
   app.get("/api/us-team-members", requireAuth, async (_req: Request, res: Response) => {
@@ -1603,6 +1603,22 @@ export async function registerRoutes(
       }
       await db.update(users).set({ username: cleaned }).where(eq(users.id, userId));
       res.json({ id: userId, username: cleaned });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.patch("/api/admin/users/:userId/sales-staff", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
+    try {
+      const userId = Number(req.params.userId);
+      const { isSalesStaff } = req.body;
+      if (typeof isSalesStaff !== "boolean") {
+        return res.status(400).json({ message: "isSalesStaff must be a boolean" });
+      }
+      const user = await storage.getUser(userId);
+      if (!user) return res.status(404).json({ message: "User not found" });
+      await db.update(users).set({ isSalesStaff }).where(eq(users.id, userId));
+      res.json({ id: userId, isSalesStaff });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -2966,7 +2982,8 @@ export async function registerRoutes(
   app.get("/api/sales/assignable-users", requireAuth, async (req: Request, res: Response) => {
     try {
       const allUsers = await storage.getAllUsers();
-      res.json(allUsers.map(u => ({ id: u.id, username: u.username })));
+      const salesStaff = allUsers.filter(u => u.isSalesStaff && !u.firedAt);
+      res.json(salesStaff.map(u => ({ id: u.id, username: u.username, name: u.name })));
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -2981,7 +2998,10 @@ export async function registerRoutes(
     const user = await storage.getUser(req.session.userId!);
     if (user?.role === "admin" || hasAppointmentAccess || hasSalesTeamAccess) {
       const profiles = await storage.getSalespersonProfiles();
-      return res.json(profiles);
+      const allUsers = await storage.getAllUsers();
+      const salesStaffIds = new Set(allUsers.filter(u => u.isSalesStaff && !u.firedAt).map(u => u.id));
+      const filtered = profiles.filter(p => salesStaffIds.has(p.userId));
+      return res.json(filtered);
     }
     const profile = await storage.getSalespersonProfile(req.session.userId!);
     res.json(profile ? [profile] : []);

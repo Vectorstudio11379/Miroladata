@@ -504,7 +504,7 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
     queryKey: ["/api/sales/profiles"],
   });
 
-  const { data: allUsers } = useQuery<{id: number, username: string}[]>({
+  const { data: allUsers } = useQuery<{id: number, username: string, name: string}[]>({
     queryKey: ["/api/sales/assignable-users"],
     enabled: !allProfiles || allProfiles.length === 0,
   });
@@ -608,26 +608,32 @@ function WalkthroughForm({ onBack, isAdmin, userId, editData }: {
         <Card>
           <CardHeader><CardTitle className="text-lg flex items-center gap-2"><User className="w-5 h-5" /> Assigned Salesperson</CardTitle></CardHeader>
           <CardContent>
-            <Select value={form.salespersonUserId} onValueChange={v => updateForm("salespersonUserId", v)}>
-              <SelectTrigger data-testid="select-salesperson">
-                <SelectValue placeholder="Select a salesperson..." />
-              </SelectTrigger>
-              <SelectContent>
-                {allProfiles && allProfiles.length > 0 ? (
-                  allProfiles.map(p => (
-                    <SelectItem key={p.userId} value={p.userId.toString()} data-testid={`select-salesperson-option-${p.userId}`}>
-                      {p.fullName}{p.phone ? ` (${p.phone})` : ""}
-                    </SelectItem>
-                  ))
-                ) : allUsers && allUsers.length > 0 ? (
-                  allUsers.map(u => (
-                    <SelectItem key={u.id} value={u.id.toString()} data-testid={`select-salesperson-option-${u.id}`}>
-                      {u.username}
-                    </SelectItem>
-                  ))
-                ) : null}
-              </SelectContent>
-            </Select>
+            {(allProfiles && allProfiles.length > 0) || (allUsers && allUsers.length > 0) ? (
+              <Select value={form.salespersonUserId} onValueChange={v => updateForm("salespersonUserId", v)}>
+                <SelectTrigger data-testid="select-salesperson">
+                  <SelectValue placeholder="Select a salesperson..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {allProfiles && allProfiles.length > 0 ? (
+                    allProfiles.map(p => (
+                      <SelectItem key={p.userId} value={p.userId.toString()} data-testid={`select-salesperson-option-${p.userId}`}>
+                        {p.fullName}{p.phone ? ` (${p.phone})` : ""}
+                      </SelectItem>
+                    ))
+                  ) : (
+                    allUsers!.map(u => (
+                      <SelectItem key={u.id} value={u.id.toString()} data-testid={`select-salesperson-option-${u.id}`}>
+                        {u.name || u.username}
+                      </SelectItem>
+                    ))
+                  )}
+                </SelectContent>
+              </Select>
+            ) : (
+              <p className="text-sm text-amber-500" data-testid="text-no-sales-staff">
+                No Sales Staff found. Go to Admin → Team to assign Sales Staff.
+              </p>
+            )}
           </CardContent>
         </Card>
 

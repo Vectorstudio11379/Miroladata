@@ -495,6 +495,21 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
     },
   });
 
+  const toggleSalesStaffMutation = useMutation({
+    mutationFn: async ({ userId, isSalesStaff }: { userId: number; isSalesStaff: boolean }) => {
+      const res = await apiRequest("PATCH", `/api/admin/users/${userId}/sales-staff`, { isSalesStaff });
+      return res.json();
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/assignable-users"] });
+      toast({ title: variables.isSalesStaff ? "Sales Staff enabled" : "Sales Staff disabled" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
   const [resetPasswordUserId, setResetPasswordUserId] = useState<number | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [credentialsSearch, setCredentialsSearch] = useState("");
@@ -982,8 +997,22 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
                           <><User2 className="w-3 h-3 mr-1" />Team Member</>
                         )}
                       </Badge>
+                      {(u as any).isSalesStaff && (
+                        <Badge className="bg-blue-600 hover:bg-blue-700 text-white border-blue-600" data-testid={`badge-sales-${u.id}`}>
+                          Sales
+                        </Badge>
+                      )}
                       {u.role !== "admin" && (
                         <>
+                          {(isAdmin || hasManageTeamEdit) && (
+                            <div className="flex items-center gap-1.5" data-testid={`toggle-sales-staff-${u.id}`}>
+                              <Switch
+                                checked={(u as any).isSalesStaff || false}
+                                onCheckedChange={(checked) => toggleSalesStaffMutation.mutate({ userId: u.id, isSalesStaff: checked })}
+                              />
+                              <span className="text-xs text-muted-foreground">Sales Staff</span>
+                            </div>
+                          )}
                           {(isAdmin || hasManageTeamEdit) && (
                             <Button
                               variant="secondary"
