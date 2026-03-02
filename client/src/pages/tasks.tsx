@@ -39,6 +39,7 @@ export default function TasksPage() {
   const isAdmin = user?.role === "admin";
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [editingTask, setEditingTask] = useState<EnrichedTask | null>(null);
+  const [viewingTask, setViewingTask] = useState<EnrichedTask | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [teamFilter, setTeamFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -221,7 +222,12 @@ export default function TasksPage() {
             const isMyTask = task.assignedToId === user?.id;
 
             return (
-              <Card key={task.id} data-testid={`card-task-${task.id}`}>
+              <Card
+                key={task.id}
+                data-testid={`card-task-${task.id}`}
+                className="cursor-pointer hover:border-primary/40 transition-colors"
+                onClick={() => setViewingTask(task)}
+              >
                 <CardContent className="p-4">
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
                     <div className="flex-1 min-w-0 space-y-1.5">
@@ -254,7 +260,7 @@ export default function TasksPage() {
                         </span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap" onClick={(e) => e.stopPropagation()}>
                       {isMyTask && task.status === "pending" && (
                         <Button
                           size="sm"
@@ -302,6 +308,7 @@ export default function TasksPage() {
                           </Button>
                         </>
                       )}
+                      <Eye className="w-4 h-4 text-muted-foreground" />
                     </div>
                   </div>
                 </CardContent>
@@ -323,6 +330,20 @@ export default function TasksPage() {
           onOpenChange={(open) => { if (!open) setEditingTask(null); }}
           mode="edit"
           task={editingTask}
+        />
+      )}
+
+      {viewingTask && (
+        <TaskDetailDialog
+          task={viewingTask}
+          onClose={() => setViewingTask(null)}
+          onEdit={isAdmin ? (t) => { setViewingTask(null); setEditingTask(t); } : undefined}
+          onDelete={isAdmin ? (id) => { setViewingTask(null); deleteMutation.mutate(id); } : undefined}
+          onStatusChange={(viewingTask.status !== "completed" && viewingTask.assignedToId === user?.id)
+            ? (id, status) => { updateStatusMutation.mutate({ id, status }); setViewingTask(null); }
+            : undefined
+          }
+          currentUserId={user?.id}
         />
       )}
     </div>
@@ -570,6 +591,148 @@ function TaskFormDialog({
             </Button>
           </div>
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function TaskDetailDialog({
+  task,
+  onClose,
+  onEdit,
+  onDelete,
+  onStatusChange,
+  currentUserId,
+}: {
+  task: EnrichedTask;
+  onClose: () => void;
+  onEdit?: (task: EnrichedTask) => void;
+  onDelete?: (id: number) => void;
+  onStatusChange?: (id: number, status: string) => void;
+  currentUserId?: number;
+}) {
+  const priorityConf = PRIORITY_CONFIG[task.priority] || PRIORITY_CONFIG.medium;
+  const statusConf = STATUS_CONFIG[task.status] || STATUS_CONFIG.pending;
+  const StatusIcon = statusConf.icon;
+  const isMyTask = task.assignedToId === currentUserId;
+
+  return (
+    <Dialog open={true} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-start gap-2 pr-6" data-testid="text-task-detail-title">
+            <StatusIcon className={`w-5 h-5 shrink-0 mt-0.5 ${task.status === "completed" ? "text-green-500" : task.status === "in_progress" ? "text-blue-500" : "text-orange-500"}`} />
+            <span>{task.title}</span>
+          </DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Badge className={priorityConf.className}>
+              {priorityConf.label} Priority
+            </Badge>
+            <Badge variant="outline">
+              {task.teamType === "nigerian" ? "Nigerian" : "US"} Team
+            </Badge>
+            <Badge variant={task.status === "completed" ? "default" : "secondary"} className={task.status === "completed" ? "bg-green-500/15 text-green-500" : task.status === "in_progress" ? "bg-blue-500/15 text-blue-500" : ""}>
+              {statusConf.label}
+            </Badge>
+          </div>
+
+          {task.description && (
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Description</p>
+              <div className="bg-muted/30 rounded-lg p-3 text-sm whitespace-pre-wrap" data-testid="text-task-detail-description">
+                {task.description}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Assigned To</p>
+              <p className="flex items-center gap-1.5" data-testid="text-task-detail-assignee">
+                <User className="w-3.5 h-3.5 text-muted-foreground" />
+                {task.assignedToName}
+              </p>
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Created By</p>
+              <p className="flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-muted-foreground" />
+                {task.createdByName}
+              </p>
+            </div>
+            {task.dueDate && (
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Due Date</p>
+                <p className="flex items-center gap-1.5" data-testid="text-task-detail-due-date">
+                  <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
+                  {task.dueDate}
+                </p>
+              </div>
+            )}
+            {task.createdAt && (
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Created</p>
+                <p className="flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-muted-foreground" />
+                  {new Date(task.createdAt).toLocaleDateString()}
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 pt-2 border-t flex-wrap">
+            {onStatusChange && isMyTask && task.status === "pending" && (
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="button-detail-start-task"
+                onClick={() => onStatusChange(task.id, "in_progress")}
+              >
+                <PlayCircle className="w-3.5 h-3.5 mr-1" />
+                Start Task
+              </Button>
+            )}
+            {onStatusChange && isMyTask && (task.status === "pending" || task.status === "in_progress") && (
+              <Button
+                size="sm"
+                data-testid="button-detail-complete-task"
+                onClick={() => onStatusChange(task.id, "completed")}
+              >
+                <CheckCircle className="w-3.5 h-3.5 mr-1" />
+                Complete Task
+              </Button>
+            )}
+            {onEdit && (
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="button-detail-edit-task"
+                onClick={() => onEdit(task)}
+              >
+                <Pencil className="w-3.5 h-3.5 mr-1" />
+                Edit
+              </Button>
+            )}
+            {onDelete && (
+              <Button
+                size="sm"
+                variant="destructive"
+                data-testid="button-detail-delete-task"
+                onClick={() => {
+                  if (confirm("Delete this task?")) {
+                    onDelete(task.id);
+                  }
+                }}
+              >
+                <Trash2 className="w-3.5 h-3.5 mr-1" />
+                Delete
+              </Button>
+            )}
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   );
