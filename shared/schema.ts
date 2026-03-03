@@ -25,6 +25,15 @@ export const users = pgTable("users", {
   isAppointmentSetterLeader: boolean("is_appointment_setter_leader").notNull().default(false),
   position: text("position").notNull().default(""),
   isSalesStaff: boolean("is_sales_staff").notNull().default(false),
+  phoneNumber: text("phone_number").unique(),
+});
+
+export const otpVerifications = pgTable("otp_verifications", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  phoneNumber: text("phone_number").notNull(),
+  transactionId: text("transaction_id").notNull(),
+  verified: boolean("verified").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
 export const accountRequests = pgTable("account_requests", {
@@ -453,6 +462,7 @@ export const insertPermissionSchema = createInsertSchema(permissions).omit({ id:
 export const insertAccountRequestSchema = createInsertSchema(accountRequests).omit({ id: true, createdAt: true, reviewedAt: true });
 export const insertCollectionSchema = createInsertSchema(collections).omit({ id: true, createdAt: true });
 export const insertCollectionSheetSchema = createInsertSchema(collectionSheets).omit({ id: true, createdAt: true });
+export const insertOtpVerificationSchema = createInsertSchema(otpVerifications).omit({ id: true, createdAt: true });
 export const insertPartnerSchemaValidation = createInsertSchema(partners).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertComplaintSchemaValidation = createInsertSchema(complaints).omit({ id: true, createdAt: true, updatedAt: true });
 
@@ -488,6 +498,8 @@ export type Collection = typeof collections.$inferSelect;
 export type InsertCollection = z.infer<typeof insertCollectionSchema>;
 export type CollectionSheet = typeof collectionSheets.$inferSelect;
 export type InsertCollectionSheet = z.infer<typeof insertCollectionSheetSchema>;
+export type OtpVerification = typeof otpVerifications.$inferSelect;
+export type InsertOtpVerification = z.infer<typeof insertOtpVerificationSchema>;
 
 export const insertSalespersonProfileSchemaValidation = createInsertSchema(salespersonProfiles).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertWalkthroughSchemaValidation = createInsertSchema(physicalSalesWalkthroughs).omit({ id: true, createdAt: true, updatedAt: true, proposalGeneratedAt: true });

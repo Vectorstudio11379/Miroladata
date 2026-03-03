@@ -450,6 +450,141 @@ export async function registerRoutes(
     }
   });
 
+  const otpVerifyAttempts = new Map<string, { count: number; resetAt: number }>();
+
+  app.post("/api/auth/send-otp",
+    body("phoneNumber").trim().notEmpty().withMessage("Phone number is required"),
+    async (req: Request, res: Response) => {
+    try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg });
+      }
+      let { phoneNumber } = req.body;
+      phoneNumber = phoneNumber.trim().replace(/[\s\-\(\)]/g, "");
+      if (!phoneNumber.startsWith("+1")) {
+        phoneNumber = "+1" + phoneNumber.replace(/^\+/, "");
+      }
+      const digitsAfterCountryCode = phoneNumber.slice(2);
+      if (!/^\d{10}$/.test(digitsAfterCountryCode)) {
+        return res.status(400).json({ message: "Invalid US phone number. Must be 10 digits after country code." });
+      }
+      const recentCount = await storage.countRecentOtps(phoneNumber, 60);
+      if (recentCount >= 3) {
+        return res.status(429).json({ message: "Too many OTP requests. Please try again later." });
+      }
+      const apiKey = process.env.FRAUDLABS_API_KEY;
+      if (!apiKey) {
+        return res.status(500).json({ message: "SMS verification service not configured" });
+      }
+      const params = new URLSearchParams({
+        key: apiKey,
+        tel: phoneNumber,
+        mesg: "Your MIRODATA verification code is <otp>. It expires in 5 minutes.",
+        country_code: "US",
+        format: "json",
+      });
+      const response = await fetch(`https://api.fraudlabspro.com/v2/verification/send?${params.toString()}`);
+      const data = await response.json() as any;
+      if (data.error) {
+        console.error("FraudLabsPro send error:", data);
+        return res.status(400).json({ message: data.error.error_message || "Failed to send verification code" });
+      }
+      if (!data.tran_id) {
+        console.error("FraudLabsPro unexpected response:", data);
+        return res.status(500).json({ message: "Failed to send verification code" });
+      }
+      await storage.invalidatePreviousOtps(phoneNumber);
+      await storage.createOtpVerification({
+        phoneNumber,
+        transactionId: data.tran_id,
+      });
+      res.json({ success: true });
+    } catch (err: any) {
+      console.error("Send OTP error:", err);
+      res.status(500).json({ message: "Failed to send verification code" });
+    }
+  });
+
+  app.post("/api/auth/verify-otp",
+    body("phoneNumber").trim().notEmpty().withMessage("Phone number is required"),
+    body("code").trim().notEmpty().withMessage("Verification code is required"),
+    async (req: Request, res: Response) => {
+    try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg });
+      }
+      let { phoneNumber, code } = req.body;
+      phoneNumber = phoneNumber.trim().replace(/[\s\-\(\)]/g, "");
+      if (!phoneNumber.startsWith("+1")) {
+        phoneNumber = "+1" + phoneNumber.replace(/^\+/, "");
+      }
+      const now = Date.now();
+      const attempts = otpVerifyAttempts.get(phoneNumber);
+      if (attempts && now < attempts.resetAt && attempts.count >= 5) {
+        return res.status(429).json({ message: "Too many verification attempts. Please request a new code." });
+      }
+      if (!attempts || now >= attempts.resetAt) {
+        otpVerifyAttempts.set(phoneNumber, { count: 1, resetAt: now + 10 * 60 * 1000 });
+      } else {
+        attempts.count++;
+      }
+      const otp = await storage.getLatestOtp(phoneNumber);
+      if (!otp) {
+        return res.status(400).json({ message: "No verification code found. Please request a new one." });
+      }
+      const otpAge = Date.now() - new Date(otp.createdAt).getTime();
+      if (otpAge > 5 * 60 * 1000) {
+        return res.status(400).json({ message: "Verification code has expired. Please request a new one." });
+      }
+      const apiKey = process.env.FRAUDLABS_API_KEY;
+      if (!apiKey) {
+        return res.status(500).json({ message: "SMS verification service not configured" });
+      }
+      const params = new URLSearchParams({
+        key: apiKey,
+        tran_id: otp.transactionId,
+        otp: code.trim(),
+        format: "json",
+      });
+      const response = await fetch(`https://api.fraudlabspro.com/v2/verification/result?${params.toString()}`);
+      const data = await response.json() as any;
+      if (data.error) {
+        console.error("FraudLabsPro verify error:", data);
+        return res.status(400).json({ message: data.error.error_message || "Verification failed" });
+      }
+      if (data.result !== "Y") {
+        return res.status(400).json({ message: "Invalid verification code" });
+      }
+      await storage.markOtpVerified(otp.id);
+      otpVerifyAttempts.delete(phoneNumber);
+      let user = await storage.getUserByPhone(phoneNumber);
+      if (!user) {
+        const digits = phoneNumber.replace(/\D/g, "");
+        const username = `user_${digits}`;
+        const randomPw = randomUUID();
+        const existingUsername = await storage.getUserByUsername(username);
+        const finalUsername = existingUsername ? `user_${digits}_${Date.now()}` : username;
+        user = await storage.createUser({
+          username: finalUsername,
+          password: randomPw,
+          name: `Phone User ${phoneNumber.slice(-4)}`,
+          role: "team_member",
+          phoneNumber,
+        });
+      }
+      if (user.firedAt) {
+        return res.status(403).json({ message: "Your account has been terminated. Contact an administrator." });
+      }
+      req.session.userId = user.id;
+      res.json({ id: user.id, username: user.username, name: user.name, role: user.role });
+    } catch (err: any) {
+      console.error("Verify OTP error:", err);
+      res.status(500).json({ message: "Verification failed" });
+    }
+  });
+
   app.get("/api/auth/me", async (req: Request, res: Response) => {
     if (!req.session.userId) {
       return res.status(401).json({ message: "Not authenticated" });

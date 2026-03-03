@@ -93,6 +93,8 @@ import {
   callDispositions, dispositionBookings,
   type CallDisposition, type InsertCallDisposition,
   type DispositionBooking, type InsertDispositionBooking,
+  otpVerifications,
+  type OtpVerification, type InsertOtpVerification,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -455,6 +457,13 @@ export interface IStorage {
   createDispositionBooking(data: InsertDispositionBooking): Promise<DispositionBooking>;
   getDispositionBookings(userId?: number): Promise<DispositionBooking[]>;
   getUndisposedCallLogs(userId: number): Promise<RingcentralCallLog[]>;
+
+  getUserByPhone(phoneNumber: string): Promise<User | undefined>;
+  createOtpVerification(data: InsertOtpVerification): Promise<OtpVerification>;
+  getLatestOtp(phoneNumber: string): Promise<OtpVerification | undefined>;
+  markOtpVerified(id: number): Promise<void>;
+  countRecentOtps(phoneNumber: string, windowMinutes: number): Promise<number>;
+  invalidatePreviousOtps(phoneNumber: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2486,6 +2495,49 @@ export class DatabaseStorage implements IStorage {
         sql`${ringcentralCallLogs.id} NOT IN (SELECT call_log_id FROM call_dispositions)`,
       ))
       .orderBy(desc(ringcentralCallLogs.startTime));
+  }
+
+  async getUserByPhone(phoneNumber: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.phoneNumber, phoneNumber));
+    return user;
+  }
+
+  async createOtpVerification(data: InsertOtpVerification): Promise<OtpVerification> {
+    const [otp] = await db.insert(otpVerifications).values(data).returning();
+    return otp;
+  }
+
+  async getLatestOtp(phoneNumber: string): Promise<OtpVerification | undefined> {
+    const [otp] = await db.select().from(otpVerifications)
+      .where(and(
+        eq(otpVerifications.phoneNumber, phoneNumber),
+        eq(otpVerifications.verified, false),
+      ))
+      .orderBy(desc(otpVerifications.createdAt))
+      .limit(1);
+    return otp;
+  }
+
+  async markOtpVerified(id: number): Promise<void> {
+    await db.update(otpVerifications).set({ verified: true }).where(eq(otpVerifications.id, id));
+  }
+
+  async countRecentOtps(phoneNumber: string, windowMinutes: number): Promise<number> {
+    const [result] = await db.select({ count: count() }).from(otpVerifications)
+      .where(and(
+        eq(otpVerifications.phoneNumber, phoneNumber),
+        sql`${otpVerifications.createdAt} > NOW() - INTERVAL '${sql.raw(String(windowMinutes))} minutes'`,
+      ));
+    return result?.count ?? 0;
+  }
+
+  async invalidatePreviousOtps(phoneNumber: string): Promise<void> {
+    await db.update(otpVerifications)
+      .set({ verified: true })
+      .where(and(
+        eq(otpVerifications.phoneNumber, phoneNumber),
+        eq(otpVerifications.verified, false),
+      ));
   }
 }
 
