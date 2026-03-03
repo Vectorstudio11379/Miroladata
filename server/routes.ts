@@ -241,6 +241,26 @@ async function checkTableAccess(userId: number, tableId: number, requiredLevel: 
     return sectionPerm.accessLevel === "EDIT";
   }
 
+  const userPerms = await storage.getPermissionsByUser(userId);
+  const tableAny = table as any;
+  const sheetCategory = tableAny.sheetCategory as string | null;
+  const relevantSubsections: string[] = [];
+  if (sheetCategory === "STATE_SHEET") relevantSubsections.push("state_sheets");
+  else if (sheetCategory === "BUSINESS_SHEET") relevantSubsections.push("business_sheets");
+  if (relevantSubsections.length === 0) {
+    relevantSubsections.push("state_sheets", "business_sheets");
+  }
+  const subsectionPerm = userPerms.find(p =>
+    p.sectionId === table.sectionId &&
+    p.subsection &&
+    relevantSubsections.includes(p.subsection) &&
+    p.accessLevel !== "NONE"
+  );
+  if (subsectionPerm) {
+    if (requiredLevel === "VIEW") return subsectionPerm.accessLevel === "VIEW" || subsectionPerm.accessLevel === "EDIT";
+    return subsectionPerm.accessLevel === "EDIT";
+  }
+
   return false;
 }
 
