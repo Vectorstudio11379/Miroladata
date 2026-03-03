@@ -6,8 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowRight, Shield, Users, UserPlus, CheckCircle, Eye, EyeOff, Quote, Smartphone, Loader2 } from "lucide-react";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { ArrowRight, Shield, Users, UserPlus, CheckCircle, Eye, EyeOff, Quote, Loader2 } from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 
 const LOGIN_MESSAGES = [
@@ -37,7 +37,7 @@ const LOGIN_MESSAGES = [
   "Keep going. Everything you need will come to you at the perfect time.",
 ];
 
-type LoginMode = "select" | "admin" | "team_member" | "request_account" | "request_submitted" | "phone_signup";
+type LoginMode = "select" | "admin" | "team_member" | "request_account" | "request_submitted";
 
 function PasswordInput({ id, value, onChange, placeholder, required, minLength, "data-testid": testId }: {
   id: string;
@@ -92,6 +92,7 @@ export default function LoginPage() {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [otpSent, setOtpSent] = useState(false);
+  const [phoneVerified, setPhoneVerified] = useState(false);
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const { login } = useAuth();
@@ -139,8 +140,8 @@ export default function LoginPage() {
     }
   };
 
-  const handleSendOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSendOtp = async (e?: React.FormEvent | React.MouseEvent) => {
+    e?.preventDefault();
     setIsSendingOtp(true);
     try {
       await apiRequest("POST", "/api/auth/send-otp", { phoneNumber });
@@ -160,14 +161,16 @@ export default function LoginPage() {
     }
   };
 
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleVerifyOtp = async (e?: React.FormEvent | React.MouseEvent) => {
+    e?.preventDefault();
     setIsVerifyingOtp(true);
     try {
       await apiRequest("POST", "/api/auth/verify-otp", { phoneNumber, code: otpCode });
-      queryClient.clear();
-      await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
-      navigate("/");
+      setPhoneVerified(true);
+      toast({
+        title: "Phone Verified",
+        description: "Your phone number has been verified successfully.",
+      });
     } catch (err: any) {
       toast({
         title: "Error",
@@ -189,6 +192,7 @@ export default function LoginPage() {
     setPhoneNumber("");
     setOtpCode("");
     setOtpSent(false);
+    setPhoneVerified(false);
     setMode("select");
   };
 
@@ -264,22 +268,6 @@ export default function LoginPage() {
               </CardContent>
             </Card>
 
-            <Card
-              className="cursor-pointer transition-all hover:border-red-600 hover:shadow-lg hover:shadow-red-600/10"
-              onClick={() => setMode("phone_signup")}
-              data-testid="card-phone-signup"
-            >
-              <CardContent className="flex items-center gap-4 p-6">
-                <div className="w-12 h-12 rounded-lg bg-red-600/10 flex items-center justify-center shrink-0">
-                  <Smartphone className="w-6 h-6 text-red-600" />
-                </div>
-                <div className="flex-1">
-                  <h3 className="font-semibold text-lg">Sign Up with Phone</h3>
-                  <p className="text-sm text-muted-foreground">Quick signup using your US phone number</p>
-                </div>
-                <ArrowRight className="w-5 h-5 text-muted-foreground" />
-              </CardContent>
-            </Card>
           </div>
         )}
 
@@ -400,7 +388,7 @@ export default function LoginPage() {
                           ? "border-red-600 bg-red-600/10 text-foreground"
                           : "border-muted hover:border-muted-foreground/30 text-muted-foreground"
                       }`}
-                      onClick={() => { setReqTeamType("us"); setReqPosition(""); setReqCustomPosition(""); }}
+                      onClick={() => { setReqTeamType("us"); setReqPosition(""); setReqCustomPosition(""); setPhoneNumber(""); setOtpCode(""); setOtpSent(false); setPhoneVerified(false); }}
                       data-testid="button-team-us"
                     >
                       <span className="text-lg">🇺🇸</span>
@@ -413,7 +401,7 @@ export default function LoginPage() {
                           ? "border-green-600 bg-green-600/10 text-foreground"
                           : "border-muted hover:border-muted-foreground/30 text-muted-foreground"
                       }`}
-                      onClick={() => { setReqTeamType("nigerian"); setReqPosition(""); setReqCustomPosition(""); }}
+                      onClick={() => { setReqTeamType("nigerian"); setReqPosition(""); setReqCustomPosition(""); setPhoneNumber(""); setOtpCode(""); setOtpSent(false); setPhoneVerified(false); }}
                       data-testid="button-team-nigerian"
                     >
                       <span className="text-lg">🇳🇬</span>
@@ -421,6 +409,92 @@ export default function LoginPage() {
                     </button>
                   </div>
                 </div>
+                {reqTeamType === "us" && (
+                  <div className="space-y-2">
+                    <Label htmlFor="phone">Phone Verification</Label>
+                    {phoneVerified ? (
+                      <div className="flex items-center gap-2 p-3 rounded-md border border-green-600/30 bg-green-600/5">
+                        <CheckCircle className="w-5 h-5 text-green-500 shrink-0" />
+                        <span className="text-sm text-green-400">+1{phoneNumber} verified</span>
+                        <button
+                          type="button"
+                          className="ml-auto text-xs text-muted-foreground hover:text-foreground"
+                          onClick={() => { setPhoneNumber(""); setOtpCode(""); setOtpSent(false); setPhoneVerified(false); }}
+                          data-testid="button-change-phone"
+                        >
+                          Change
+                        </button>
+                      </div>
+                    ) : !otpSent ? (
+                      <div className="space-y-2">
+                        <div className="flex gap-2">
+                          <div className="flex items-center px-3 rounded-md border bg-muted text-sm font-medium shrink-0">
+                            +1
+                          </div>
+                          <Input
+                            id="phone"
+                            type="tel"
+                            data-testid="input-phone"
+                            value={phoneNumber}
+                            onChange={(e) => setPhoneNumber(e.target.value.replace(/[^\d]/g, "").slice(0, 10))}
+                            placeholder="(555) 123-4567"
+                            maxLength={10}
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={isSendingOtp || phoneNumber.length !== 10}
+                            onClick={handleSendOtp}
+                            className="shrink-0"
+                            data-testid="button-send-otp"
+                          >
+                            {isSendingOtp ? <Loader2 className="w-4 h-4 animate-spin" /> : "Send Code"}
+                          </Button>
+                        </div>
+                        <p className="text-xs text-muted-foreground">US phone numbers only. You will receive an SMS with a verification code.</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="flex gap-2">
+                          <Input
+                            id="otp-code"
+                            type="text"
+                            inputMode="numeric"
+                            data-testid="input-otp-code"
+                            value={otpCode}
+                            onChange={(e) => setOtpCode(e.target.value.replace(/[^\d]/g, "").slice(0, 6))}
+                            placeholder="6-digit code"
+                            maxLength={6}
+                            className="text-center font-mono tracking-widest"
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={isVerifyingOtp || otpCode.length !== 6}
+                            onClick={handleVerifyOtp}
+                            className="shrink-0"
+                            data-testid="button-verify-otp"
+                          >
+                            {isVerifyingOtp ? <Loader2 className="w-4 h-4 animate-spin" /> : "Verify"}
+                          </Button>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs text-muted-foreground">Code sent to +1{phoneNumber}</p>
+                          <button
+                            type="button"
+                            className="text-xs text-red-500 hover:text-red-400"
+                            onClick={() => { setOtpSent(false); setOtpCode(""); }}
+                            data-testid="button-resend-otp"
+                          >
+                            Resend
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="req-name">Full Name</Label>
                   <Input
@@ -492,138 +566,16 @@ export default function LoginPage() {
                 <Button
                   type="submit"
                   className="w-full"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || (reqTeamType === "us" && !phoneVerified)}
                   data-testid="button-submit-request"
                 >
                   {isSubmitting ? "Submitting..." : "Submit Request"}
                   <ArrowRight className="w-4 h-4 ml-2" />
                 </Button>
+                {reqTeamType === "us" && !phoneVerified && (
+                  <p className="text-xs text-muted-foreground text-center">Please verify your phone number to submit</p>
+                )}
               </form>
-              <div className="mt-6 text-center">
-                <button
-                  type="button"
-                  className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                  onClick={resetForm}
-                  data-testid="button-back-select"
-                >
-                  &larr; Back to login selection
-                </button>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {mode === "phone_signup" && (
-          <Card className="w-full max-w-md">
-            <CardHeader className="text-center">
-              <div className="flex items-center justify-center gap-2 mb-2 lg:hidden">
-                <img src={logoImage} alt="Mirola Enterprises" className="w-10 h-10 rounded-md object-cover" />
-                <span className="text-xl font-bold">MIRODATA</span>
-              </div>
-              <div className="flex items-center justify-center mb-2">
-                <div className="w-10 h-10 rounded-lg bg-red-600/10 flex items-center justify-center">
-                  <Smartphone className="w-5 h-5 text-red-600" />
-                </div>
-              </div>
-              <CardTitle className="text-2xl" data-testid="text-phone-signup-heading">
-                {otpSent ? "Enter Verification Code" : "Sign Up with Phone"}
-              </CardTitle>
-              <CardDescription>
-                {otpSent
-                  ? "Enter the 6-digit code sent to your phone"
-                  : "Enter your US phone number to receive a verification code"}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {!otpSent ? (
-                <form onSubmit={handleSendOtp} className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="phone">Phone Number</Label>
-                    <div className="flex gap-2">
-                      <div className="flex items-center px-3 rounded-md border bg-muted text-sm font-medium shrink-0">
-                        +1
-                      </div>
-                      <Input
-                        id="phone"
-                        type="tel"
-                        data-testid="input-phone"
-                        value={phoneNumber}
-                        onChange={(e) => setPhoneNumber(e.target.value.replace(/[^\d]/g, "").slice(0, 10))}
-                        placeholder="(555) 123-4567"
-                        required
-                        autoFocus
-                        maxLength={10}
-                      />
-                    </div>
-                    <p className="text-xs text-muted-foreground">US phone numbers only. You will receive an SMS with a verification code.</p>
-                  </div>
-                  <Button
-                    type="submit"
-                    className="w-full"
-                    disabled={isSendingOtp || phoneNumber.length !== 10}
-                    data-testid="button-send-otp"
-                  >
-                    {isSendingOtp ? (
-                      <>
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                        Sending Code...
-                      </>
-                    ) : (
-                      <>
-                        Send Verification Code
-                        <ArrowRight className="w-4 h-4 ml-2" />
-                      </>
-                    )}
-                  </Button>
-                </form>
-              ) : (
-                <form onSubmit={handleVerifyOtp} className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="otp-code">Verification Code</Label>
-                    <Input
-                      id="otp-code"
-                      type="text"
-                      inputMode="numeric"
-                      data-testid="input-otp-code"
-                      value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value.replace(/[^\d]/g, "").slice(0, 6))}
-                      placeholder="Enter 6-digit code"
-                      required
-                      autoFocus
-                      maxLength={6}
-                      className="text-center text-2xl tracking-[0.5em] font-mono"
-                    />
-                    <p className="text-xs text-muted-foreground">Code sent to +1{phoneNumber}. Expires in 5 minutes.</p>
-                  </div>
-                  <Button
-                    type="submit"
-                    className="w-full"
-                    disabled={isVerifyingOtp || otpCode.length !== 6}
-                    data-testid="button-verify-otp"
-                  >
-                    {isVerifyingOtp ? (
-                      <>
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                        Verifying...
-                      </>
-                    ) : (
-                      <>
-                        Verify & Sign In
-                        <ArrowRight className="w-4 h-4 ml-2" />
-                      </>
-                    )}
-                  </Button>
-                  <button
-                    type="button"
-                    className="w-full text-sm text-muted-foreground hover:text-foreground transition-colors"
-                    onClick={() => { setOtpSent(false); setOtpCode(""); }}
-                    data-testid="button-resend-otp"
-                  >
-                    Didn't receive a code? Send again
-                  </button>
-                </form>
-              )}
-
               <div className="mt-6 text-center">
                 <button
                   type="button"
