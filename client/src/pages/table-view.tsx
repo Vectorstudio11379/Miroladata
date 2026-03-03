@@ -441,17 +441,27 @@ function SpreadsheetGrid({
     const main = tableScrollRef.current;
     if (!top || !main) return;
 
+    let ticking = false;
+
     const onTopScroll = () => {
-      if (syncing.current) return;
-      syncing.current = true;
-      main.scrollLeft = top.scrollLeft;
-      syncing.current = false;
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        if (main.scrollLeft !== top.scrollLeft) {
+          main.scrollLeft = top.scrollLeft;
+        }
+        ticking = false;
+      });
     };
     const onMainScroll = () => {
-      if (syncing.current) return;
-      syncing.current = true;
-      top.scrollLeft = main.scrollLeft;
-      syncing.current = false;
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        if (top.scrollLeft !== main.scrollLeft) {
+          top.scrollLeft = main.scrollLeft;
+        }
+        ticking = false;
+      });
     };
 
     top.addEventListener("scroll", onTopScroll);
@@ -464,11 +474,17 @@ function SpreadsheetGrid({
 
   const [topScrollWidth, setTopScrollWidth] = useState(0);
   useEffect(() => {
+    const top = topScrollRef.current;
+    const main = tableScrollRef.current;
     const table = tableContentRef.current;
-    if (!table) return;
-    const observer = new ResizeObserver(() => {
-      setTopScrollWidth(table.scrollWidth);
-    });
+    if (!table || !main || !top) return;
+    const sync = () => {
+      const w = table.scrollWidth;
+      setTopScrollWidth(w);
+      top.scrollLeft = main.scrollLeft;
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
     observer.observe(table);
     return () => observer.disconnect();
   }, [rows.length, columns.length]);
@@ -548,10 +564,9 @@ function SpreadsheetGrid({
       <div
         ref={topScrollRef}
         className="overflow-x-auto overflow-y-hidden border-b shrink-0"
-        style={{ height: 16 }}
         data-testid="top-scrollbar"
       >
-        <div style={{ width: topScrollWidth, height: 1 }} />
+        <div style={{ width: topScrollWidth, height: 12 }} />
       </div>
 
       <div ref={tableScrollRef} className="overflow-auto flex-1">
