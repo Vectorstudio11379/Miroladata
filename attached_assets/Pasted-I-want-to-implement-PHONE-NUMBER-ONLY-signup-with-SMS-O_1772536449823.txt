@@ -1,0 +1,96 @@
+I want to implement PHONE NUMBER ONLY signup with SMS OTP verification in my web app for users signing up from US ONLY.
+
+GOAL:
+Users should:
+1. Enter ONLY their phone number on signup
+2. Receive an SMS verification code via FraudLabsPro SMS API
+3. Enter the code inside the app
+4. Get authenticated if the code matches
+5. Be logged in and issued a JWT session token
+
+Use FraudLabsPro SMS Verification API:
+https://www.fraudlabspro.com/developer/api/sms-verification
+
+I will provide my FRAUDLABSPRO API KEY via environment variable:
+process.env.FRAUDLABS_API_KEY
+
+SYSTEM REQUIREMENTS:
+
+1. Create Backend Routes:
+
+POST /send-otp
+- Accept phone number
+- Validate phone number format (E.164 format)
+- Call FraudLabsPro API to send verification SMS
+- Store:
+    phone_number
+    verification_id (from FraudLabs)
+    created_at
+    verified = false
+- Return success response
+
+POST /verify-otp
+- Accept:
+    phone_number
+    verification_code
+- Call FraudLabsPro verify API endpoint
+- If valid:
+    - Mark user as verified
+    - Create user record if not exists
+    - Issue JWT token
+    - Return token
+- If invalid:
+    - Return error message
+
+2. Database Schema:
+
+Users Table:
+- id
+- phone_number (unique)
+- is_verified (boolean)
+- created_at
+
+OTP Table:
+- id
+- phone_number
+- verification_id
+- created_at
+- verified (boolean)
+
+3. Security Requirements:
+- Rate limit OTP requests (max 3 per hour per number)
+- Expire OTP after 5 minutes
+- Prevent duplicate accounts
+- Hash session tokens securely
+- Use dotenv for API key
+
+4. Frontend Flow:
+Signup Page:
+- Phone input field
+- “Send Code” button
+- OTP input field appears after SMS sent
+- “Verify Code” button
+- Show loading states and error messages
+
+5. Authentication:
+- Use JWT
+- Store token in HTTP-only cookie
+- Create middleware for protected routes
+
+6. Create:
+- Full working server.js
+- .env example
+- Minimal frontend UI
+- Clear setup instructions
+- Error handling
+- Clean code structure
+
+7. Make it production-ready and scalable.
+
+Important:
+Do NOT simulate OTP.
+Use actual FraudLabsPro API endpoints for:
+- sms_verification
+- sms_verification_result
+
+Return complete working code.
