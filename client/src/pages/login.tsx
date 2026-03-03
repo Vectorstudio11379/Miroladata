@@ -5,9 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { ArrowRight, Shield, Users, UserPlus, CheckCircle, Eye, EyeOff, Quote, Loader2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { getPositionsForRegion } from "@shared/schema";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 
 const LOGIN_MESSAGES = [
@@ -120,11 +122,11 @@ export default function LoginPage() {
     e.preventDefault();
     setIsSubmitting(true);
     try {
-      const finalPosition = reqPosition === "Other" ? reqCustomPosition : reqPosition;
       await apiRequest("POST", "/api/account-requests", {
         username: reqUsername,
         name: reqName,
-        position: finalPosition,
+        position: reqPosition,
+        positionCustomTitle: reqPosition === "Retainer Staff" ? reqCustomPosition : undefined,
         password: reqPassword,
         teamType: reqTeamType,
       });
@@ -522,31 +524,34 @@ export default function LoginPage() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="req-position">Position in Company</Label>
-                  <select
-                    id="req-position"
-                    data-testid="input-req-position"
+                  <Select
                     value={reqPosition}
-                    onChange={(e) => setReqPosition(e.target.value)}
+                    onValueChange={(value) => { setReqPosition(value); setReqCustomPosition(""); }}
                     required
-                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                   >
-                    <option value="">Select your position...</option>
-                    <option value="Appointment Setter">Appointment Setter</option>
-                    <option value="Virtual Assistant">Virtual Assistant</option>
-                    <option value="Data Curator">Data Curator</option>
-                    <option value="Lead Appointment Setter">Lead Appointment Setter</option>
-                    <option value="Human Resources">Human Resources</option>
-                    <option value="Data Caller">Data Caller</option>
-                    <option value="Other">Other</option>
-                  </select>
-                  {reqPosition === "Other" && (
-                    <Input
-                      data-testid="input-req-position-custom"
-                      value={reqCustomPosition}
-                      onChange={(e) => setReqCustomPosition(e.target.value)}
-                      placeholder="Enter your position..."
-                      required
-                    />
+                    <SelectTrigger id="req-position" data-testid="input-req-position">
+                      <SelectValue placeholder="Select your position..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {getPositionsForRegion(reqTeamType).map((pos) => (
+                        <SelectItem key={pos} value={pos} data-testid={`select-position-${pos.toLowerCase().replace(/[\s/]+/g, "-")}`}>
+                          {pos}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {reqPosition === "Retainer Staff" && (
+                    <div className="space-y-1">
+                      <Label htmlFor="req-position-custom-title">Position Title</Label>
+                      <Input
+                        id="req-position-custom-title"
+                        data-testid="input-req-position-custom-title"
+                        value={reqCustomPosition}
+                        onChange={(e) => setReqCustomPosition(e.target.value)}
+                        placeholder="Enter your specific position title..."
+                        required
+                      />
+                    </div>
                   )}
                 </div>
                 <div className="space-y-2">
@@ -579,7 +584,7 @@ export default function LoginPage() {
                 <Button
                   type="submit"
                   className="w-full"
-                  disabled={isSubmitting || (reqTeamType === "us" && !phoneVerified)}
+                  disabled={isSubmitting || (reqTeamType === "us" && !phoneVerified) || !reqPosition || (reqPosition === "Retainer Staff" && !reqCustomPosition.trim())}
                   data-testid="button-submit-request"
                 >
                   {isSubmitting ? "Submitting..." : "Submit Request"}

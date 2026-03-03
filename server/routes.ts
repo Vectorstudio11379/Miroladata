@@ -8,7 +8,7 @@ import multer from "multer";
 import Papa from "papaparse";
 import { screenRow, checkDuplicates } from "./rules-engine";
 import { STATE_ABBREVIATIONS, STATE_NAME_TO_ABBR } from "./us-geo-data";
-import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema, insertWalkthroughSchema, insertSalespersonProfileSchema, insertSowAreaSchema, insertSowTaskSchema, ringcentralCallLogs, ringcentralVoicemails, mirobrainUsageLogs, mirobrainKnowledge } from "@shared/schema";
+import { DEFAULT_LEAD_COLUMNS, insertCleaningAccountSchema, insertPartnerSchema, insertComplaintSchema, insertSalesAppointmentMemberSchema, insertSalesAppointmentDailyStatsSchema, insertWalkthroughSchema, insertSalespersonProfileSchema, insertSowAreaSchema, insertSowTaskSchema, ringcentralCallLogs, ringcentralVoicemails, mirobrainUsageLogs, mirobrainKnowledge, isValidPosition, getPositionsForRegion } from "@shared/schema";
 import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
@@ -193,10 +193,10 @@ async function requireRcAccess(req: Request, res: Response, next: NextFunction) 
     req.session.destroy(() => {});
     return res.status(403).json({ message: "Your account has been terminated." });
   }
-  if (user.role === "admin" || user.position === "Appointment Setter" || user.position === "Lead Appointment Setter") {
+  if (user.role === "admin" || user.position === "Appointment Setter" || user.isAppointmentSetterLeader) {
     return next();
   }
-  return res.status(403).json({ message: "RingCentral access is restricted to Appointment Setters, Lead Appointment Setters, and Admins." });
+  return res.status(403).json({ message: "RingCentral access is restricted to Appointment Setters, Appointment Setter Leaders, and Admins." });
 }
 
 async function requireAdmin(req: Request, res: Response, next: NextFunction) {
@@ -605,7 +605,7 @@ export async function registerRoutes(
     } else {
       const requests = await storage.getAccountRequests("approved");
       const userRequest = requests.find(r => r.username === user.username);
-      if (userRequest && userRequest.position === "Partner" && userRequest.teamType === "us") {
+      if (userRequest && (userRequest.position === "Partner" || userRequest.position === "Partner/Subcontractor") && userRequest.teamType === "us") {
         const pq = await storage.getPartnerQuestionnaireByUserId(user.id);
         partnerQuestionnaireStatus = pq?.status || "not_started";
       }
@@ -710,7 +710,7 @@ export async function registerRoutes(
       if (!errors.isEmpty()) {
         return res.status(400).json({ message: errors.array()[0].msg });
       }
-      const { username, name, password, position, teamType } = req.body;
+      const { username, name, password, position, positionCustomTitle, teamType } = req.body;
       const existingUser = await storage.getUserByUsername(username);
       if (existingUser) {
         return res.status(400).json({ message: "Username is already taken" });
@@ -721,7 +721,19 @@ export async function registerRoutes(
         return res.status(400).json({ message: "An account request with this username is already pending" });
       }
       const validTeamType = teamType === "nigerian" ? "nigerian" : "us";
-      const request = await storage.createAccountRequest({ username, name, password, position: position || "", teamType: validTeamType, status: "pending" });
+      if (position && !isValidPosition(position, validTeamType as "us" | "nigerian")) {
+        return res.status(400).json({ message: `Invalid position "${position}" for team type "${validTeamType}"` });
+      }
+      if (position === "Retainer Staff" && (!positionCustomTitle || !positionCustomTitle.trim())) {
+        return res.status(400).json({ message: "Custom title is required for Retainer Staff position" });
+      }
+      const request = await storage.createAccountRequest({
+        username, name, password,
+        position: position || "",
+        positionCustomTitle: position === "Retainer Staff" ? positionCustomTitle?.trim() : null,
+        teamType: validTeamType,
+        status: "pending",
+      });
       res.json({ id: request.id, username: request.username, name: request.name, position: request.position, teamType: request.teamType, status: request.status, createdAt: request.createdAt });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -747,7 +759,7 @@ export async function registerRoutes(
     const status = req.query.status as string | undefined;
     let requests = await storage.getAccountRequests(status);
     if (partnerOnly) {
-      requests = requests.filter(r => r.teamType === "us" && r.position === "Partner");
+      requests = requests.filter(r => r.teamType === "us" && r.position === "Partner/Subcontractor");
     }
     res.json(requests.map(r => ({
       id: r.id,
@@ -784,7 +796,7 @@ export async function registerRoutes(
       if (!request) return res.status(404).json({ message: "Request not found" });
       if (request.status !== "pending") return res.status(400).json({ message: "Request already reviewed" });
 
-      const isPartnerRequest = request.position === "Partner" && request.teamType === "us";
+      const isPartnerRequest = request.position === "Partner/Subcontractor" && request.teamType === "us";
       if (approverPartnerOnly && !isPartnerRequest) {
         return res.status(403).json({ message: "You can only approve partner account requests" });
       }
@@ -794,7 +806,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Username is already taken by another user" });
       }
 
-      const newUser = await db_createUserWithHashedPassword(request.username, request.password, request.name, isPartnerRequest ? "partner" : "team_member", request.position || "");
+      const newUser = await db_createUserWithHashedPassword(request.username, request.password, request.name, isPartnerRequest ? "partner" : "team_member", request.position || "", request.positionCustomTitle || null);
 
       const { permissions: permList } = req.body;
       if (permList && Array.isArray(permList)) {
@@ -873,7 +885,7 @@ export async function registerRoutes(
       if (!request) return res.status(404).json({ message: "Request not found" });
       if (request.status !== "pending") return res.status(400).json({ message: "Request already reviewed" });
 
-      if (declinePartnerOnly && !(request.position === "Partner" && request.teamType === "us")) {
+      if (declinePartnerOnly && !(request.position === "Partner/Subcontractor" && request.teamType === "us")) {
         return res.status(403).json({ message: "You can only decline partner account requests" });
       }
 
@@ -1122,7 +1134,7 @@ export async function registerRoutes(
       let pendingCallbackCount = 0;
       let undisposedCallCount = 0;
       const userPosition = user.position || "";
-      const hasRcAccess = isAdmin || userPosition === "Appointment Setter" || userPosition === "Lead Appointment Setter";
+      const hasRcAccess = isAdmin || userPosition === "Appointment Setter" || user.isAppointmentSetterLeader;
       if (hasRcAccess) {
         const isLeader = user.isAppointmentSetterLeader;
         const callbacks = isAdmin || isLeader
@@ -2037,14 +2049,82 @@ export async function registerRoutes(
   app.patch("/api/admin/users/:userId/position", requireVirtualAccess("ADMIN", "manage_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const userId = Number(req.params.userId);
-      const { position } = req.body;
+      const { position, positionCustomTitle, teamRegion } = req.body;
       if (typeof position !== "string") {
         return res.status(400).json({ message: "Position is required" });
       }
       const user = await storage.getUser(userId);
       if (!user) return res.status(404).json({ message: "User not found" });
-      await db.update(users).set({ position }).where(eq(users.id, userId));
-      res.json({ id: userId, position });
+
+      if (position === "") {
+        await db.update(users).set({
+          position: "",
+          positionCustomTitle: null,
+          positionAssignedBy: req.session.userId!,
+          positionAssignedAt: new Date(),
+        }).where(eq(users.id, userId));
+        const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
+        if (nigerianMember) {
+          await db.update(nigerianTeamMembers).set({ position: "" }).where(eq(nigerianTeamMembers.userId, userId));
+        }
+        return res.json({ id: userId, position: "", positionCustomTitle: null });
+      }
+
+      const region = teamRegion === "nigerian" ? "nigerian" : "us" as "us" | "nigerian";
+      if (!isValidPosition(position, region)) {
+        return res.status(400).json({ message: `Invalid position "${position}" for region "${region}"` });
+      }
+
+      if (position === "Retainer Staff" && (!positionCustomTitle || !positionCustomTitle.trim())) {
+        return res.status(400).json({ message: "Custom title is required for Retainer Staff position" });
+      }
+
+      const updateData: any = {
+        position,
+        positionCustomTitle: position === "Retainer Staff" ? positionCustomTitle.trim() : null,
+        positionAssignedBy: req.session.userId!,
+        positionAssignedAt: new Date(),
+      };
+      await db.update(users).set(updateData).where(eq(users.id, userId));
+
+      const nigerianMember = await storage.getNigerianTeamMemberByUserId(userId);
+      if (nigerianMember) {
+        await db.update(nigerianTeamMembers).set({ position }).where(eq(nigerianTeamMembers.userId, userId));
+      }
+
+      res.json({ id: userId, position, positionCustomTitle: updateData.positionCustomTitle });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/admin/users/positions", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const allUsers = await storage.getAllUsers();
+      const nonAdminUsers = allUsers.filter(u => u.role !== "admin");
+      const result = [];
+      for (const u of nonAdminUsers) {
+        const nigerianMember = await storage.getNigerianTeamMemberByUserId(u.id);
+        const teamRegion = nigerianMember ? "nigerian" : "us";
+        let assignerName: string | null = null;
+        if (u.positionAssignedBy) {
+          const assigner = await storage.getUser(u.positionAssignedBy);
+          assignerName = assigner?.name || null;
+        }
+        result.push({
+          id: u.id,
+          username: u.username,
+          name: u.name,
+          role: u.role,
+          position: u.position,
+          positionCustomTitle: u.positionCustomTitle || null,
+          positionAssignedBy: u.positionAssignedBy || null,
+          positionAssignedByName: assignerName,
+          positionAssignedAt: u.positionAssignedAt || null,
+          teamRegion,
+        });
+      }
+      res.json(result);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -3201,7 +3281,7 @@ export async function registerRoutes(
       const allUsers = await storage.getAllUsers();
       const setters = allUsers
         .filter(u =>
-          ["Appointment Setter", "Lead Appointment Setter"].includes(u.position || "") &&
+          (u.position === "Appointment Setter" || u.isAppointmentSetterLeader) &&
           !u.firedAt &&
           !activeLinkedUserIds.has(u.id) &&
           !activeNames.has(u.name.toLowerCase().trim())
@@ -11520,13 +11600,14 @@ import { db, pool } from "./db";
 import { eq, sql, desc, and, or } from "drizzle-orm";
 import { users, nigerianTeamMembers, permissions, sections, setterFeedback, ringcentralTokens, dispositionBookings, salesAppointmentMembers } from "@shared/schema";
 
-async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string, role: string = "team_member", position: string = "") {
+async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string, role: string = "team_member", position: string = "", positionCustomTitle: string | null = null) {
   const [created] = await db.insert(users).values({
     username,
     password: hashedPassword,
     name,
     role,
     position,
+    positionCustomTitle,
   }).returning();
   return created;
 }

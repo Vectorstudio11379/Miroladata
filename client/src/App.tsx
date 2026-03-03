@@ -47,6 +47,7 @@ import HrInterviewsPage from "@/pages/hr-interviews";
 import ApplicationScreenerPage from "@/pages/application-screener";
 import PreferencesPage from "@/pages/preferences";
 import BreakInsPage from "@/pages/break-ins";
+import AdminPositionsPage from "@/pages/admin-positions";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RcWidgetProvider } from "@/lib/rc-widget";
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -214,6 +215,7 @@ function AuthenticatedLayout() {
               <Route path="/admin/daily-reports" component={DailyReportsPage} />
               <Route path="/admin/hr-interviews" component={HrInterviewsPage} />
               <Route path="/admin/application-screener" component={ApplicationScreenerPage} />
+              <Route path="/admin/positions" component={AdminPositionsPage} />
               <Route path="/chat" component={MiroChatPage} />
               <Route path="/tasks" component={TasksPage} />
               <Route path="/ringcentral" component={RingCentralPage} />

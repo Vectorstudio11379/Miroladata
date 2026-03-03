@@ -34,7 +34,7 @@ import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
   ChevronRight, Plus, Upload, Table2, Sparkles, Building2, Users, AlertTriangle,
   TrendingUp, CalendarCheck, ShoppingBag, Calendar, Eye, Map, PhoneForwarded, PhoneCall, PhoneOutgoing, Phone, Video, Brain, ClipboardCheck, MessageCircle, Wallet, ListTodo, BarChart3, FileText,
-  Sun, Moon, UserSearch
+  Sun, Moon, UserSearch, Briefcase
 } from "lucide-react";
 import logoImage from "@assets/photo_2026-02-21_22-27-22_1771730876547.jpg";
 import { Button } from "@/components/ui/button";
@@ -701,7 +701,7 @@ export function AppSidebar() {
                 </SidebarMenuButton>
               </SidebarMenuItem>
               )}
-              {canSee("TOOLS", "ringcentral") && (user?.role === "admin" || user?.position === "Appointment Setter" || user?.position === "Lead Appointment Setter") && (
+              {canSee("TOOLS", "ringcentral") && (user?.role === "admin" || user?.position === "Appointment Setter" || user?.isAppointmentSetterLeader) && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild tooltip="RingCentral" data-active={location.startsWith("/ringcentral")}>
                   <Link href="/ringcentral" data-testid="link-ringcentral" onClick={closeMobileSidebar}>
@@ -781,6 +781,16 @@ export function AppSidebar() {
                     <Link href="/admin/application-screener" data-testid="link-application-screener" onClick={closeMobileSidebar}>
                       <FileText className="w-4 h-4" />
                       <span>Application Screener</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                )}
+                {myPerms?.isAdmin && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild tooltip="Positions" data-active={location === "/admin/positions"}>
+                    <Link href="/admin/positions" data-testid="link-admin-positions" onClick={closeMobileSidebar}>
+                      <Briefcase className="w-4 h-4" />
+                      <span>Positions</span>
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

@@ -19,7 +19,7 @@ import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/lib/auth";
 import type { User, Section, Permission, PartnerQuestionnaire } from "@shared/schema";
 import { PageError } from "@/components/page-error";
-import { SUBSECTIONS } from "@shared/schema";
+import { SUBSECTIONS, US_POSITIONS, NIGERIAN_POSITIONS, getPositionsForRegion } from "@shared/schema";
 import NigerianTeamPage from "@/pages/nigerian-team";
 import FiredMembersPage from "@/pages/fired-members";
 
@@ -479,12 +479,11 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
   const [editPositionId, setEditPositionId] = useState<number | null>(null);
   const [editPositionValue, setEditPositionValue] = useState("");
   const [editPositionCustom, setEditPositionCustom] = useState("");
-
-  const positionOptions = ["Appointment Setter", "Virtual Assistant", "Data Curator", "Lead Appointment Setter", "Human Resources", "Data Caller", "Other"];
+  const [editPositionRegion, setEditPositionRegion] = useState<"us" | "nigerian">("us");
 
   const changePositionMutation = useMutation({
-    mutationFn: async ({ userId, position }: { userId: number; position: string }) => {
-      const res = await apiRequest("PATCH", `/api/admin/users/${userId}/position`, { position });
+    mutationFn: async ({ userId, position, positionCustomTitle, teamRegion }: { userId: number; position: string; positionCustomTitle?: string; teamRegion: "us" | "nigerian" }) => {
+      const res = await apiRequest("PATCH", `/api/admin/users/${userId}/position`, { position, positionCustomTitle: positionCustomTitle || null, teamRegion });
       return res.json();
     },
     onSuccess: () => {
@@ -585,7 +584,7 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
 
   const approveRequest = pendingRequests?.find(r => r.id === approveId);
 
-  const isPartnerRequest = approveRequest?.position === "Partner" && approveRequest?.teamType === "us";
+  const isPartnerRequest = (approveRequest?.position === "Partner" || approveRequest?.position === "Partner/Subcontractor") && approveRequest?.teamType === "us";
 
   const approveMutation = useMutation({
     mutationFn: async () => {
@@ -972,20 +971,27 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
                         </p>
                         {u.role !== "admin" && (
                           <p className="text-xs text-muted-foreground truncate flex items-center gap-1">
-                            {(u as any).position ? (u as any).position : <span className="italic">No position set</span>}
+                            {(u as any).position
+                              ? ((u as any).position === "Retainer Staff" && (u as any).positionCustomTitle
+                                ? `Retainer Staff — ${(u as any).positionCustomTitle}`
+                                : (u as any).position)
+                              : <span className="italic">No position set</span>}
                             {(isAdmin || hasManageTeamEdit) && (
                               <button
                                 className="inline-flex items-center justify-center hover:text-primary transition-colors"
                                 onClick={() => {
                                   setEditPositionId(u.id);
                                   const pos = (u as any).position || "";
-                                  if (positionOptions.includes(pos) || pos === "") {
+                                  const allPositions = [...US_POSITIONS, ...NIGERIAN_POSITIONS] as string[];
+                                  const isNigerianPos = (NIGERIAN_POSITIONS as readonly string[]).includes(pos);
+                                  const region: "us" | "nigerian" = isNigerianPos ? "nigerian" : "us";
+                                  setEditPositionRegion(region);
+                                  if (allPositions.includes(pos) || pos === "") {
                                     setEditPositionValue(pos);
-                                    setEditPositionCustom("");
                                   } else {
-                                    setEditPositionValue("Other");
-                                    setEditPositionCustom(pos);
+                                    setEditPositionValue(pos);
                                   }
+                                  setEditPositionCustom((u as any).positionCustomTitle || "");
                                 }}
                                 data-testid={`button-edit-position-${u.id}`}
                               >
@@ -1775,40 +1781,64 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
               Change Position
             </DialogTitle>
             <DialogDescription>
-              Select the position for this team member.
+              Select the team region and position for this team member.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
+              <Label>Team Region</Label>
+              <select
+                value={editPositionRegion}
+                onChange={(e) => {
+                  const newRegion = e.target.value as "us" | "nigerian";
+                  setEditPositionRegion(newRegion);
+                  setEditPositionValue("");
+                  setEditPositionCustom("");
+                }}
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                data-testid="select-edit-position-region"
+              >
+                <option value="us">US Team</option>
+                <option value="nigerian">Nigerian Team</option>
+              </select>
+            </div>
+            <div className="space-y-2">
               <Label>Position</Label>
               <select
                 value={editPositionValue}
-                onChange={(e) => { setEditPositionValue(e.target.value); if (e.target.value !== "Other") setEditPositionCustom(""); }}
+                onChange={(e) => { setEditPositionValue(e.target.value); if (e.target.value !== "Retainer Staff") setEditPositionCustom(""); }}
                 className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                 data-testid="select-edit-position"
               >
                 <option value="">Select position...</option>
-                {positionOptions.map((p) => (
+                {getPositionsForRegion(editPositionRegion).map((p) => (
                   <option key={p} value={p}>{p}</option>
                 ))}
               </select>
-              {editPositionValue === "Other" && (
-                <Input
-                  value={editPositionCustom}
-                  onChange={(e) => setEditPositionCustom(e.target.value)}
-                  placeholder="Enter custom position..."
-                  data-testid="input-edit-position-custom"
-                />
+              {editPositionValue === "Retainer Staff" && (
+                <div className="space-y-1">
+                  <Label className="text-xs">Custom Title (required)</Label>
+                  <Input
+                    value={editPositionCustom}
+                    onChange={(e) => setEditPositionCustom(e.target.value)}
+                    placeholder="Enter custom title..."
+                    data-testid="input-edit-position-custom"
+                  />
+                </div>
               )}
             </div>
             <Button
               className="w-full"
               onClick={() => {
                 if (!editPositionId) return;
-                const finalPosition = editPositionValue === "Other" ? editPositionCustom.trim() : editPositionValue;
-                changePositionMutation.mutate({ userId: editPositionId, position: finalPosition });
+                changePositionMutation.mutate({
+                  userId: editPositionId,
+                  position: editPositionValue,
+                  positionCustomTitle: editPositionValue === "Retainer Staff" ? editPositionCustom.trim() : undefined,
+                  teamRegion: editPositionRegion,
+                });
               }}
-              disabled={changePositionMutation.isPending || !editPositionValue || (editPositionValue === "Other" && !editPositionCustom.trim())}
+              disabled={changePositionMutation.isPending || !editPositionValue || (editPositionValue === "Retainer Staff" && !editPositionCustom.trim())}
               data-testid="button-confirm-position-change"
             >
               {changePositionMutation.isPending ? "Saving..." : "Save Position"}

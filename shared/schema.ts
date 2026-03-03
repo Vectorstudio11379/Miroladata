@@ -12,6 +12,34 @@ export const accessLevelEnum = pgEnum("access_level", ["NONE", "VIEW", "EDIT"]);
 export const requestStatusEnum = pgEnum("request_status", ["pending", "approved", "declined"]);
 export const collectionTypeEnum = pgEnum("collection_type", ["STATE_DATA_SHEETS", "BUSINESS_DATA_SHEETS"]);
 
+export const US_POSITIONS = [
+  "Partner/Subcontractor",
+  "Sales Representative",
+  "Operations Staff",
+  "Cleaner",
+] as const;
+
+export const NIGERIAN_POSITIONS = [
+  "Virtual Assistant",
+  "Appointment Setter",
+  "Admin Staff",
+  "Data Curator",
+  "Partner Director",
+  "Data Caller",
+  "Retainer Staff",
+] as const;
+
+export const ALL_POSITIONS = [...US_POSITIONS, ...NIGERIAN_POSITIONS] as const;
+
+export function getPositionsForRegion(region: "us" | "nigerian"): readonly string[] {
+  return region === "us" ? US_POSITIONS : NIGERIAN_POSITIONS;
+}
+
+export function isValidPosition(position: string, region: "us" | "nigerian"): boolean {
+  if (!position) return true;
+  return (getPositionsForRegion(region) as readonly string[]).includes(position);
+}
+
 export const users = pgTable("users", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   username: text("username").notNull().unique(),
@@ -24,6 +52,9 @@ export const users = pgTable("users", {
   hideReadReceipts: boolean("hide_read_receipts").notNull().default(false),
   isAppointmentSetterLeader: boolean("is_appointment_setter_leader").notNull().default(false),
   position: text("position").notNull().default(""),
+  positionCustomTitle: text("position_custom_title"),
+  positionAssignedBy: integer("position_assigned_by").references(() => users.id),
+  positionAssignedAt: timestamp("position_assigned_at"),
   isSalesStaff: boolean("is_sales_staff").notNull().default(false),
   phoneNumber: text("phone_number").unique(),
 });
@@ -42,6 +73,7 @@ export const accountRequests = pgTable("account_requests", {
   name: text("name").notNull(),
   password: text("password").notNull(),
   position: text("position").notNull().default(""),
+  positionCustomTitle: text("position_custom_title"),
   teamType: text("team_type").notNull().default("us"),
   status: requestStatusEnum("status").notNull().default("pending"),
   declineReason: text("decline_reason"),
