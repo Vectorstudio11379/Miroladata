@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/collapsible";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import {
   FileSpreadsheet, Settings, LogOut, LayoutDashboard,
@@ -482,43 +483,32 @@ export function AppSidebar() {
                         </Collapsible>
                       ))}
                       {canSee("DATA_SHEETS", "create_sheets") && (
-                        <>
-                          {addingState ? (
-                            <SidebarMenuSubItem>
-                              <form className="flex items-center gap-1 px-2 py-1" onSubmit={(e) => {
-                                e.preventDefault();
-                                const val = normalizeStateKey(addGroupValue);
+                        <SidebarMenuSubItem>
+                          <div className="px-2 py-1">
+                            <Select
+                              value=""
+                              onValueChange={(val) => {
                                 if (val && !sheetsByState[val]) {
                                   setAddedStateGroups(prev => [...prev, val]);
                                 }
-                                setAddGroupValue("");
-                                setAddingState(false);
-                              }}>
-                                <Input
-                                  autoFocus
-                                  value={addGroupValue}
-                                  onChange={(e) => setAddGroupValue(e.target.value)}
-                                  placeholder="e.g. NJ"
-                                  className="h-6 text-xs w-20"
-                                  data-testid="input-add-state"
-                                  onBlur={() => { setAddingState(false); setAddGroupValue(""); }}
-                                  onKeyDown={(e) => { if (e.key === "Escape") { setAddingState(false); setAddGroupValue(""); } }}
-                                />
-                              </form>
-                            </SidebarMenuSubItem>
-                          ) : (
-                            <SidebarMenuSubItem>
-                              <SidebarMenuSubButton
-                                onClick={() => { setAddingState(true); setAddGroupValue(""); }}
-                                data-testid="button-add-state"
-                                className="text-muted-foreground hover:text-foreground cursor-pointer"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                                <span>Add State</span>
-                              </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
-                          )}
-                        </>
+                              }}
+                            >
+                              <SelectTrigger className="h-7 text-xs" data-testid="select-add-state">
+                                <SelectValue placeholder="Add State..." />
+                              </SelectTrigger>
+                              <SelectContent className="max-h-60">
+                                {stateAbbreviations && Object.entries(stateAbbreviations)
+                                  .sort(([a], [b]) => a.localeCompare(b))
+                                  .filter(([abbr]) => !sheetsByState[abbr])
+                                  .map(([abbr, name]) => (
+                                    <SelectItem key={abbr} value={abbr} data-testid={`select-state-${abbr.toLowerCase()}`}>
+                                      {abbr} - {name}
+                                    </SelectItem>
+                                  ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </SidebarMenuSubItem>
                       )}
                       {sortedStateKeys.length === 0 && !canSee("DATA_SHEETS", "create_sheets") && (
                         <p className="text-xs text-muted-foreground px-3 py-1.5">No states added</p>
