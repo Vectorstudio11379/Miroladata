@@ -863,21 +863,35 @@ export function AppSidebar() {
             </div>
             <div className="space-y-2">
               <Label>State</Label>
-              <Input
-                data-testid="input-sheet-state"
-                value={newSheetState}
-                onChange={(e) => setNewSheetState(e.target.value)}
-                placeholder="e.g., NJ"
-              />
+              <Select value={newSheetState} onValueChange={setNewSheetState}>
+                <SelectTrigger data-testid="input-sheet-state">
+                  <SelectValue placeholder="Select a state..." />
+                </SelectTrigger>
+                <SelectContent className="max-h-60">
+                  {stateAbbreviations && Object.entries(stateAbbreviations)
+                    .sort(([a], [b]) => a.localeCompare(b))
+                    .map(([abbr, name]) => (
+                      <SelectItem key={abbr} value={abbr} data-testid={`sheet-state-${abbr.toLowerCase()}`}>
+                        {abbr} - {name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label>Business Type</Label>
-              <Input
-                data-testid="input-sheet-business-type"
-                value={newSheetBusinessType}
-                onChange={(e) => setNewSheetBusinessType(e.target.value)}
-                placeholder="e.g., daycare"
-              />
+              <Select value={newSheetBusinessType} onValueChange={setNewSheetBusinessType}>
+                <SelectTrigger data-testid="input-sheet-business-type">
+                  <SelectValue placeholder="Select business type..." />
+                </SelectTrigger>
+                <SelectContent className="max-h-60">
+                  {sortedBizKeys.map((biz) => (
+                    <SelectItem key={biz} value={biz} data-testid={`sheet-biz-${biz.toLowerCase().replace(/\s+/g, "-")}`}>
+                      {biz}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <Button
               type="submit"
