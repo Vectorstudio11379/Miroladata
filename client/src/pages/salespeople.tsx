@@ -18,6 +18,7 @@ import {
   Users, Plus, Pencil, Trash2, Phone, Mail, MapPin, DollarSign, User, XCircle, CalendarCheck, Briefcase,
   PhoneIncoming, PhoneOutgoing, Clock, ChevronDown, ChevronRight, Sparkles, Loader2, PhoneCall, Mic, RefreshCw
 } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import type { SalespersonProfile, SalesAppointmentMember, RingcentralCallLog } from "@shared/schema";
 
 type TeamMemberOption = { id: number; name: string; username: string };
@@ -34,11 +35,11 @@ export default function SalespeoplePage() {
   const [deleteSetterTarget, setDeleteSetterTarget] = useState<SalesAppointmentMember | null>(null);
   const [selectedSetter, setSelectedSetter] = useState<SalesAppointmentMember | null>(null);
 
-  const { data: profiles = [], isLoading: profilesLoading } = useQuery<SalespersonProfile[]>({
+  const { data: profiles = [], isLoading: profilesLoading, isError: profilesIsError, error: profilesError, refetch: refetchProfiles } = useQuery<SalespersonProfile[]>({
     queryKey: ["/api/sales/profiles"],
   });
 
-  const { data: setters = [], isLoading: settersLoading } = useQuery<SalesAppointmentMember[]>({
+  const { data: setters = [], isLoading: settersLoading, isError: settersIsError, error: settersError, refetch: refetchSetters } = useQuery<SalesAppointmentMember[]>({
     queryKey: ["/api/sales/appointment/members"],
   });
 
@@ -88,6 +89,12 @@ export default function SalespeoplePage() {
 
   const activeSetters = setters.filter(s => s.active);
   const isLoading = profilesLoading || settersLoading;
+  const anyIsError = profilesIsError || settersIsError;
+  const anyError = profilesError || settersError;
+
+  if (anyIsError) {
+    return <PageError message={(anyError as Error)?.message} onRetry={() => { refetchProfiles(); refetchSetters(); }} />;
+  }
 
   return (
     <div className="p-3 sm:p-4 md:p-6 space-y-8">

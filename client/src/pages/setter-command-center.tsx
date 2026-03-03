@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PageError } from "@/components/page-error";
 import {
   Phone, CalendarCheck, Target, Users, Mail, MessageSquare, PhoneForwarded, BarChart3, Clock
 } from "lucide-react";
@@ -63,10 +64,14 @@ function statusColor(status: string): string {
 }
 
 export default function SetterCommandCenterPage() {
-  const { data, isLoading } = useQuery<CommandCenterData>({
+  const { data, isLoading, isError, error, refetch } = useQuery<CommandCenterData>({
     queryKey: ["/api/setter-command-center"],
     refetchInterval: 30000,
   });
+
+  if (isError) {
+    return <PageError message={(error as Error)?.message} onRetry={refetch} />;
+  }
 
   if (isLoading) {
     return (

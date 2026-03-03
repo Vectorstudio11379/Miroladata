@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { PageError } from "@/components/page-error";
 import type { HrInterview } from "@shared/schema";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -93,7 +94,7 @@ export default function HrInterviewsPage() {
   if (filterPosition) queryParams.set("position", filterPosition);
   const queryString = queryParams.toString();
 
-  const { data: interviews, isLoading, error } = useQuery<HrInterview[]>({
+  const { data: interviews, isLoading, isError, error, refetch } = useQuery<HrInterview[]>({
     queryKey: ["/api/hr-interviews", queryString],
     queryFn: async () => {
       const r = await fetch(`/api/hr-interviews${queryString ? `?${queryString}` : ""}`, { credentials: "include" });
@@ -297,14 +298,8 @@ export default function HrInterviewsPage() {
         <div className="space-y-3">
           {[1,2,3].map(i => <Skeleton key={i} className="h-24 w-full" />)}
         </div>
-      ) : error ? (
-        <Card className="bg-card border-border">
-          <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-            <AlertCircle className="w-12 h-12 text-red-400 mb-3" />
-            <p className="text-lg font-medium" data-testid="text-access-denied">Access Denied</p>
-            <p className="text-sm text-muted-foreground mt-1">{(error as Error).message || "You do not have permission to view HR Interviews."}</p>
-          </CardContent>
-        </Card>
+      ) : isError ? (
+        <PageError message={error?.message} onRetry={refetch} />
       ) : !interviews?.length ? (
         <Card className="bg-card border-border">
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">

@@ -21,6 +21,7 @@ import {
   Send, CheckCircle, XCircle, Clock, DollarSign, History, Trophy, ExternalLink,
   Paperclip, Upload, Lock, Undo2, Info, Archive
 } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import type { Walkthrough, SalespersonProfile, SowArea, SowTask, CleaningScheduleEntry, WalkthroughHistoryEntry } from "@shared/schema";
 import { X, MessageCircle } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
@@ -163,7 +164,7 @@ export default function PhysicalSalesPage() {
     return `/api/sales/walkthroughs${qs ? `?${qs}` : ""}`;
   }, [searchQuery, statusFilter]);
 
-  const { data: walkthroughsRaw, isLoading, error: listError } = useQuery<Walkthrough[]>({
+  const { data: walkthroughsRaw, isLoading, error: listError, isError: listIsError, refetch: refetchList } = useQuery<Walkthrough[]>({
     queryKey: [walkthroughsUrl],
   });
 
@@ -333,14 +334,8 @@ export default function PhysicalSalesPage() {
         </Select>
       </div>
 
-      {listError ? (
-        <Card>
-          <CardContent className="py-12 text-center">
-            <XCircle className="w-12 h-12 mx-auto text-destructive mb-4" />
-            <h3 className="text-lg font-medium mb-2">Failed to load walkthroughs</h3>
-            <p className="text-muted-foreground">{(listError as Error).message}</p>
-          </CardContent>
-        </Card>
+      {listIsError ? (
+        <PageError message={(listError as Error)?.message} onRetry={refetchList} />
       ) : isLoading ? (
         <div className="space-y-3">
           {[1,2,3].map(i => <Skeleton key={i} className="h-20 w-full" />)}

@@ -19,6 +19,7 @@ import {
   Search, ChevronLeft, ChevronRight, RefreshCw, X, Info, Loader2, Shield, Plus, Trash2
 } from "lucide-react";
 import type { Table as TableType, Row, ScreeningRule } from "@shared/schema";
+import { PageError } from "@/components/page-error";
 
 type RowsResponse = {
   rows: Row[];
@@ -53,7 +54,7 @@ export default function TableView() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
 
-  const { data: table, isLoading: tableLoading } = useQuery<TableType>({
+  const { data: table, isLoading: tableLoading, isError: tableError, error: tableErr, refetch: refetchTable } = useQuery<TableType>({
     queryKey: ["/api/tables", tableId],
     enabled: !!tableId,
   });
@@ -93,6 +94,10 @@ export default function TableView() {
   const columns = (table?.columns as string[]) || [];
   const rows = rowsData?.rows || [];
   const totalPages = rowsData?.totalPages || 1;
+
+  if (tableError) {
+    return <PageError message={tableErr?.message} onRetry={refetchTable} />;
+  }
 
   if (tableLoading) {
     return (

@@ -20,6 +20,7 @@ import {
   Clock, MapPin, FileAudio, Upload, Trash2, Download, X, Pencil, MessageSquare, Send,
   CheckCircle2, XCircle, AlertCircle, Ban,
 } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import type { SalesBooking, SalesBookingRecording, SetterFeedback } from "@shared/schema";
 
 type BookingWithRecordings = SalesBooking & { recordings?: SalesBookingRecording[] };
@@ -87,8 +88,8 @@ export default function SalesCalendarPage() {
   const [detailBooking, setDetailBooking] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SalesBooking | null>(null);
 
-  const { data: bookings, isLoading } = useQuery<SalesBooking[]>({ queryKey: ["/api/sales/bookings"] });
-  const { data: notHeldBookings, isLoading: notHeldLoading } = useQuery<SalesBooking[]>({ queryKey: ["/api/sales/bookings/not-held"] });
+  const { data: bookings, isLoading, isError: bookingsIsError, error: bookingsError, refetch: refetchBookings } = useQuery<SalesBooking[]>({ queryKey: ["/api/sales/bookings"] });
+  const { data: notHeldBookings, isLoading: notHeldLoading, isError: notHeldIsError, error: notHeldError, refetch: refetchNotHeld } = useQuery<SalesBooking[]>({ queryKey: ["/api/sales/bookings/not-held"] });
 
   const notHeldCount = notHeldBookings?.length || 0;
 
@@ -146,6 +147,9 @@ export default function SalesCalendarPage() {
     onError: (err: Error) => { setDeleteTarget(null); toast({ title: "Delete failed", description: err.message, variant: "destructive" }); },
   });
 
+  const anyIsError = bookingsIsError || notHeldIsError;
+  const anyError = bookingsError || notHeldError;
+
   const openAdd = (date?: string) => {
     setEditTarget(null);
     setSelectedDate(date || null);
@@ -156,6 +160,10 @@ export default function SalesCalendarPage() {
     setEditTarget(booking);
     setShowForm(true);
   };
+
+  if (anyIsError) {
+    return <PageError message={(anyError as Error)?.message} onRetry={() => { refetchBookings(); refetchNotHeld(); }} />;
+  }
 
   return (
     <div className="p-3 sm:p-4 md:p-6 max-w-7xl mx-auto space-y-6">

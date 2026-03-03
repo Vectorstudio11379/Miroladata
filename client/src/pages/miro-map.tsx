@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MapPin, Building2, Users, Briefcase, CalendarCheck, Eye, EyeOff, ArrowLeft, Globe } from "lucide-react";
 import { Link } from "wouter";
+import { PageError } from "@/components/page-error";
 
 type MapMarker = {
   type: "building" | "cleaner" | "proposal" | "meeting" | "nigerian_team";
@@ -279,7 +280,7 @@ export default function MiroMapPage() {
     queryKey: ["/api/admin/maps-key"],
   });
 
-  const { data: markers, isLoading } = useQuery<MapMarker[]>({
+  const { data: markers, isLoading, isError, error, refetch } = useQuery<MapMarker[]>({
     queryKey: ["/api/admin/map-data"],
   });
 
@@ -295,6 +296,10 @@ export default function MiroMapPage() {
         <Skeleton className="h-[600px] w-full rounded-lg" />
       </div>
     );
+  }
+
+  if (isError) {
+    return <PageError message={error?.message} onRetry={refetch} />;
   }
 
   if (!apiKey) {

@@ -16,6 +16,7 @@ import {
   Plus, Table2, ArrowLeft, Search, FolderOpen, Trash2
 } from "lucide-react";
 import type { Collection, Table as TableType, Section } from "@shared/schema";
+import { PageError } from "@/components/page-error";
 
 export default function CollectionView() {
   const [, params] = useRoute("/collections/:id");
@@ -28,12 +29,12 @@ export default function CollectionView() {
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [selectedTableId, setSelectedTableId] = useState<string>("");
 
-  const { data: collection, isLoading: collectionLoading } = useQuery<Collection>({
+  const { data: collection, isLoading: collectionLoading, isError: collectionError, error: collectionErr, refetch: refetchCollection } = useQuery<Collection>({
     queryKey: ["/api/collections", collectionId],
     enabled: !!collectionId,
   });
 
-  const { data: sheets, isLoading: sheetsLoading } = useQuery<TableType[]>({
+  const { data: sheets, isLoading: sheetsLoading, isError: sheetsError, error: sheetsErr, refetch: refetchSheets } = useQuery<TableType[]>({
     queryKey: ["/api/collections", collectionId, "sheets"],
     enabled: !!collectionId,
   });
@@ -76,6 +77,13 @@ export default function CollectionView() {
       toast({ title: "Error", description: err.message, variant: "destructive" });
     },
   });
+
+  const anyIsError = collectionError || sheetsError;
+  const anyError = collectionErr || sheetsErr;
+
+  if (anyIsError) {
+    return <PageError message={anyError?.message} onRetry={() => { refetchCollection(); refetchSheets(); }} />;
+  }
 
   if (collectionLoading) {
     return (

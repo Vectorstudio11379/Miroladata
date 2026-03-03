@@ -30,6 +30,7 @@ import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
+import { PageError } from "@/components/page-error";
 import type { RingcentralCallLog, RingcentralSmsLog, RingcentralVoicemail, RingcentralFaxLog, CallDisposition } from "@shared/schema";
 import CallDispositionDialog from "@/components/call-disposition-dialog";
 
@@ -108,7 +109,7 @@ export default function RingCentralPage() {
 
   useSSE({ rc_update: handleRcUpdate, rc_status_change: handleRcStatusChange });
 
-  const { data: status, isLoading: statusLoading } = useQuery<RCStatus>({
+  const { data: status, isLoading: statusLoading, isError: statusError, error: statusErrorObj, refetch: statusRefetch } = useQuery<RCStatus>({
     queryKey: ["/api/ringcentral/status"],
   });
 
@@ -195,6 +196,10 @@ export default function RingCentralPage() {
       setReconnecting(false);
     }
   };
+
+  if (statusError) {
+    return <PageError message={statusErrorObj?.message} onRetry={statusRefetch} />;
+  }
 
   const defaultNumber = phoneNumbers?.[0]?.phoneNumber || "";
   const showTabs = status?.connected || status?.needsReauth;

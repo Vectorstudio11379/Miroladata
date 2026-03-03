@@ -21,6 +21,7 @@ import {
   Calendar, Hash, TrendingUp, Sparkles, RefreshCw, Loader2, ClipboardList, ArrowRight, ArrowUpDown,
 } from "lucide-react";
 import type { OpsCallLog, OpsCallRecording, CleaningAccount, Partner } from "@shared/schema";
+import { PageError } from "@/components/page-error";
 
 type CallLogEnriched = OpsCallLog & {
   recordings: OpsCallRecording[];
@@ -72,13 +73,16 @@ export default function OpsCallLogPage() {
     return params.toString();
   }, [filterContactType, filterDirection]);
 
-  const { data: callLogs, isLoading: logsLoading } = useQuery<CallLogEnriched[]>({
+  const { data: callLogs, isLoading: logsLoading, isError: isErrorLogs, error: errorLogs, refetch: refetchLogs } = useQuery<CallLogEnriched[]>({
     queryKey: ["/api/ops/call-logs", queryParams ? `?${queryParams}` : ""],
   });
 
-  const { data: stats, isLoading: statsLoading } = useQuery<CallStats>({
+  const { data: stats, isLoading: statsLoading, isError: isErrorStats, error: errorStats, refetch: refetchStats } = useQuery<CallStats>({
     queryKey: ["/api/ops/call-stats"],
   });
+
+  const anyIsError = isErrorLogs || isErrorStats;
+  const anyError = errorLogs || errorStats;
 
   const sortedCallLogs = useMemo(() => {
     if (!callLogs) return [];
@@ -112,6 +116,10 @@ export default function OpsCallLogPage() {
     setDetailId(null);
     setShowLogForm(true);
   };
+
+  if (anyIsError) {
+    return <PageError message={anyError?.message} onRetry={() => { refetchLogs(); refetchStats(); }} />;
+  }
 
   return (
     <div className="p-3 sm:p-4 md:p-6 max-w-7xl mx-auto space-y-6">

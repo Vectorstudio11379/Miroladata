@@ -15,6 +15,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import {
   AlertTriangle, Plus, Trash2, Users, Calendar, Filter, UserX, Shield, ArrowUpDown,
 } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import type { MisconductLog, NigerianTeamMember } from "@shared/schema";
 
 type EnrichedMisconductLog = MisconductLog & {
@@ -65,7 +66,7 @@ export default function MisconductTrackerPage() {
   if (filterMember !== "all") queryParams.set("teamMemberId", filterMember);
   const queryString = queryParams.toString();
 
-  const { data: logs, isLoading } = useQuery<EnrichedMisconductLog[]>({
+  const { data: logs, isLoading, isError, error, refetch } = useQuery<EnrichedMisconductLog[]>({
     queryKey: ["/api/misconduct-logs", queryString],
     queryFn: async () => {
       const res = await fetch(`/api/misconduct-logs${queryString ? `?${queryString}` : ""}`);
@@ -171,6 +172,10 @@ export default function MisconductTrackerPage() {
       default: return "bg-zinc-500/20 text-zinc-400 border-zinc-500/30";
     }
   };
+
+  if (isError) {
+    return <PageError message={error?.message} onRetry={refetch} />;
+  }
 
   return (
     <div className="p-3 sm:p-4 md:p-6 space-y-6">

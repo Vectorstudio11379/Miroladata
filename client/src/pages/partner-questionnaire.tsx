@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Upload, X, FileText, CheckCircle2, Clock, AlertTriangle, LogOut } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import type { PartnerQuestionnaire } from "@shared/schema";
 
 const SERVICES_OPTIONS = [
@@ -107,7 +108,7 @@ export default function PartnerQuestionnaire() {
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const formRef = useRef<FormData>(emptyForm);
 
-  const { data: questionnaire, isLoading, isFetched } = useQuery<PartnerQuestionnaire | null>({
+  const { data: questionnaire, isLoading, isFetched, isError, error, refetch } = useQuery<PartnerQuestionnaire | null>({
     queryKey: ["/api/partner-questionnaire"],
   });
 
@@ -397,6 +398,7 @@ export default function PartnerQuestionnaire() {
     submitMutation.mutate();
   };
 
+  if (isError) return <PageError message={error?.message} onRetry={refetch} />;
   if (isLoading) {
     return (
       <div className="h-screen flex items-center justify-center bg-neutral-950">

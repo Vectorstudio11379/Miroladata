@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { AddressAutocomplete } from "@/components/address-autocomplete";
 import { Globe, Plus, MapPin, Phone, Mail, Calendar, Pencil, Trash2, Flame, Key, Users, ChevronRight, Crown, Loader2 } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import { useAuth } from "@/lib/auth";
 import type { User, Section, Permission, NigerianTeamMember } from "@shared/schema";
 import { SUBSECTIONS } from "@shared/schema";
@@ -354,7 +355,7 @@ export default function NigerianTeamPage() {
     queryKey: ["/api/my-permissions"],
   });
 
-  const { data: nigerianTeamData, isLoading: loadingTeam } = useQuery<{ members: NigerianTeamMember[]; requesterHierarchy: string }>({
+  const { data: nigerianTeamData, isLoading: loadingTeam, isError: teamError, error: teamErr, refetch: refetchTeam } = useQuery<{ members: NigerianTeamMember[]; requesterHierarchy: string }>({
     queryKey: ["/api/nigerian-team"],
   });
 
@@ -526,6 +527,7 @@ export default function NigerianTeamPage() {
     },
   });
 
+  if (teamError) return <PageError message={teamErr?.message || "Failed to load team data"} onRetry={refetchTeam} />;
   if (loadingTeam) {
     return (
       <div className="space-y-4">

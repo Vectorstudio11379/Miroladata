@@ -21,6 +21,7 @@ import {
   Sparkles, RefreshCw, Loader2, ClipboardList, ArrowRight,
   PhoneMissed, Image, Eye, ChevronDown, ChevronRight, ArrowUpDown,
 } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import type { SalesFollowUpCall, SalesFollowUpRecording, Walkthrough, SalesCallAttempt } from "@shared/schema";
 
 type EnrichedCall = SalesFollowUpCall & {
@@ -153,11 +154,11 @@ function FollowUpCallsTab() {
   const [deleteTarget, setDeleteTarget] = useState<EnrichedCall | null>(null);
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
 
-  const { data: stats, isLoading: statsLoading } = useQuery<FollowUpStats>({
+  const { data: stats, isLoading: statsLoading, isError: statsIsError, error: statsError, refetch: refetchStats } = useQuery<FollowUpStats>({
     queryKey: ["/api/sales/follow-up-stats"],
   });
 
-  const { data: calls, isLoading: callsLoading } = useQuery<EnrichedCall[]>({
+  const { data: calls, isLoading: callsLoading, isError: callsIsError, error: callsError, refetch: refetchCalls } = useQuery<EnrichedCall[]>({
     queryKey: ["/api/sales/follow-up-calls"],
   });
 
@@ -181,6 +182,13 @@ function FollowUpCallsTab() {
     },
     onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
   });
+
+  const anyIsError = statsIsError || callsIsError;
+  const anyError = statsError || callsError;
+
+  if (anyIsError) {
+    return <PageError message={(anyError as Error)?.message} onRetry={() => { refetchStats(); refetchCalls(); }} />;
+  }
 
   const openAdd = () => {
     setEditTarget(null);
@@ -854,11 +862,11 @@ function AttemptedCallsTab() {
   const [deleteTarget, setDeleteTarget] = useState<EnrichedCallAttempt | null>(null);
   const [viewScreenshot, setViewScreenshot] = useState<string | null>(null);
 
-  const { data: stats, isLoading: statsLoading } = useQuery<CallAttemptStats>({
+  const { data: stats, isLoading: statsLoading, isError: statsIsError, error: statsError, refetch: refetchStats } = useQuery<CallAttemptStats>({
     queryKey: ["/api/sales/call-attempt-stats"],
   });
 
-  const { data: attempts, isLoading: attemptsLoading } = useQuery<EnrichedCallAttempt[]>({
+  const { data: attempts, isLoading: attemptsLoading, isError: attemptsIsError, error: attemptsError, refetch: refetchAttempts } = useQuery<EnrichedCallAttempt[]>({
     queryKey: ["/api/sales/call-attempts"],
   });
 
@@ -910,6 +918,9 @@ function AttemptedCallsTab() {
     onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
   });
 
+  const attemptAnyIsError = statsIsError || attemptsIsError;
+  const attemptAnyError = statsError || attemptsError;
+
   function handleScreenshot(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -920,6 +931,10 @@ function AttemptedCallsTab() {
     const reader = new FileReader();
     reader.onload = () => setForm(p => ({ ...p, screenshotImage: reader.result as string }));
     reader.readAsDataURL(file);
+  }
+
+  if (attemptAnyIsError) {
+    return <PageError message={(attemptAnyError as Error)?.message} onRetry={() => { refetchStats(); refetchAttempts(); }} />;
   }
 
   return (
@@ -1147,7 +1162,7 @@ function AttemptedCallsTab() {
 }
 
 function MeetingHistoryTab() {
-  const { data, isLoading } = useQuery<MeetingHistoryData>({
+  const { data, isLoading, isError, error, refetch } = useQuery<MeetingHistoryData>({
     queryKey: ["/api/sales/meeting-history"],
   });
   const [expandedId, setExpandedId] = useState<number | null>(null);
@@ -1156,6 +1171,10 @@ function MeetingHistoryTab() {
   const stats = data?.stats;
 
   const toggleExpand = (id: number) => setExpandedId(prev => prev === id ? null : id);
+
+  if (isError) {
+    return <PageError message={(error as Error)?.message} onRetry={refetch} />;
+  }
 
   return (
     <>

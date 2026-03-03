@@ -10,6 +10,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import type { Task } from "@shared/schema";
+import { PageError } from "@/components/page-error";
 import {
   Building2, AlertTriangle, Phone, Briefcase, FileSpreadsheet,
   Calendar, Quote, ArrowRight, MapPin, Users, BarChart3,
@@ -128,7 +129,7 @@ type DashboardData = {
 
 export default function Dashboard() {
   const { user } = useAuth();
-  const { data, isLoading } = useQuery<DashboardData>({
+  const { data, isLoading, isError, error, refetch } = useQuery<DashboardData>({
     queryKey: ["/api/dashboard"],
     refetchInterval: 60000,
   });
@@ -307,7 +308,9 @@ export default function Dashboard() {
         </Card>
       )}
 
-      {isLoading ? (
+      {isError ? (
+        <PageError message={error?.message} onRetry={refetch} />
+      ) : isLoading ? (
         <div className="space-y-4">
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
             {[1, 2, 3, 4, 5, 6].map(i => <Skeleton key={i} className="h-20" />)}

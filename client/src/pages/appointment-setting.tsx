@@ -18,6 +18,7 @@ import {
   CalendarCheck, Upload, Trash2, ChevronLeft, ChevronRight,
   BarChart3, Users, Phone, Mail, MessageSquare, Target, Check
 } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import type { SalesAppointmentMember, SalesAppointmentDailyStats, SetterFeedback } from "@shared/schema";
 
 function formatCallTime(seconds: number): string {
@@ -153,7 +154,7 @@ export default function AppointmentSettingPage() {
 
   const weeks = useMemo(() => getWeeksInMonth(monthDate.year, monthDate.month), [monthDate]);
 
-  const { data: members = [], isLoading: membersLoading } = useQuery<SalesAppointmentMember[]>({
+  const { data: members = [], isLoading: membersLoading, isError: membersIsError, error: membersError, refetch: refetchMembers } = useQuery<SalesAppointmentMember[]>({
     queryKey: ["/api/sales/appointment/members"],
   });
 
@@ -310,6 +311,10 @@ export default function AppointmentSettingPage() {
     queryKey: ["/api/sections"],
     enabled: !isAdmin,
   });
+
+  if (membersIsError) {
+    return <PageError message={(membersError as Error)?.message} onRetry={refetchMembers} />;
+  }
 
   const canEdit = isAdmin || (() => {
     const salesSection = sections.find(s => s.sectionType === "SALES");

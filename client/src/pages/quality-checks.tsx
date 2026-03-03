@@ -16,6 +16,7 @@ import {
   ClipboardCheck, Plus, Building2, Users, Calendar, Filter, Trash2, Star, Image, Video, Eye,
 } from "lucide-react";
 import type { CleaningAccount, Partner, QualityCheck, QualityCheckMedia } from "@shared/schema";
+import { PageError } from "@/components/page-error";
 
 type EnrichedQualityCheck = QualityCheck & {
   accountName: string;
@@ -74,7 +75,7 @@ export default function QualityChecksPage() {
   if (filterPartner !== "all") queryParams.set("partnerId", filterPartner);
   const queryString = queryParams.toString();
 
-  const { data: checks, isLoading } = useQuery<EnrichedQualityCheck[]>({
+  const { data: checks, isLoading, isError, error, refetch } = useQuery<EnrichedQualityCheck[]>({
     queryKey: ["/api/quality-checks", queryString],
     queryFn: async () => {
       const res = await fetch(`/api/quality-checks${queryString ? `?${queryString}` : ""}`);
@@ -149,6 +150,10 @@ export default function QualityChecksPage() {
 
   const failCount = (check: EnrichedQualityCheck) =>
     CHECKLIST_ITEMS.filter(item => (check as any)[item.key] === "fail").length;
+
+  if (isError) {
+    return <PageError message={error?.message} onRetry={refetch} />;
+  }
 
   return (
     <div className="p-3 sm:p-4 md:p-6 space-y-6">

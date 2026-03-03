@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LogOut, Building2, MapPin, Phone, Mail, Calendar, FileText, Clock, User2, Users, Video, Upload, Trash2, Play, Loader2, MessageCircle, Send, Plus, ArrowLeft } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { PageError } from "@/components/page-error";
 import { apiRequest } from "@/lib/queryClient";
 import { PartnerPackageGate } from "@/components/partner-package-gate";
 import { GeoDenialDialog } from "@/components/geo-denial";
@@ -51,11 +52,11 @@ export default function PartnerDashboard() {
   const [newChatTeamMemberId, setNewChatTeamMemberId] = useState("");
   const chatMessagesEndRef = useRef<HTMLDivElement>(null);
 
-  const { data: partner, isLoading: partnerLoading } = useQuery<Partner | null>({
+  const { data: partner, isLoading: partnerLoading, isError: partnerError, error: partnerErr, refetch: refetchPartner } = useQuery<Partner | null>({
     queryKey: ["/api/partner/profile"],
   });
 
-  const { data: accounts, isLoading: accountsLoading } = useQuery<CleaningAccount[]>({
+  const { data: accounts, isLoading: accountsLoading, isError: accountsError, refetch: refetchAccounts } = useQuery<CleaningAccount[]>({
     queryKey: ["/api/partner/my-accounts"],
   });
 
@@ -255,6 +256,7 @@ export default function PartnerDashboard() {
   });
 
   const isLoading = partnerLoading || accountsLoading;
+  const anyError = partnerError || accountsError;
 
   const formatDate = (d: string | Date) => {
     const date = new Date(d);
@@ -284,7 +286,9 @@ export default function PartnerDashboard() {
       </header>
 
       <main className="max-w-5xl mx-auto px-4 py-6 space-y-6">
-        {isLoading ? (
+        {anyError ? (
+          <PageError message={partnerErr?.message || "Failed to load dashboard"} onRetry={() => { refetchPartner(); refetchAccounts(); }} />
+        ) : isLoading ? (
           <div className="space-y-4">
             <Skeleton className="h-24 w-full" />
             <Skeleton className="h-48 w-full" />

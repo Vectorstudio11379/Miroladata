@@ -9,12 +9,13 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, UserCheck } from "lucide-react";
+import { PageError } from "@/components/page-error";
 
 export default function NigerianOnboarding() {
   const { user } = useAuth();
   const { toast } = useToast();
 
-  const { data: profile } = useQuery<{ name: string; position: string }>({
+  const { data: profile, isError, error, refetch } = useQuery<{ name: string; position: string }>({
     queryKey: ["/api/nigerian-onboarding/profile"],
   });
 
@@ -53,6 +54,8 @@ export default function NigerianOnboarding() {
   const update = (key: string, value: string) => {
     setForm(f => ({ ...f, [key]: value }));
   };
+
+  if (isError) return <PageError message={error?.message} onRetry={refetch} />;
 
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4">

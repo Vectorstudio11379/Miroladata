@@ -16,6 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   FileText, Calendar, Clock, User, Search, Settings, CheckCircle, AlertCircle, Users, ArrowUpDown,
 } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import type { DailyReport, DailyReportAssignment, NigerianTeamMember } from "@shared/schema";
 
 type EnrichedReport = DailyReport & { memberName: string };
@@ -34,7 +35,7 @@ export default function DailyReportsPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
 
-  const { data: myStatus, isLoading: statusLoading } = useQuery<{ assigned: boolean; submittedToday: boolean; todayReport: DailyReport | null; nigerianMemberId?: number; isNigerianMember?: boolean }>({
+  const { data: myStatus, isLoading: statusLoading, isError: statusError, error: statusErrorObj, refetch: statusRefetch } = useQuery<{ assigned: boolean; submittedToday: boolean; todayReport: DailyReport | null; nigerianMemberId?: number; isNigerianMember?: boolean }>({
     queryKey: ["/api/daily-reports/my-status"],
   });
 
@@ -45,6 +46,10 @@ export default function DailyReportsPage() {
         <Skeleton className="h-32 w-full" />
       </div>
     );
+  }
+
+  if (statusError) {
+    return <PageError message={statusErrorObj?.message} onRetry={statusRefetch} />;
   }
 
   if (isAdmin) return <AdminView />;

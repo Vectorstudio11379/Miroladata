@@ -46,6 +46,7 @@ I want iterative development and detailed explanations of your thought process. 
 -   **Clean Session Enforcement:** Active cleans are ended only by submitting a final walkthrough with server-side geo-verification.
 -   **Mobile Sidebar Auto-Close:** Mobile-specific UX improvement for sidebar navigation.
 -   **Partner Activity Notifications:** Configurable real-time SSE notifications for partner actions.
+-   **Error Resilience:** Global `ErrorBoundary` (class component) wraps the entire app and also the route tree separately, catching render crashes with a fallback UI. All 35+ page components include `PageError` component integration for API error states with retry buttons. `QueryClient` defaults to `retry: 1` for queries. No page can render blank — every page shows loading skeleton, error with retry, or content.
 -   **Security & Performance:** Backend includes security middleware (helmet, express-rate-limit, hpp).
 
 ## Removed Features

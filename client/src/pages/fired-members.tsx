@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Flame, RotateCcw, Trash2, Users, Globe } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import type { NigerianTeamMember } from "@shared/schema";
 
 type FiredUser = {
@@ -25,11 +26,11 @@ export default function FiredMembersPage() {
   const { user: currentUser } = useAuth();
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
 
-  const { data: firedUsers, isLoading: loadingFired } = useQuery<FiredUser[]>({
+  const { data: firedUsers, isLoading: loadingFired, isError: firedError, error: firedErr, refetch: refetchFired } = useQuery<FiredUser[]>({
     queryKey: ["/api/admin/fired-users"],
   });
 
-  const { data: firedNigerianTeam, isLoading: loadingNigerian } = useQuery<NigerianTeamMember[]>({
+  const { data: firedNigerianTeam, isLoading: loadingNigerian, isError: ngError, refetch: refetchNg } = useQuery<NigerianTeamMember[]>({
     queryKey: ["/api/nigerian-team/fired"],
   });
 
@@ -77,10 +78,12 @@ export default function FiredMembersPage() {
   });
 
   const isLoading = loadingFired || loadingNigerian;
+  const anyError = firedError || ngError;
   const hasUS = firedUsers && firedUsers.length > 0;
   const hasNG = firedNigerianTeam && firedNigerianTeam.length > 0;
   const isEmpty = !isLoading && !hasUS && !hasNG;
 
+  if (anyError) return <PageError message={firedErr?.message || "Failed to load fired members"} onRetry={() => { refetchFired(); refetchNg(); }} />;
   if (isLoading) {
     return (
       <div className="p-3 sm:p-4 md:p-6 space-y-6">

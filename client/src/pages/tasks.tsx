@@ -16,6 +16,7 @@ import {
   ListTodo, Plus, Search, Calendar, User, Flag,
   CheckCircle, Clock, PlayCircle, Trash2, Pencil, ArrowLeft, Eye
 } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import type { Task } from "@shared/schema";
 
 type EnrichedTask = Task & { createdByName: string; assignedToName: string };
@@ -45,7 +46,7 @@ export default function TasksPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const { toast } = useToast();
 
-  const { data: tasks, isLoading } = useQuery<EnrichedTask[]>({
+  const { data: tasks, isLoading, isError, error, refetch } = useQuery<EnrichedTask[]>({
     queryKey: ["/api/tasks"],
   });
 
@@ -112,6 +113,10 @@ export default function TasksPage() {
         <Skeleton className="h-64" />
       </div>
     );
+  }
+
+  if (isError) {
+    return <PageError message={error?.message} onRetry={refetch} />;
   }
 
   return (

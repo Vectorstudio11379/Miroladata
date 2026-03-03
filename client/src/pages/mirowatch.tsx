@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Eye, Activity, Users, Search, ChevronLeft, ChevronRight, Clock, RefreshCw, Shield, BarChart3, Filter, Brain, MessageSquare, Paperclip, ChevronDown, ChevronUp, ArrowUpDown } from "lucide-react";
+import { PageError } from "@/components/page-error";
 
 type ActivityLog = {
   id: number;
@@ -183,7 +184,7 @@ export default function MirowatchPage() {
   if (search) queryParams.set("search", search);
   queryParams.set("sort", sortDirection);
 
-  const { data: logsData, isLoading: loadingLogs } = useQuery<{ logs: ActivityLog[]; total: number }>({
+  const { data: logsData, isLoading: loadingLogs, isError: isErrorLogs, error: errorLogs, refetch: refetchLogs } = useQuery<{ logs: ActivityLog[]; total: number }>({
     queryKey: ["/api/mirowatch/logs", filterUser, filterAction, filterCategory, search, page, sortDirection],
     queryFn: async () => {
       const res = await fetch(`/api/mirowatch/logs?${queryParams.toString()}`, { credentials: "include" });
@@ -193,7 +194,7 @@ export default function MirowatchPage() {
     refetchInterval: 30000,
   });
 
-  const { data: stats } = useQuery<Stats>({
+  const { data: stats, isError: isErrorStats, error: errorStats, refetch: refetchStats } = useQuery<Stats>({
     queryKey: ["/api/mirowatch/stats"],
     queryFn: async () => {
       const res = await fetch("/api/mirowatch/stats", { credentials: "include" });
@@ -207,11 +208,18 @@ export default function MirowatchPage() {
     queryKey: ["/api/mirowatch/users"],
   });
 
+  const anyIsError = isErrorLogs || isErrorStats;
+  const anyError = errorLogs || errorStats;
+
   const totalPages = Math.ceil((logsData?.total || 0) / limit);
 
   const sortedLogs = logsData?.logs || [];
 
   const uniqueActions = stats?.byAction?.map(a => a.action) || [];
+
+  if (anyIsError) {
+    return <PageError message={anyError?.message} onRetry={() => { refetchLogs(); refetchStats(); }} />;
+  }
 
   return (
     <div className="p-3 sm:p-4 md:p-6 space-y-6 max-w-[1400px] mx-auto" data-testid="mirowatch-page">

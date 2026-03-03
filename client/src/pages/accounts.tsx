@@ -18,6 +18,7 @@ import {
   Pencil, Trash2, Phone, Mail, MapPin, Calendar, User, FileText,
   Upload, Download, X, Clock, UserPlus, UserMinus, CreditCard, Lock
 } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import { Package, Video, Image } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { GeoDenialDialog } from "@/components/geo-denial";
@@ -893,7 +894,7 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   const canViewSensitive = sensitiveViewAccess?.hasAccess ?? false;
   const canEditSensitive = sensitiveEditAccess?.hasAccess ?? false;
 
-  const { data: account, isLoading } = useQuery<CleaningAccount>({
+  const { data: account, isLoading, isError, error, refetch } = useQuery<CleaningAccount>({
     queryKey: ["/api/cleaning-accounts", id],
     queryFn: async () => {
       const res = await fetch(`/api/cleaning-accounts/${id}`, { credentials: "include" });
@@ -1057,7 +1058,8 @@ function AccountDetailView({ id, onBack }: { id: number; onBack: () => void }) {
 
 
   if (isLoading) return <div className="p-3 sm:p-4 md:p-6 max-w-4xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
-  if (!account) return null;
+  if (isError) return <PageError message={error?.message} onRetry={refetch} />;
+  if (!account) return <PageError message="Account not found" onRetry={refetch} />;
 
   const revenue = parseMoney(account.grossRevenue);
   const labor = parseMoney(account.laborCost);

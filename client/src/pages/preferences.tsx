@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { Settings, Bell, Volume2, Play } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import { playNotificationSound } from "@/components/notification-bell";
 
 const SOUND_OPTIONS = [
@@ -18,7 +19,7 @@ const SOUND_OPTIONS = [
 export default function PreferencesPage() {
   const { toast } = useToast();
 
-  const { data: prefs, isLoading } = useQuery<{
+  const { data: prefs, isLoading, isError, error, refetch } = useQuery<{
     notificationSoundEnabled: boolean;
     notificationSoundType: string;
   }>({
@@ -48,6 +49,10 @@ export default function PreferencesPage() {
         </div>
       </div>
     );
+  }
+
+  if (isError) {
+    return <PageError message={error?.message} onRetry={refetch} />;
   }
 
   const soundEnabled = prefs?.notificationSoundEnabled ?? true;

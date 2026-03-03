@@ -19,6 +19,7 @@ import {
   AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { PageError } from "@/components/page-error";
 
 type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
 
@@ -116,7 +117,7 @@ export default function MiroBrainPage() {
     },
   });
 
-  const { data: stats, isLoading: statsLoading } = useQuery<AppStats>({
+  const { data: stats, isLoading: statsLoading, isError: isErrorStats, error: errorStats, refetch: refetchStats } = useQuery<AppStats>({
     queryKey: ["/api/mirobrain/stats"],
   });
 
@@ -449,6 +450,10 @@ export default function MiroBrainPage() {
     if (days < 7) return `${days} days ago`;
     return date.toLocaleDateString();
   };
+
+  if (isErrorStats) {
+    return <PageError message={errorStats?.message} onRetry={refetchStats} />;
+  }
 
   return (
     <div className="flex h-[calc(100vh-4rem)]">

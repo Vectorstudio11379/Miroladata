@@ -49,6 +49,7 @@ import PreferencesPage from "@/pages/preferences";
 import BreakInsPage from "@/pages/break-ins";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RcWidgetProvider } from "@/lib/rc-widget";
+import { ErrorBoundary } from "@/components/error-boundary";
 
 function ChangeUsernameScreen() {
   const [newUsername, setNewUsername] = useState("");
@@ -180,6 +181,7 @@ function AuthenticatedLayout() {
             <SidebarTrigger data-testid="button-sidebar-toggle" />
           </header>
           <main className="flex-1 overflow-auto">
+            <ErrorBoundary>
             <Switch>
               <Route path="/" component={Dashboard} />
               <Route path="/sections/new" component={NewSection} />
@@ -218,6 +220,7 @@ function AuthenticatedLayout() {
               <Route path="/preferences" component={PreferencesPage} />
               <Route component={NotFound} />
             </Switch>
+            </ErrorBoundary>
           </main>
         </div>
       </div>
@@ -228,6 +231,7 @@ function AuthenticatedLayout() {
 
 function App() {
   return (
+    <ErrorBoundary>
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
@@ -238,6 +242,7 @@ function App() {
         </TooltipProvider>
       </QueryClientProvider>
     </ThemeProvider>
+    </ErrorBoundary>
   );
 }
 

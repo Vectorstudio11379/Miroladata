@@ -23,6 +23,7 @@ import {
   BarChart as RechartsBarChart, Bar, XAxis, YAxis, CartesianGrid,
   LineChart as RechartsLineChart, Line, Area, AreaChart
 } from "recharts";
+import { PageError } from "@/components/page-error";
 import type { NigerianPayment, NigerianTeamMember, Partner, FormerTeamMember } from "@shared/schema";
 
 type EnrichedPayment = NigerianPayment & {
@@ -149,11 +150,11 @@ export default function PaymentTrackerPage() {
   const [notes, setNotes] = useState("");
   const [receiptImage, setReceiptImage] = useState<string | null>(null);
 
-  const { data: usPayments, isLoading: usLoading } = useQuery<EnrichedPayment[]>({
+  const { data: usPayments, isLoading: usLoading, isError: usError, error: usErrorObj, refetch: usRefetch } = useQuery<EnrichedPayment[]>({
     queryKey: ["/api/nigerian-payments?paymentRegion=us"],
   });
 
-  const { data: ngPayments, isLoading: ngLoading } = useQuery<EnrichedPayment[]>({
+  const { data: ngPayments, isLoading: ngLoading, isError: ngError, error: ngErrorObj, refetch: ngRefetch } = useQuery<EnrichedPayment[]>({
     queryKey: ["/api/nigerian-payments?paymentRegion=nigerian"],
   });
 
@@ -444,6 +445,9 @@ export default function PaymentTrackerPage() {
     );
   }
 
+  const anyPaymentsError = usError || ngError;
+  const anyPaymentsErrorObj = usErrorObj || ngErrorObj;
+
   if (paymentsLoading && !payments) {
     return (
       <div className="p-6 space-y-4">
@@ -454,6 +458,10 @@ export default function PaymentTrackerPage() {
         <Skeleton className="h-96" />
       </div>
     );
+  }
+
+  if (anyPaymentsError) {
+    return <PageError message={anyPaymentsErrorObj?.message} onRetry={() => { usRefetch(); ngRefetch(); }} />;
   }
 
   const categoryChartData = Object.entries(stats?.byCategory || {})

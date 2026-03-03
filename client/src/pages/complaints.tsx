@@ -16,6 +16,7 @@ import {
   User, FileText, CheckCircle, Clock, XCircle, Search, ArrowUpDown
 } from "lucide-react";
 import type { Complaint, CleaningAccount, Partner } from "@shared/schema";
+import { PageError } from "@/components/page-error";
 
 export default function ComplaintsPage() {
   const [view, setView] = useState<"list" | "detail" | "add">("list");
@@ -36,7 +37,7 @@ export default function ComplaintsPage() {
 }
 
 function ComplaintListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (id: number) => void }) {
-  const { data: complaintsList, isLoading } = useQuery<Complaint[]>({ queryKey: ["/api/complaints"] });
+  const { data: complaintsList, isLoading, isError, error, refetch } = useQuery<Complaint[]>({ queryKey: ["/api/complaints"] });
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
 
   const openCount = (complaintsList || []).filter(c => c.status === "open").length;
@@ -128,7 +129,9 @@ function ComplaintListView({ onAdd, onSelect }: { onAdd: () => void; onSelect: (
         </Card>
       </div>
 
-      {isLoading ? (
+      {isError ? (
+        <PageError message={error?.message} onRetry={refetch} />
+      ) : isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full" />)}
         </div>

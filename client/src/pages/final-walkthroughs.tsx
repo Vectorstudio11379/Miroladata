@@ -19,6 +19,7 @@ import {
   CheckCircle, XCircle, Shield, BarChart3,
 } from "lucide-react";
 import { GeoDenialDialog } from "@/components/geo-denial";
+import { PageError } from "@/components/page-error";
 import type { FinalWalkthrough, Partner, CleaningAccount } from "@shared/schema";
 
 type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
@@ -60,7 +61,7 @@ export default function FinalWalkthroughsPage() {
   if (filterAccount !== "all") queryParams.set("accountId", filterAccount);
   const queryString = queryParams.toString();
 
-  const { data: walkthroughs, isLoading } = useQuery<EnrichedWalkthrough[]>({
+  const { data: walkthroughs, isLoading, isError, error, refetch } = useQuery<EnrichedWalkthrough[]>({
     queryKey: ["/api/final-walkthroughs", queryString],
     queryFn: async () => {
       const res = await fetch(`/api/final-walkthroughs${queryString ? `?${queryString}` : ""}`);
@@ -381,6 +382,10 @@ export default function FinalWalkthroughsPage() {
     if (fw.approvalStatus === "denied") return <Badge className="bg-red-600 text-white" data-testid={`badge-denied-${fw.id}`}><XCircle className="w-3 h-3 mr-1" />Denied</Badge>;
     return <Badge variant="outline" className="border-yellow-500 text-yellow-400" data-testid={`badge-pending-${fw.id}`}><Clock className="w-3 h-3 mr-1" />Pending Review</Badge>;
   };
+
+  if (isError) {
+    return <PageError message={error?.message} onRetry={refetch} />;
+  }
 
   return (
     <div className="p-3 sm:p-4 md:p-6 space-y-6">

@@ -18,6 +18,7 @@ import { Users, Shield, User2, Key, UserPlus, Check, X, Clock, ChevronRight, Fla
 import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/lib/auth";
 import type { User, Section, Permission, PartnerQuestionnaire } from "@shared/schema";
+import { PageError } from "@/components/page-error";
 import { SUBSECTIONS } from "@shared/schema";
 import NigerianTeamPage from "@/pages/nigerian-team";
 import FiredMembersPage from "@/pages/fired-members";
@@ -392,7 +393,7 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
     setTabInitialized(true);
   }, [myPerms, tabInitialized, canManageTeam, canSeeNigerianTeam, canSeeFiredMembers, canSeePartners]);
 
-  const { data: users, isLoading } = useQuery<User[]>({
+  const { data: users, isLoading, isError, error, refetch } = useQuery<User[]>({
     queryKey: ["/api/admin/users"],
   });
 
@@ -940,7 +941,9 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
         </TabsContent>
 
         <TabsContent value="team" className="space-y-4 mt-4">
-          {isLoading ? (
+          {isError ? (
+            <PageError message={error?.message} onRetry={refetch} />
+          ) : isLoading ? (
             <div className="space-y-3">
               {[1, 2, 3].map((i) => <Skeleton key={i} className="h-16" />)}
             </div>

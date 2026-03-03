@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { CallHistoryCard } from "@/components/call-history-card";
 import { ClipboardCheck } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import type { Partner, CleaningAccount, BreakIn } from "@shared/schema";
 
 type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
@@ -305,7 +306,7 @@ function AddPartnerView({ onBack, onCreated }: { onBack: () => void; onCreated: 
 
 function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   const { toast } = useToast();
-  const { data: partner, isLoading } = useQuery<Partner>({
+  const { data: partner, isLoading, isError, error, refetch } = useQuery<Partner>({
     queryKey: ["/api/partners", id],
     queryFn: async () => {
       const res = await fetch(`/api/partners/${id}`, { credentials: "include" });
@@ -352,7 +353,8 @@ function PartnerDetailView({ id, onBack }: { id: number; onBack: () => void }) {
   });
 
   if (isLoading) return <div className="p-3 sm:p-4 md:p-6 max-w-4xl mx-auto"><Skeleton className="h-96 w-full" /></div>;
-  if (!partner) return null;
+  if (isError) return <PageError message={error?.message} onRetry={refetch} />;
+  if (!partner) return <PageError message="Partner not found" onRetry={refetch} />;
 
   const startEdit = () => {
     setEditForm({

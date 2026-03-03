@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import { Briefcase, Plus, ArrowLeft, Upload, FileText, Users, Star, RefreshCw, Eye, CheckCircle, XCircle, Calendar, Filter, Search, Globe } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import type { ScreenerJob, ScreenerApplicant, ScreenerRubric, ScreenerBatch } from "@shared/schema";
 
 type JobWithMeta = ScreenerJob & { applicantCount: number; lastBatch: ScreenerBatch | null };
@@ -63,7 +64,7 @@ function JobManagerView({ onSelectJob }: { onSelectJob: (id: number) => void }) 
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [newJobTitle, setNewJobTitle] = useState("");
 
-  const { data: jobs = [], isLoading } = useQuery<JobWithMeta[]>({
+  const { data: jobs = [], isLoading, isError, error, refetch } = useQuery<JobWithMeta[]>({
     queryKey: ["/api/screener/jobs"],
   });
 
@@ -82,6 +83,10 @@ function JobManagerView({ onSelectJob }: { onSelectJob: (id: number) => void }) 
   });
 
   if (isLoading) return <div className="text-center py-8 text-muted-foreground">Loading jobs...</div>;
+
+  if (isError) {
+    return <PageError message={error?.message} onRetry={refetch} />;
+  }
 
   return (
     <div className="space-y-4">

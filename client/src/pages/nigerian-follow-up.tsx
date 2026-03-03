@@ -21,6 +21,7 @@ import {
   Sparkles, Loader2, Check, Clock, MessageSquare, Eye, Headphones,
   BarChart3, Send, ArrowUpDown,
 } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import type { NigerianFollowUpCall, NigerianFollowUpRecording, LeaderCallReview } from "@shared/schema";
 
 type EnrichedCall = NigerianFollowUpCall & {
@@ -91,11 +92,11 @@ export default function NigerianFollowUpPage() {
   const [deleteTarget, setDeleteTarget] = useState<EnrichedCall | null>(null);
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
 
-  const { data: stats, isLoading: statsLoading } = useQuery<FollowUpStats>({
+  const { data: stats, isLoading: statsLoading, isError: statsIsError, error: statsError, refetch: refetchStats } = useQuery<FollowUpStats>({
     queryKey: ["/api/nigerian-follow-ups/stats"],
   });
 
-  const { data: calls, isLoading: callsLoading } = useQuery<EnrichedCall[]>({
+  const { data: calls, isLoading: callsLoading, isError: callsIsError, error: callsError, refetch: refetchCalls } = useQuery<EnrichedCall[]>({
     queryKey: ["/api/nigerian-follow-ups"],
   });
 
@@ -124,6 +125,13 @@ export default function NigerianFollowUpPage() {
     },
     onError: (err: any) => toast({ title: "Error", description: err.message, variant: "destructive" }),
   });
+
+  const anyIsError = statsIsError || callsIsError;
+  const anyError = statsError || callsError;
+
+  if (anyIsError) {
+    return <PageError message={(anyError as Error)?.message} onRetry={() => { refetchStats(); refetchCalls(); }} />;
+  }
 
   const openAdd = () => {
     setEditTarget(null);

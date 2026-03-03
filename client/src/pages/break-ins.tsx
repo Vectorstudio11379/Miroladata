@@ -12,6 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ArrowLeft, ClipboardList, Plus, Search, StickyNote, ChevronDown, ChevronRight, Check, X, Loader2 } from "lucide-react";
 import type { BreakIn } from "@shared/schema";
+import { PageError } from "@/components/page-error";
 
 const CHECKLIST_SECTIONS = [
   {
@@ -165,7 +166,7 @@ export default function BreakInsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
-  const { data: breakIns, isLoading } = useQuery<(BreakIn & { trainerName?: string; accountName?: string })[]>({
+  const { data: breakIns, isLoading, isError, error, refetch } = useQuery<(BreakIn & { trainerName?: string; accountName?: string })[]>({
     queryKey: ["/api/break-ins"],
   });
 
@@ -208,6 +209,10 @@ export default function BreakInsPage() {
         onEdit={(id) => { setEditId(id); setView("form"); }}
       />
     );
+  }
+
+  if (isError) {
+    return <PageError message={error?.message} onRetry={refetch} />;
   }
 
   return (

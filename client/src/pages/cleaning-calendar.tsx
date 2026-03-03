@@ -17,6 +17,7 @@ import {
   Calendar as CalendarIcon, Clock, MapPin, UserCheck, Trash2, Pencil,
 } from "lucide-react";
 import type { CleaningAccount, Partner, BreakIn } from "@shared/schema";
+import { PageError } from "@/components/page-error";
 
 type CleaningScheduleEntry = { day: string; cadence: string };
 
@@ -60,10 +61,10 @@ export default function CleaningCalendar() {
   const [breakInForm, setBreakInForm] = useState<BreakIn | null | "new">(null);
   const [editBreakIn, setEditBreakIn] = useState<BreakIn | null>(null);
 
-  const { data: accounts, isLoading: loadingAccounts } = useQuery<CleaningAccount[]>({
+  const { data: accounts, isLoading: loadingAccounts, isError: accountsError, error: accountsErr, refetch: refetchAccounts } = useQuery<CleaningAccount[]>({
     queryKey: ["/api/cleaning-accounts"],
   });
-  const { data: breakIns, isLoading: loadingBreakIns } = useQuery<BreakIn[]>({
+  const { data: breakIns, isLoading: loadingBreakIns, isError: breakInsError, error: breakInsErr, refetch: refetchBreakIns } = useQuery<BreakIn[]>({
     queryKey: ["/api/break-ins"],
   });
   const { data: partners } = useQuery<Partner[]>({
@@ -134,6 +135,12 @@ export default function CleaningCalendar() {
   });
 
   const isLoading = loadingAccounts || loadingBreakIns;
+  const anyIsError = accountsError || breakInsError;
+  const anyError = accountsErr || breakInsErr;
+
+  if (anyIsError) {
+    return <PageError message={anyError?.message} onRetry={() => { refetchAccounts(); refetchBreakIns(); }} />;
+  }
 
   return (
     <div className="p-3 sm:p-4 md:p-6 max-w-7xl mx-auto space-y-4" data-testid="cleaning-calendar-container">

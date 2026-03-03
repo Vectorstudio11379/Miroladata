@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Section, Table as TableType, ScreeningRule, Collection } from "@shared/schema";
+import { PageError } from "@/components/page-error";
 
 export default function SectionView() {
   const [, params] = useRoute("/sections/:id");
@@ -35,12 +36,12 @@ export default function SectionView() {
   const [showNewTable, setShowNewTable] = useState(false);
   const [searchFilter, setSearchFilter] = useState("");
 
-  const { data: section, isLoading: sectionLoading } = useQuery<Section>({
+  const { data: section, isLoading: sectionLoading, isError: sectionError, error: sectionErr, refetch: refetchSection } = useQuery<Section>({
     queryKey: ["/api/sections", sectionId],
     enabled: !!sectionId,
   });
 
-  const { data: sectionTables, isLoading: tablesLoading } = useQuery<TableType[]>({
+  const { data: sectionTables, isLoading: tablesLoading, isError: tablesError, error: tablesErr, refetch: refetchTables } = useQuery<TableType[]>({
     queryKey: ["/api/sections", sectionId, "tables"],
     enabled: !!sectionId,
   });
@@ -90,6 +91,13 @@ export default function SectionView() {
       toast({ title: "Error", description: err.message, variant: "destructive" });
     },
   });
+
+  const anyIsError = sectionError || tablesError;
+  const anyError = sectionErr || tablesErr;
+
+  if (anyIsError) {
+    return <PageError message={anyError?.message} onRetry={() => { refetchSection(); refetchTables(); }} />;
+  }
 
   if (sectionLoading) {
     return (

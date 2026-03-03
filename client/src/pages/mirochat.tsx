@@ -17,6 +17,7 @@ import {
   MessageCircle, Send, ArrowLeft, Users, User, Plus,
   Loader2, Settings, Trash2, Clock, Check, CheckCheck, EyeOff,
 } from "lucide-react";
+import { PageError } from "@/components/page-error";
 import type { ChatMessage, ChatConversation } from "@shared/schema";
 
 type EnrichedConversation = ChatConversation & {
@@ -87,7 +88,7 @@ export default function MiroChatPage() {
     },
   });
 
-  const { data: conversations, isLoading: convsLoading } = useQuery<EnrichedConversation[]>({
+  const { data: conversations, isLoading: convsLoading, isError: convsError, error: convsErrorObj, refetch: convsRefetch } = useQuery<EnrichedConversation[]>({
     queryKey: ["/api/chat/conversations"],
     refetchInterval: 5000,
   });
@@ -292,6 +293,10 @@ export default function MiroChatPage() {
           {convsLoading ? (
             <div className="p-4 space-y-3">
               {[1, 2, 3].map(i => <Skeleton key={i} className="h-16" />)}
+            </div>
+          ) : convsError ? (
+            <div className="p-4">
+              <PageError message={convsErrorObj?.message} onRetry={convsRefetch} />
             </div>
           ) : !conversations || conversations.length === 0 ? (
             <div className="p-8 text-center">
