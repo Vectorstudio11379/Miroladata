@@ -391,7 +391,7 @@ export default function LoginPage() {
                       onClick={() => { setReqTeamType("us"); setReqPosition(""); setReqCustomPosition(""); setPhoneNumber(""); setOtpCode(""); setOtpSent(false); setPhoneVerified(false); }}
                       data-testid="button-team-us"
                     >
-                      <span className="text-lg">🇺🇸</span>
+                      <span className="text-xs font-bold bg-blue-600 text-white px-1.5 py-0.5 rounded">US</span>
                       <p className="text-sm font-medium mt-1">US Team</p>
                     </button>
                     <button
@@ -404,7 +404,7 @@ export default function LoginPage() {
                       onClick={() => { setReqTeamType("nigerian"); setReqPosition(""); setReqCustomPosition(""); setPhoneNumber(""); setOtpCode(""); setOtpSent(false); setPhoneVerified(false); }}
                       data-testid="button-team-nigerian"
                     >
-                      <span className="text-lg">🇳🇬</span>
+                      <span className="text-xs font-bold bg-green-600 text-white px-1.5 py-0.5 rounded">NG</span>
                       <p className="text-sm font-medium mt-1">Nigerian Team</p>
                     </button>
                   </div>
