@@ -1446,8 +1446,113 @@ export async function registerRoutes(
         flagReasons,
         duplicateType,
         matchedRowId,
+        updatedBy: req.session.userId!,
       });
       res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/rows/:id/notes", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const row = await storage.getRow(Number(req.params.id));
+      if (!row) return res.status(404).json({ message: "Row not found" });
+
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin") {
+        const hasAccess = await checkTableAccess(req.session.userId!, row.tableId, "VIEW");
+        if (!hasAccess) return res.status(403).json({ message: "View access required" });
+      }
+
+      const notes = await storage.getNotesForRow(row.id);
+      const notesWithAuthor = await Promise.all(notes.map(async (note) => {
+        const author = await storage.getUser(note.authorUserId);
+        return { ...note, authorName: author?.fullName || author?.username || "Unknown" };
+      }));
+      res.json(notesWithAuthor);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/rows/:id/notes", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const row = await storage.getRow(Number(req.params.id));
+      if (!row) return res.status(404).json({ message: "Row not found" });
+
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin") {
+        const hasAccess = await checkTableAccess(req.session.userId!, row.tableId, "EDIT");
+        if (!hasAccess) return res.status(403).json({ message: "Edit access required" });
+      }
+
+      const { noteText } = req.body;
+      if (!noteText || typeof noteText !== "string" || !noteText.trim()) {
+        return res.status(400).json({ message: "Note text is required" });
+      }
+
+      const note = await storage.createRowNote({
+        rowId: row.id,
+        authorUserId: req.session.userId!,
+        noteText: noteText.trim(),
+      });
+
+      const author = await storage.getUser(note.authorUserId);
+      res.json({ ...note, authorName: author?.fullName || author?.username || "Unknown" });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.delete("/api/row-notes/:id", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const note = await storage.getRowNote(Number(req.params.id));
+      if (!note) return res.status(404).json({ message: "Note not found" });
+
+      const row = await storage.getRow(note.rowId);
+      if (!row) return res.status(404).json({ message: "Row not found" });
+
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin" && note.authorUserId !== req.session.userId!) {
+        return res.status(403).json({ message: "Only the author or admin can delete this note" });
+      }
+
+      await storage.deleteRowNote(note.id);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/tables/:tableId/note-counts", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const tableId = Number(req.params.tableId);
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin") {
+        const hasAccess = await checkTableAccess(req.session.userId!, tableId, "VIEW");
+        if (!hasAccess) return res.status(403).json({ message: "View access required" });
+      }
+      const counts = await storage.getNoteCountsForTable(tableId);
+      res.json(counts);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/tables/:tableId/access-level", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const tableId = Number(req.params.tableId);
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role === "admin") return res.json({ level: "EDIT" });
+
+      const hasEdit = await checkTableAccess(req.session.userId!, tableId, "EDIT");
+      if (hasEdit) return res.json({ level: "EDIT" });
+
+      const hasView = await checkTableAccess(req.session.userId!, tableId, "VIEW");
+      if (hasView) return res.json({ level: "VIEW" });
+
+      return res.json({ level: "NONE" });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -1457,6 +1562,12 @@ export async function registerRoutes(
     try {
       const row = await storage.getRow(Number(req.params.id));
       if (!row) return res.status(404).json({ message: "Row not found" });
+
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin") {
+        const hasAccess = await checkTableAccess(req.session.userId!, row.tableId, "EDIT");
+        if (!hasAccess) return res.status(403).json({ message: "Edit access required" });
+      }
 
       const table = await storage.getTable(row.tableId);
       if (!table) return res.status(404).json({ message: "Table not found" });
@@ -1486,6 +1597,7 @@ export async function registerRoutes(
         flagReasons,
         duplicateType,
         matchedRowId,
+        updatedBy: req.session.userId!,
       });
       res.json(updated);
     } catch (err: any) {

@@ -95,6 +95,8 @@ import {
   type DispositionBooking, type InsertDispositionBooking,
   otpVerifications,
   type OtpVerification, type InsertOtpVerification,
+  rowNotes,
+  type RowNote, type InsertRowNote,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -138,6 +140,12 @@ export interface IStorage {
   createRow(row: InsertRow): Promise<Row>;
   createRowsBatch(rowsData: InsertRow[]): Promise<Row[]>;
   updateRow(id: number, data: Partial<InsertRow>): Promise<Row | undefined>;
+
+  getNotesForRow(rowId: number): Promise<RowNote[]>;
+  createRowNote(data: InsertRowNote): Promise<RowNote>;
+  deleteRowNote(id: number): Promise<void>;
+  getRowNote(id: number): Promise<RowNote | undefined>;
+  getNoteCountsForTable(tableId: number): Promise<Record<number, number>>;
 
   getRulesByTable(tableId: number): Promise<ScreeningRule[]>;
   createRule(rule: InsertScreeningRule): Promise<ScreeningRule>;
@@ -791,6 +799,39 @@ export class DatabaseStorage implements IStorage {
       updatedAt: new Date(),
     }).where(eq(rows.id, id)).returning();
     return updated;
+  }
+
+  async getNotesForRow(rowId: number): Promise<RowNote[]> {
+    return db.select().from(rowNotes).where(eq(rowNotes.rowId, rowId)).orderBy(desc(rowNotes.createdAt));
+  }
+
+  async createRowNote(data: InsertRowNote): Promise<RowNote> {
+    const [created] = await db.insert(rowNotes).values(data).returning();
+    return created;
+  }
+
+  async deleteRowNote(id: number): Promise<void> {
+    await db.delete(rowNotes).where(eq(rowNotes.id, id));
+  }
+
+  async getRowNote(id: number): Promise<RowNote | undefined> {
+    const [note] = await db.select().from(rowNotes).where(eq(rowNotes.id, id));
+    return note;
+  }
+
+  async getNoteCountsForTable(tableId: number): Promise<Record<number, number>> {
+    const result = await db.select({
+      rowId: rowNotes.rowId,
+      count: count(),
+    }).from(rowNotes)
+      .innerJoin(rows, eq(rowNotes.rowId, rows.id))
+      .where(eq(rows.tableId, tableId))
+      .groupBy(rowNotes.rowId);
+    const counts: Record<number, number> = {};
+    for (const r of result) {
+      counts[r.rowId] = Number(r.count);
+    }
+    return counts;
   }
 
   async getRulesByTable(tableId: number): Promise<ScreeningRule[]> {

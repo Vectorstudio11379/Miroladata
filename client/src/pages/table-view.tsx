@@ -16,10 +16,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Upload, Download, CheckCircle2, AlertTriangle,
-  Search, ChevronLeft, ChevronRight, RefreshCw, X, Info, Loader2, Shield, Plus, Trash2
+  Search, ChevronLeft, ChevronRight, RefreshCw, X, Info, Loader2, Shield, Plus, Trash2,
+  StickyNote, Send, Clock
 } from "lucide-react";
-import type { Table as TableType, Row, ScreeningRule } from "@shared/schema";
+import type { Table as TableType, Row, ScreeningRule, RowNote } from "@shared/schema";
 import { PageError } from "@/components/page-error";
+
+type RowNoteWithAuthor = RowNote & { authorName: string };
 
 type RowsResponse = {
   rows: Row[];
@@ -56,6 +59,16 @@ export default function TableView() {
 
   const { data: table, isLoading: tableLoading, isError: tableError, error: tableErr, refetch: refetchTable } = useQuery<TableType>({
     queryKey: ["/api/tables", tableId],
+    enabled: !!tableId,
+  });
+
+  const { data: accessLevel } = useQuery<{ level: string }>({
+    queryKey: ["/api/tables", tableId, "access-level"],
+    enabled: !!tableId,
+  });
+
+  const { data: noteCounts } = useQuery<Record<string, number>>({
+    queryKey: ["/api/tables", tableId, "note-counts"],
     enabled: !!tableId,
   });
 
@@ -239,6 +252,8 @@ export default function TableView() {
           tableId={tableId}
           isLoading={rowsLoading}
           statusFilter={statusFilter}
+          canEdit={accessLevel?.level === "EDIT"}
+          noteCounts={noteCounts || {}}
         />
       </div>
 
@@ -321,17 +336,26 @@ function SpreadsheetGrid({
   tableId,
   isLoading,
   statusFilter,
+  canEdit,
+  noteCounts,
 }: {
   columns: string[];
   rows: Row[];
   tableId: number;
   isLoading: boolean;
   statusFilter: string;
+  canEdit: boolean;
+  noteCounts: Record<string, number>;
 }) {
   const { toast } = useToast();
   const [editingCell, setEditingCell] = useState<{ rowId: number; col: string } | null>(null);
   const [editValue, setEditValue] = useState("");
+  const [notesRowId, setNotesRowId] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const topScrollRef = useRef<HTMLDivElement>(null);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  const tableContentRef = useRef<HTMLTableElement>(null);
+  const syncing = useRef(false);
 
   useEffect(() => {
     if (editingCell && inputRef.current) {
@@ -339,6 +363,46 @@ function SpreadsheetGrid({
       inputRef.current.select();
     }
   }, [editingCell]);
+
+  useEffect(() => {
+    const top = topScrollRef.current;
+    const main = tableScrollRef.current;
+    if (!top || !main) return;
+
+    const onTopScroll = () => {
+      if (syncing.current) return;
+      syncing.current = true;
+      main.scrollLeft = top.scrollLeft;
+      syncing.current = false;
+    };
+    const onMainScroll = () => {
+      if (syncing.current) return;
+      syncing.current = true;
+      top.scrollLeft = main.scrollLeft;
+      syncing.current = false;
+    };
+
+    top.addEventListener("scroll", onTopScroll);
+    main.addEventListener("scroll", onMainScroll);
+    return () => {
+      top.removeEventListener("scroll", onTopScroll);
+      main.removeEventListener("scroll", onMainScroll);
+    };
+  }, []);
+
+  const [topScrollWidth, setTopScrollWidth] = useState(0);
+  useEffect(() => {
+    const table = tableContentRef.current;
+    if (!table) return;
+    const observer = new ResizeObserver(() => {
+      setTopScrollWidth(table.scrollWidth);
+    });
+    observer.observe(table);
+    return () => observer.disconnect();
+  }, [rows.length, columns.length]);
+
+  const isEmailField = (col: string) => /email/i.test(col);
+  const validateEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
   const updateCellMutation = useMutation({
     mutationFn: async ({ rowId, field, value }: { rowId: number; field: string; value: string }) => {
@@ -363,6 +427,7 @@ function SpreadsheetGrid({
   });
 
   const startEditing = (rowId: number, col: string, currentValue: string) => {
+    if (!canEdit) return;
     setEditingCell({ rowId, col });
     setEditValue(currentValue || "");
   };
@@ -372,6 +437,10 @@ function SpreadsheetGrid({
       const row = rows.find((r) => r.id === editingCell.rowId);
       const currentValue = (row?.data as Record<string, string>)?.[editingCell.col] || "";
       if (editValue !== currentValue) {
+        if (isEmailField(editingCell.col) && editValue && !validateEmail(editValue)) {
+          toast({ title: "Invalid email", description: "Please enter a valid email address", variant: "destructive" });
+          return;
+        }
         updateCellMutation.mutate({
           rowId: editingCell.rowId,
           field: editingCell.col,
@@ -403,123 +472,303 @@ function SpreadsheetGrid({
   }
 
   return (
-    <div className="overflow-auto">
-      <table className="w-full text-sm border-collapse min-w-[800px]">
-        <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur-sm">
-          <tr>
-            <th className="px-3 py-2.5 text-left text-xs font-medium text-muted-foreground border-b w-10">#</th>
-            <th className="px-3 py-2.5 text-left text-xs font-medium text-muted-foreground border-b w-20">Status</th>
-            {columns.map((col) => (
-              <th
-                key={col}
-                className="px-3 py-2.5 text-left text-xs font-medium text-muted-foreground border-b whitespace-nowrap"
-              >
-                {col.replace(/_/g, " ")}
+    <div className="relative">
+      <div
+        ref={topScrollRef}
+        className="overflow-x-auto overflow-y-hidden border-b"
+        style={{ height: 12 }}
+        data-testid="top-scrollbar"
+      >
+        <div style={{ width: topScrollWidth, height: 1 }} />
+      </div>
+
+      <div ref={tableScrollRef} className="overflow-auto">
+        <table ref={tableContentRef} className="w-full text-sm border-collapse min-w-[800px]">
+          <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur-sm">
+            <tr>
+              <th className="px-3 py-2.5 text-left text-xs font-medium text-muted-foreground border-b w-10">#</th>
+              <th className="px-3 py-2.5 text-left text-xs font-medium text-muted-foreground border-b w-20">Status</th>
+              {columns.map((col) => (
+                <th
+                  key={col}
+                  className="px-3 py-2.5 text-left text-xs font-medium text-muted-foreground border-b whitespace-nowrap"
+                >
+                  {col.replace(/_/g, " ")}
+                </th>
+              ))}
+              <th className="px-3 py-2.5 text-center text-xs font-medium text-muted-foreground border-b w-10">
+                <StickyNote className="w-3.5 h-3.5 mx-auto" />
               </th>
-            ))}
-            <th className="px-3 py-2.5 text-left text-xs font-medium text-muted-foreground border-b w-20">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, idx) => {
-            const data = (row.data as Record<string, string>) || {};
-            const flags = (row.flagReasons as string[]) || [];
-            const isFlagged = row.status === "flagged";
+              <th className="px-3 py-2.5 text-left text-xs font-medium text-muted-foreground border-b w-20">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, idx) => {
+              const data = (row.data as Record<string, string>) || {};
+              const flags = (row.flagReasons as string[]) || [];
+              const isFlagged = row.status === "flagged";
+              const noteCount = noteCounts[String(row.id)] || 0;
 
-            return (
-              <tr
-                key={row.id}
-                className={`border-b transition-colors ${
-                  isFlagged ? "bg-destructive/3" : ""
-                } hover:bg-muted/30`}
-                data-testid={`row-${row.id}`}
-              >
-                <td className="px-3 py-1.5 text-xs text-muted-foreground tabular-nums">{row.id}</td>
-                <td className="px-3 py-1.5">
-                  {isFlagged ? (
-                    <Tooltip>
-                      <TooltipTrigger>
-                        <Badge variant="destructive" className="text-[10px] gap-1 cursor-help">
-                          <AlertTriangle className="w-3 h-3" />
-                          Flagged
-                        </Badge>
-                      </TooltipTrigger>
-                      <TooltipContent side="right" className="max-w-xs">
-                        <div className="space-y-1">
-                          {flags.map((f, i) => (
-                            <p key={i} className="text-xs">{f}</p>
-                          ))}
-                          {row.duplicateType && (
-                            <p className="text-xs font-medium">
-                              {row.duplicateType} — matches row #{row.matchedRowId}
-                            </p>
-                          )}
-                        </div>
-                      </TooltipContent>
-                    </Tooltip>
-                  ) : (
-                    <Badge variant="secondary" className="text-[10px] gap-1 bg-chart-2/10 text-chart-2">
-                      <CheckCircle2 className="w-3 h-3" />
-                      Clean
-                    </Badge>
-                  )}
-                </td>
-                {columns.map((col) => {
-                  const isEditing = editingCell?.rowId === row.id && editingCell?.col === col;
-                  const cellValue = data[col] || "";
+              return (
+                <tr
+                  key={row.id}
+                  className={`border-b transition-colors ${
+                    isFlagged ? "bg-destructive/3" : ""
+                  } hover:bg-muted/30`}
+                  data-testid={`row-${row.id}`}
+                >
+                  <td className="px-3 py-1.5 text-xs text-muted-foreground tabular-nums">{row.id}</td>
+                  <td className="px-3 py-1.5">
+                    {isFlagged ? (
+                      <Tooltip>
+                        <TooltipTrigger>
+                          <Badge variant="destructive" className="text-[10px] gap-1 cursor-help">
+                            <AlertTriangle className="w-3 h-3" />
+                            Flagged
+                          </Badge>
+                        </TooltipTrigger>
+                        <TooltipContent side="right" className="max-w-xs">
+                          <div className="space-y-1">
+                            {flags.map((f, i) => (
+                              <p key={i} className="text-xs">{f}</p>
+                            ))}
+                            {row.duplicateType && (
+                              <p className="text-xs font-medium">
+                                {row.duplicateType} — matches row #{row.matchedRowId}
+                              </p>
+                            )}
+                          </div>
+                        </TooltipContent>
+                      </Tooltip>
+                    ) : (
+                      <Badge variant="secondary" className="text-[10px] gap-1 bg-chart-2/10 text-chart-2">
+                        <CheckCircle2 className="w-3 h-3" />
+                        Clean
+                      </Badge>
+                    )}
+                  </td>
+                  {columns.map((col) => {
+                    const isEditing = editingCell?.rowId === row.id && editingCell?.col === col;
+                    const cellValue = data[col] || "";
 
-                  return (
-                    <td
-                      key={col}
-                      className="px-1 py-0.5 border-b"
-                      onDoubleClick={() => startEditing(row.id, col, cellValue)}
+                    return (
+                      <td
+                        key={col}
+                        className="px-1 py-0.5 border-b"
+                        onDoubleClick={() => startEditing(row.id, col, cellValue)}
+                      >
+                        {isEditing ? (
+                          <input
+                            ref={inputRef}
+                            className="w-full px-2 py-1 text-sm bg-background border rounded outline-none ring-2 ring-primary/30"
+                            value={editValue}
+                            onChange={(e) => setEditValue(e.target.value)}
+                            onBlur={commitEdit}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") commitEdit();
+                              if (e.key === "Escape") cancelEdit();
+                            }}
+                            data-testid={`input-cell-${row.id}-${col}`}
+                          />
+                        ) : (
+                          <div
+                            className={`px-2 py-1 min-h-[28px] truncate max-w-[180px] text-sm rounded-sm transition-colors ${
+                              canEdit
+                                ? "cursor-text hover:bg-muted/40"
+                                : "cursor-default"
+                            }`}
+                            title={canEdit ? (cellValue || "Double-click to edit") : cellValue}
+                            data-testid={`cell-${row.id}-${col}`}
+                          >
+                            {cellValue || <span className="text-muted-foreground/40">—</span>}
+                          </div>
+                        )}
+                      </td>
+                    );
+                  })}
+                  <td className="px-1 py-1.5 text-center">
+                    <button
+                      className="relative inline-flex items-center justify-center w-7 h-7 rounded-md hover:bg-muted/60 transition-colors"
+                      onClick={() => setNotesRowId(row.id)}
+                      title="View notes"
+                      data-testid={`button-notes-${row.id}`}
                     >
-                      {isEditing ? (
-                        <input
-                          ref={inputRef}
-                          className="w-full px-2 py-1 text-sm bg-background border rounded outline-none ring-2 ring-primary/30"
-                          value={editValue}
-                          onChange={(e) => setEditValue(e.target.value)}
-                          onBlur={commitEdit}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") commitEdit();
-                            if (e.key === "Escape") cancelEdit();
-                          }}
-                          data-testid={`input-cell-${row.id}-${col}`}
-                        />
-                      ) : (
-                        <div
-                          className="px-2 py-1 min-h-[28px] cursor-text truncate max-w-[180px] text-sm hover:bg-muted/40 rounded-sm transition-colors"
-                          title={cellValue}
-                          data-testid={`cell-${row.id}-${col}`}
-                        >
-                          {cellValue || <span className="text-muted-foreground/40">—</span>}
-                        </div>
+                      <StickyNote className="w-3.5 h-3.5 text-muted-foreground" />
+                      {noteCount > 0 && (
+                        <span className="absolute -top-1 -right-1 flex items-center justify-center w-4 h-4 text-[9px] font-bold rounded-full bg-primary text-primary-foreground">
+                          {noteCount > 9 ? "9+" : noteCount}
+                        </span>
                       )}
-                    </td>
-                  );
-                })}
-                <td className="px-3 py-1.5">
-                  {isFlagged && (
+                    </button>
+                  </td>
+                  <td className="px-3 py-1.5">
+                    {isFlagged && canEdit && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-xs"
+                        onClick={() => recheckMutation.mutate(row.id)}
+                        disabled={recheckMutation.isPending}
+                        data-testid={`button-recheck-${row.id}`}
+                      >
+                        <RefreshCw className="w-3 h-3 mr-1" />
+                        Re-check
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {notesRowId && (
+        <RowNotesPanel
+          rowId={notesRowId}
+          tableId={tableId}
+          canEdit={canEdit}
+          onClose={() => setNotesRowId(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function RowNotesPanel({
+  rowId,
+  tableId,
+  canEdit,
+  onClose,
+}: {
+  rowId: number;
+  tableId: number;
+  canEdit: boolean;
+  onClose: () => void;
+}) {
+  const { toast } = useToast();
+  const { user } = useAuth();
+  const [newNote, setNewNote] = useState("");
+
+  const { data: notes, isLoading } = useQuery<RowNoteWithAuthor[]>({
+    queryKey: ["/api/rows", rowId, "notes"],
+  });
+
+  const addNoteMutation = useMutation({
+    mutationFn: async (noteText: string) => {
+      await apiRequest("POST", `/api/rows/${rowId}/notes`, { noteText });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/rows", rowId, "notes"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tables", tableId, "note-counts"] });
+      setNewNote("");
+      toast({ title: "Note added" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteNoteMutation = useMutation({
+    mutationFn: async (noteId: number) => {
+      await apiRequest("DELETE", `/api/row-notes/${noteId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/rows", rowId, "notes"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tables", tableId, "note-counts"] });
+      toast({ title: "Note deleted" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const formatTime = (d: string | Date) => {
+    const date = new Date(d);
+    return date.toLocaleDateString("en-US", { month: "short", day: "numeric" }) +
+      " " + date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-md max-h-[80vh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <StickyNote className="w-5 h-5" />
+            Notes for Row #{rowId}
+          </DialogTitle>
+        </DialogHeader>
+
+        {canEdit && (
+          <div className="flex gap-2">
+            <textarea
+              className="flex-1 min-h-[60px] px-3 py-2 text-sm bg-background border rounded-md outline-none resize-none focus:ring-2 focus:ring-primary/30"
+              placeholder="Add a note..."
+              value={newNote}
+              onChange={(e) => setNewNote(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && newNote.trim()) {
+                  addNoteMutation.mutate(newNote.trim());
+                }
+              }}
+              data-testid="input-new-note"
+            />
+            <Button
+              size="icon"
+              className="shrink-0 self-end"
+              disabled={!newNote.trim() || addNoteMutation.isPending}
+              onClick={() => newNote.trim() && addNoteMutation.mutate(newNote.trim())}
+              data-testid="button-add-note"
+            >
+              {addNoteMutation.isPending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Send className="w-4 h-4" />
+              )}
+            </Button>
+          </div>
+        )}
+
+        <div className="flex-1 overflow-auto space-y-3 pt-2">
+          {isLoading ? (
+            <div className="py-6 flex justify-center">
+              <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+            </div>
+          ) : notes && notes.length > 0 ? (
+            notes.map((note) => (
+              <div key={note.id} className="p-3 rounded-md border bg-muted/30 space-y-1.5" data-testid={`note-${note.id}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="font-medium text-foreground">{note.authorName}</span>
+                    <span className="flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      {formatTime(note.createdAt)}
+                    </span>
+                  </div>
+                  {(user?.role === "admin" || note.authorUserId === user?.id) && (
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-7 text-xs"
-                      onClick={() => recheckMutation.mutate(row.id)}
-                      disabled={recheckMutation.isPending}
-                      data-testid={`button-recheck-${row.id}`}
+                      className="h-6 w-6 p-0 text-destructive/60 hover:text-destructive"
+                      onClick={() => deleteNoteMutation.mutate(note.id)}
+                      data-testid={`button-delete-note-${note.id}`}
                     >
-                      <RefreshCw className="w-3 h-3 mr-1" />
-                      Re-check
+                      <Trash2 className="w-3 h-3" />
                     </Button>
                   )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+                </div>
+                <p className="text-sm whitespace-pre-wrap">{note.noteText}</p>
+              </div>
+            ))
+          ) : (
+            <div className="py-8 text-center">
+              <StickyNote className="w-8 h-8 mx-auto text-muted-foreground/40 mb-2" />
+              <p className="text-sm text-muted-foreground">No notes yet</p>
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

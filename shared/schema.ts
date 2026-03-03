@@ -84,9 +84,21 @@ export const rows = pgTable("rows", {
   matchedRowId: integer("matched_row_id"),
   importBatchId: text("import_batch_id"),
   curatorName: text("curator_name"),
+  updatedBy: integer("updated_by").references(() => users.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+export const rowNotes = pgTable("row_notes", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  rowId: integer("row_id").references(() => rows.id, { onDelete: "cascade" }).notNull(),
+  authorUserId: integer("author_user_id").references(() => users.id).notNull(),
+  noteText: text("note_text").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertRowNoteSchema = createInsertSchema(rowNotes).omit({ id: true, createdAt: true, updatedAt: true });
 
 export const screeningRules = pgTable("screening_rules", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
@@ -488,6 +500,8 @@ export type Row = typeof rows.$inferSelect;
 export type InsertRow = z.infer<typeof insertRowSchema>;
 export type ScreeningRule = typeof screeningRules.$inferSelect;
 export type InsertScreeningRule = z.infer<typeof insertScreeningRuleSchema>;
+export type RowNote = typeof rowNotes.$inferSelect;
+export type InsertRowNote = z.infer<typeof insertRowNoteSchema>;
 export type ColumnMapping = typeof columnMappings.$inferSelect;
 export type InsertColumnMapping = z.infer<typeof insertColumnMappingSchema>;
 export type Permission = typeof permissions.$inferSelect;
