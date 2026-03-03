@@ -16,7 +16,15 @@ import {
   Calendar, Quote, ArrowRight, MapPin, Users, BarChart3,
   AlertCircle, CheckCircle2, XCircle, Clock, TrendingUp,
   Plus, Trophy, Map, ListTodo, Check, ThumbsDown, Flame, Target,
+  Trash2,
 } from "lucide-react";
+import type { SheetDeletionRequest } from "@shared/schema";
+
+type DeletionRequestWithDetails = SheetDeletionRequest & {
+  tableName: string;
+  requesterName: string;
+  reviewerName: string | null;
+};
 
 const MOTIVATIONAL_MESSAGES = [
   "Success is not final, failure is not fatal: it is the courage to continue that counts.",
@@ -135,6 +143,17 @@ export default function Dashboard() {
   });
   const [showGifPopup, setShowGifPopup] = useState(false);
   const [gifDismissed, setGifDismissed] = useState(() => sessionStorage.getItem("setterLeaderGifDismissed") === "true");
+
+  const { data: deletionRequests } = useQuery<DeletionRequestWithDetails[]>({
+    queryKey: ["/api/deletion-requests", { status: "pending" }],
+    queryFn: async () => {
+      const res = await fetch("/api/deletion-requests?status=pending", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch deletion requests");
+      return res.json();
+    },
+    enabled: user?.role === "admin",
+    refetchInterval: 60000,
+  });
 
   const dailyMessage = useMemo(() => {
     return MOTIVATIONAL_MESSAGES[Math.floor(Math.random() * MOTIVATIONAL_MESSAGES.length)];
@@ -387,6 +406,10 @@ export default function Dashboard() {
               <DataPanel data={data.dataPanel} />
             )}
           </div>
+
+          {user?.role === "admin" && deletionRequests && deletionRequests.length > 0 && (
+            <DeletionRequestsPanel requests={deletionRequests} />
+          )}
 
           {data.alerts.length > 0 && (
             <Card data-testid="card-alerts">
@@ -997,5 +1020,94 @@ function StatBox({ label, value, color }: { label: string; value: number; color:
       <p className={`text-xl font-bold ${color}`}>{value}</p>
       <p className="text-[10px] text-muted-foreground">{label}</p>
     </div>
+  );
+}
+
+function DeletionRequestsPanel({ requests }: { requests: DeletionRequestWithDetails[] }) {
+  const { toast } = useToast();
+
+  const approveMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("POST", `/api/deletion-requests/${id}/approve`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/deletion-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/data-sheets/tables"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
+      toast({ title: "Sheet deleted", description: "The deletion request has been approved and the sheet has been removed." });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const denyMutation = useMutation({
+    mutationFn: async (id: number) => {
+      await apiRequest("POST", `/api/deletion-requests/${id}/deny`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/deletion-requests"] });
+      toast({ title: "Request denied", description: "The deletion request has been denied." });
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const formatDate = (d: string | Date) => {
+    return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  };
+
+  return (
+    <Card data-testid="card-deletion-requests" className="border-destructive/30">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Trash2 className="w-4 h-4 text-red-500" />
+          Sheet Deletion Requests
+          <Badge variant="destructive" className="text-[10px] ml-1">{requests.length}</Badge>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="pt-0">
+        <div className="space-y-3">
+          {requests.map((req) => (
+            <div key={req.id} className="flex items-start justify-between gap-3 p-3 rounded-md border bg-muted/20" data-testid={`deletion-request-${req.id}`}>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium" data-testid={`text-deletion-sheet-${req.id}`}>{req.tableName}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Requested by <span className="font-medium text-foreground">{req.requesterName}</span> on {formatDate(req.createdAt)}
+                </p>
+                {req.reason && (
+                  <p className="text-xs text-muted-foreground mt-1 italic">"{req.reason}"</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  className="h-7 text-xs"
+                  onClick={() => approveMutation.mutate(req.id)}
+                  disabled={approveMutation.isPending || denyMutation.isPending}
+                  data-testid={`button-approve-deletion-${req.id}`}
+                >
+                  <CheckCircle2 className="w-3 h-3 mr-1" />
+                  Approve
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-7 text-xs"
+                  onClick={() => denyMutation.mutate(req.id)}
+                  disabled={approveMutation.isPending || denyMutation.isPending}
+                  data-testid={`button-deny-deletion-${req.id}`}
+                >
+                  <XCircle className="w-3 h-3 mr-1" />
+                  Deny
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
   );
 }

@@ -1380,6 +1380,107 @@ export async function registerRoutes(
     res.json({ ok: true });
   });
 
+  app.post("/api/tables/:tableId/request-deletion", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const tableId = Number(req.params.tableId);
+      const table = await storage.getTable(tableId);
+      if (!table) return res.status(404).json({ message: "Table not found" });
+
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin") {
+        const hasAccess = await checkTableAccess(req.session.userId!, tableId, "EDIT");
+        if (!hasAccess) return res.status(403).json({ message: "Edit access required" });
+      }
+
+      const existing = await storage.getPendingDeletionRequestForTable(tableId);
+      if (existing) return res.status(409).json({ message: "A deletion request is already pending for this sheet" });
+
+      const request = await storage.createDeletionRequest({
+        tableId,
+        requestedBy: req.session.userId!,
+        reason: req.body.reason || null,
+        status: "pending",
+      });
+      res.json(request);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/deletion-requests", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const status = (req.query.status as string) || undefined;
+      const requests = await storage.getDeletionRequests(status);
+      const enriched = await Promise.all(requests.map(async (r) => {
+        const table = await storage.getTable(r.tableId);
+        const requester = await storage.getUser(r.requestedBy);
+        const reviewer = r.reviewedBy ? await storage.getUser(r.reviewedBy) : null;
+        return {
+          ...r,
+          tableName: table?.name || "Deleted Sheet",
+          requesterName: requester?.fullName || requester?.username || "Unknown",
+          reviewerName: reviewer?.fullName || reviewer?.username || null,
+        };
+      }));
+      res.json(enriched);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/deletion-requests/:id/approve", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const request = await storage.getDeletionRequest(Number(req.params.id));
+      if (!request) return res.status(404).json({ message: "Request not found" });
+      if (request.status !== "pending") return res.status(400).json({ message: "Request already processed" });
+
+      await storage.deleteTable(request.tableId);
+
+      await storage.updateDeletionRequest(request.id, {
+        status: "approved",
+        reviewedBy: req.session.userId!,
+        reviewedAt: new Date(),
+      });
+
+      res.json({ ok: true, message: "Sheet deleted successfully" });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.post("/api/deletion-requests/:id/deny", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const request = await storage.getDeletionRequest(Number(req.params.id));
+      if (!request) return res.status(404).json({ message: "Request not found" });
+      if (request.status !== "pending") return res.status(400).json({ message: "Request already processed" });
+
+      const updated = await storage.updateDeletionRequest(request.id, {
+        status: "denied",
+        reviewedBy: req.session.userId!,
+        reviewedAt: new Date(),
+      });
+
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
+  app.get("/api/tables/:tableId/deletion-status", requireAuth, async (req: Request, res: Response) => {
+    try {
+      const tableId = Number(req.params.tableId);
+      const user = await storage.getUser(req.session.userId!);
+      if (user?.role !== "admin") {
+        const hasAccess = await checkTableAccess(req.session.userId!, tableId, "VIEW");
+        if (!hasAccess) return res.status(403).json({ message: "Forbidden" });
+      }
+      const pending = await storage.getPendingDeletionRequestForTable(tableId);
+      res.json({ hasPendingRequest: !!pending });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/tables/:tableId/rows", requireAuth, async (req: Request, res: Response) => {
     const tableId = Number(req.params.tableId);
 

@@ -113,6 +113,19 @@ export const screeningRules = pgTable("screening_rules", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const sheetDeletionRequests = pgTable("sheet_deletion_requests", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  tableId: integer("table_id").references(() => tables.id).notNull(),
+  requestedBy: integer("requested_by").references(() => users.id).notNull(),
+  reason: text("reason"),
+  status: text("status").notNull().default("pending"),
+  reviewedBy: integer("reviewed_by").references(() => users.id),
+  reviewedAt: timestamp("reviewed_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertSheetDeletionRequestSchema = createInsertSchema(sheetDeletionRequests).omit({ id: true, createdAt: true, reviewedAt: true });
+
 export const columnMappings = pgTable("column_mappings", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   tableId: integer("table_id").references(() => tables.id).notNull().unique(),
@@ -514,6 +527,8 @@ export type CollectionSheet = typeof collectionSheets.$inferSelect;
 export type InsertCollectionSheet = z.infer<typeof insertCollectionSheetSchema>;
 export type OtpVerification = typeof otpVerifications.$inferSelect;
 export type InsertOtpVerification = z.infer<typeof insertOtpVerificationSchema>;
+export type SheetDeletionRequest = typeof sheetDeletionRequests.$inferSelect;
+export type InsertSheetDeletionRequest = z.infer<typeof insertSheetDeletionRequestSchema>;
 
 export const insertSalespersonProfileSchemaValidation = createInsertSchema(salespersonProfiles).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertWalkthroughSchemaValidation = createInsertSchema(physicalSalesWalkthroughs).omit({ id: true, createdAt: true, updatedAt: true, proposalGeneratedAt: true });

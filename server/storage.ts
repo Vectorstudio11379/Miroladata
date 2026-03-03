@@ -97,6 +97,8 @@ import {
   type OtpVerification, type InsertOtpVerification,
   rowNotes,
   type RowNote, type InsertRowNote,
+  sheetDeletionRequests, columnMappings,
+  type SheetDeletionRequest, type InsertSheetDeletionRequest,
 } from "@shared/schema";
 import bcrypt from "bcryptjs";
 
@@ -146,6 +148,12 @@ export interface IStorage {
   deleteRowNote(id: number): Promise<void>;
   getRowNote(id: number): Promise<RowNote | undefined>;
   getNoteCountsForTable(tableId: number): Promise<Record<number, number>>;
+
+  createDeletionRequest(data: InsertSheetDeletionRequest): Promise<SheetDeletionRequest>;
+  getDeletionRequests(status?: string): Promise<SheetDeletionRequest[]>;
+  getDeletionRequest(id: number): Promise<SheetDeletionRequest | undefined>;
+  updateDeletionRequest(id: number, data: Partial<SheetDeletionRequest>): Promise<SheetDeletionRequest | undefined>;
+  getPendingDeletionRequestForTable(tableId: number): Promise<SheetDeletionRequest | undefined>;
 
   getRulesByTable(tableId: number): Promise<ScreeningRule[]>;
   createRule(rule: InsertScreeningRule): Promise<ScreeningRule>;
@@ -728,9 +736,20 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteTable(id: number): Promise<void> {
+    const tableRows = await db.select({ id: rows.id }).from(rows).where(eq(rows.tableId, id));
+    if (tableRows.length > 0) {
+      const rowIds = tableRows.map(r => r.id);
+      for (let i = 0; i < rowIds.length; i += 500) {
+        const batch = rowIds.slice(i, i + 500);
+        await db.delete(rowNotes).where(sql`${rowNotes.rowId} IN (${sql.join(batch.map(id => sql`${id}`), sql`, `)})`);
+      }
+    }
     await db.delete(rows).where(eq(rows.tableId, id));
     await db.delete(screeningRules).where(eq(screeningRules.tableId, id));
+    await db.delete(columnMappings).where(eq(columnMappings.tableId, id));
+    await db.delete(permissions).where(eq(permissions.tableId, id));
     await db.delete(collectionSheets).where(eq(collectionSheets.tableId, id));
+    await db.delete(sheetDeletionRequests).where(eq(sheetDeletionRequests.tableId, id));
     await db.delete(tables).where(eq(tables.id, id));
   }
 
@@ -832,6 +851,34 @@ export class DatabaseStorage implements IStorage {
       counts[r.rowId] = Number(r.count);
     }
     return counts;
+  }
+
+  async createDeletionRequest(data: InsertSheetDeletionRequest): Promise<SheetDeletionRequest> {
+    const [created] = await db.insert(sheetDeletionRequests).values(data).returning();
+    return created;
+  }
+
+  async getDeletionRequests(status?: string): Promise<SheetDeletionRequest[]> {
+    if (status) {
+      return db.select().from(sheetDeletionRequests).where(eq(sheetDeletionRequests.status, status)).orderBy(desc(sheetDeletionRequests.createdAt));
+    }
+    return db.select().from(sheetDeletionRequests).orderBy(desc(sheetDeletionRequests.createdAt));
+  }
+
+  async getDeletionRequest(id: number): Promise<SheetDeletionRequest | undefined> {
+    const [req] = await db.select().from(sheetDeletionRequests).where(eq(sheetDeletionRequests.id, id));
+    return req;
+  }
+
+  async updateDeletionRequest(id: number, data: Partial<SheetDeletionRequest>): Promise<SheetDeletionRequest | undefined> {
+    const [updated] = await db.update(sheetDeletionRequests).set(data).where(eq(sheetDeletionRequests.id, id)).returning();
+    return updated;
+  }
+
+  async getPendingDeletionRequestForTable(tableId: number): Promise<SheetDeletionRequest | undefined> {
+    const [req] = await db.select().from(sheetDeletionRequests)
+      .where(and(eq(sheetDeletionRequests.tableId, tableId), eq(sheetDeletionRequests.status, "pending")));
+    return req;
   }
 
   async getRulesByTable(tableId: number): Promise<ScreeningRule[]> {

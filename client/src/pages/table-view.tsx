@@ -55,6 +55,8 @@ export default function TableView() {
   const [showUpload, setShowUpload] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showRequestDeletion, setShowRequestDeletion] = useState(false);
+  const [deletionReason, setDeletionReason] = useState("");
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
 
   const { data: table, isLoading: tableLoading, isError: tableError, error: tableErr, refetch: refetchTable } = useQuery<TableType>({
@@ -70,6 +72,26 @@ export default function TableView() {
   const { data: noteCounts } = useQuery<Record<string, number>>({
     queryKey: ["/api/tables", tableId, "note-counts"],
     enabled: !!tableId,
+  });
+
+  const { data: deletionStatus } = useQuery<{ hasPendingRequest: boolean }>({
+    queryKey: ["/api/tables", tableId, "deletion-status"],
+    enabled: !!tableId && user?.role !== "admin",
+  });
+
+  const requestDeletionMutation = useMutation({
+    mutationFn: async (reason: string) => {
+      await apiRequest("POST", `/api/tables/${tableId}/request-deletion`, { reason: reason || undefined });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tables", tableId, "deletion-status"] });
+      toast({ title: "Deletion request submitted", description: "An admin will review your request." });
+      setShowRequestDeletion(false);
+      setDeletionReason("");
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
   });
 
   const { data: rowsData, isLoading: rowsLoading } = useQuery<RowsResponse>({
@@ -172,7 +194,7 @@ export default function TableView() {
             <Download className="w-4 h-4 mr-2" />
             Export
           </Button>
-          {user?.role === "admin" && (
+          {user?.role === "admin" ? (
             <Button
               variant="destructive"
               onClick={() => setShowDeleteConfirm(true)}
@@ -181,6 +203,22 @@ export default function TableView() {
               <Trash2 className="w-4 h-4 mr-2" />
               Delete
             </Button>
+          ) : accessLevel?.level === "EDIT" && (
+            deletionStatus?.hasPendingRequest ? (
+              <Button variant="secondary" disabled data-testid="button-deletion-pending">
+                <Clock className="w-4 h-4 mr-2" />
+                Deletion Requested
+              </Button>
+            ) : (
+              <Button
+                variant="destructive"
+                onClick={() => setShowRequestDeletion(true)}
+                data-testid="button-request-deletion"
+              >
+                <Trash2 className="w-4 h-4 mr-2" />
+                Request Deletion
+              </Button>
+            )
           )}
         </div>
       </div>
@@ -302,6 +340,40 @@ export default function TableView() {
               data-testid="button-confirm-delete"
             >
               {deleteTableMutation.isPending ? "Deleting..." : "Delete Sheet"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showRequestDeletion} onOpenChange={(v) => { if (!v) { setShowRequestDeletion(false); setDeletionReason(""); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Request Sheet Deletion</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Submit a request to delete <strong>{table.name}</strong>. An admin will review and approve or deny your request.
+          </p>
+          <div className="space-y-2 mt-2">
+            <Label className="text-sm">Reason (optional)</Label>
+            <textarea
+              className="w-full min-h-[80px] px-3 py-2 text-sm bg-background border rounded-md outline-none resize-none focus:ring-2 focus:ring-primary/30"
+              placeholder="Why should this sheet be deleted?"
+              value={deletionReason}
+              onChange={(e) => setDeletionReason(e.target.value)}
+              data-testid="input-deletion-reason"
+            />
+          </div>
+          <div className="flex justify-end gap-2 mt-4">
+            <Button variant="secondary" onClick={() => { setShowRequestDeletion(false); setDeletionReason(""); }} data-testid="button-cancel-request-deletion">
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => requestDeletionMutation.mutate(deletionReason)}
+              disabled={requestDeletionMutation.isPending}
+              data-testid="button-submit-deletion-request"
+            >
+              {requestDeletionMutation.isPending ? "Submitting..." : "Submit Request"}
             </Button>
           </div>
         </DialogContent>
