@@ -1,0 +1,112 @@
+We have a critical synchronization issue in the Data Sheets section.
+
+Problem:
+When I upload or create Data Sheets, I can see them in my account, but other users who have permission do NOT see them. On their dashboard, the Data Sheets section appears empty even though they have access.
+
+This is a permissions + data visibility issue.
+
+We need to fix this immediately so Data Sheets are shared and visible correctly across all authorized users.
+
+REQUIRED FIX
+1️⃣ Centralized Data Storage (NOT user-scoped)
+
+Ensure Data Sheets are NOT being filtered by:
+
+created_by user_id only
+
+owner_id only
+
+or any local/session-based filtering
+
+Data Sheets must be stored at the organization level, not user level.
+
+Every Data Sheet must have:
+
+id
+
+name
+
+organization_id
+
+created_by
+
+created_at
+
+updated_at
+
+If organization_id does not exist, add it.
+
+All queries must filter by:
+WHERE organization_id = current_user.organization_id
+
+NOT:
+WHERE created_by = current_user.id
+
+2️⃣ Permission-Based Visibility
+
+Users should see Data Sheets if:
+
+They belong to the same organization
+AND
+
+Their role has access to Data Sheets
+
+Add proper permission logic:
+
+If user.role IN ('admin', 'manager', 'sales', etc. with access)
+→ Show all Data Sheets for that organization.
+
+Do NOT hide sheets simply because they didn’t create them.
+
+3️⃣ Fix Data Fetching
+
+Check the frontend:
+
+Ensure Data Sheets API call is not filtering by user_id.
+
+Ensure the API returns all sheets for the organization.
+
+Ensure no caching issue is causing stale empty results.
+
+Ensure loading state exists (no silent failures).
+
+Add console logging temporarily to confirm:
+
+API response count
+
+organization_id
+
+user role
+
+4️⃣ Real-Time / Refresh Sync
+
+After creating or uploading a Data Sheet:
+
+It must immediately be visible to all authorized users.
+
+Ensure no local-only state is being used.
+
+Ensure fetch runs on page load for every user.
+
+Invalidate any stale cache after sheet creation.
+
+Optional (recommended):
+Implement socket or polling refresh so if one user uploads a sheet, others see it without refresh.
+
+ACCEPTANCE TEST
+
+I upload a new Data Sheet.
+
+Another user in the same organization logs in.
+
+They immediately see the sheet in the Data Sheets section.
+
+They can open and interact with it (if their role allows).
+
+No refresh tricks required.
+
+No filtering by created_by.
+
+This must work for ALL users within the same organization who have permission.
+
+Fix this fully and confirm what the root cause was (user-based filtering vs org-based filtering).
