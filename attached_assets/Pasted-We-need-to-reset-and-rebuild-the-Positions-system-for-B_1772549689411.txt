@@ -1,0 +1,165 @@
+We need to reset and rebuild the “Positions” system for BOTH US team members and Nigerian team members.
+
+Goals
+
+Reset all existing positions to blank/none so I can reassign cleanly.
+
+As Admin, I must be able to assign/reassign positions for every user.
+
+Going forward, when creating an account, the user must pick from a strict set of position options depending on team type (US vs Nigerian).
+
+Enforce this on BOTH frontend + backend (no invalid positions saved).
+
+1) DATA MODEL UPDATE (REQUIRED)
+
+Add/ensure these fields exist on every team member/user record (both US + Nigerian tables, or unified users table):
+
+team_region ENUM: US or NIGERIA
+
+position_category ENUM (or string) = one of the allowed positions below
+
+position_custom_title string (nullable) — only used when position = Retainer Staff
+
+position_assigned_by user_id (nullable)
+
+position_assigned_at timestamp (nullable)
+
+If tables are separate (us_team_members / nigerian_team_members), implement the same fields in both OR migrate into one Users table with team_region.
+
+2) RESET CURRENT POSITIONS (ONE-TIME MIGRATION)
+
+Create a safe admin-only migration/script that:
+
+Sets position_category = NULL
+
+Sets position_custom_title = NULL
+
+Sets position_assigned_by = NULL
+
+Sets position_assigned_at = NULL
+
+Run this for ALL current team members:
+
+US team members
+
+Nigerian team members
+
+Add logging:
+
+how many records updated in each table
+
+3) ADMIN UI TO ASSIGN POSITIONS (REQUIRED)
+
+Create an Admin page:
+Admin → Team Management → Positions
+
+Features:
+
+List all users with filters:
+
+Team Region: US / Nigeria
+
+Position: (All / Unassigned / each position)
+
+Each user row shows:
+
+Name / Username
+
+Team Region
+
+Current Position (or “Unassigned”)
+
+Dropdown to assign position
+
+Save button (or autosave)
+
+Position dropdown must depend on team_region:
+
+US TEAM Positions:
+
+Partner/Subcontractor
+
+Sales Representative
+
+Operations Staff
+
+Cleaner
+
+Nigerian TEAM Positions:
+
+Virtual Assistant
+
+Appointment Setter
+
+Admin Staff
+
+Data Curator
+
+Partner Director
+
+Data Caller
+
+Retainer Staff
+
+Special rule:
+
+If position = Retainer Staff
+
+Show an additional required textbox:
+“Enter your position title”
+
+Save to position_custom_title
+
+Example: “Retainer Staff — {custom title}” displayed in UI
+
+Make assigning/unassigning very obvious:
+
+Add a clear “Unassign” option
+
+Add a badge showing assigned position
+
+Show a “Unassigned” warning badge when missing
+
+4) ACCOUNT CREATION FLOW (REQUIRED)
+
+During sign-up / account request creation:
+
+Ask the user to pick Team Region: US or Nigeria (or infer from invite link if you have that).
+
+Show ONLY the allowed position dropdown based on Team Region.
+
+Make position required before submission.
+
+If Retainer Staff selected, custom title is required.
+
+Backend must validate:
+
+team_region is valid
+
+position_category is one of the allowed values for that region
+
+if Retainer Staff, position_custom_title must be non-empty
+
+If invalid, return clear error and do not create request.
+
+5) PERMISSIONS / SECURITY (MANDATORY)
+
+Only Admin can change someone else’s position.
+
+Optionally allow users to choose their position only at account creation/request time, but not after approval (unless admin changes).
+
+Backend enforcement required (do not rely on UI only).
+
+6) ACCEPTANCE TESTS (MUST PASS)
+
+After reset, all users show “Unassigned” position.
+
+Admin can assign positions to any user, and it persists after refresh.
+
+During account creation, user can ONLY pick positions from the approved list for their team region.
+
+Retainer Staff forces a custom title input and saves it.
+
+No invalid positions can be saved via API.
+
+Implement this end-to-end.
