@@ -391,7 +391,16 @@ export default function LoginPage() {
                       onClick={() => { setReqTeamType("us"); setReqPosition(""); setReqCustomPosition(""); setPhoneNumber(""); setOtpCode(""); setOtpSent(false); setPhoneVerified(false); }}
                       data-testid="button-team-us"
                     >
-                      <span className="text-xs font-bold bg-blue-600 text-white px-1.5 py-0.5 rounded">US</span>
+                      <svg viewBox="0 0 60 30" className="w-8 h-5 rounded-sm border border-white/10">
+                        <rect width="60" height="30" fill="#B22234"/>
+                        <rect y="2.31" width="60" height="2.31" fill="white"/>
+                        <rect y="6.92" width="60" height="2.31" fill="white"/>
+                        <rect y="11.54" width="60" height="2.31" fill="white"/>
+                        <rect y="16.15" width="60" height="2.31" fill="white"/>
+                        <rect y="20.77" width="60" height="2.31" fill="white"/>
+                        <rect y="25.38" width="60" height="2.31" fill="white"/>
+                        <rect width="24" height="16.15" fill="#3C3B6E"/>
+                      </svg>
                       <p className="text-sm font-medium mt-1">US Team</p>
                     </button>
                     <button
@@ -404,7 +413,11 @@ export default function LoginPage() {
                       onClick={() => { setReqTeamType("nigerian"); setReqPosition(""); setReqCustomPosition(""); setPhoneNumber(""); setOtpCode(""); setOtpSent(false); setPhoneVerified(false); }}
                       data-testid="button-team-nigerian"
                     >
-                      <span className="text-xs font-bold bg-green-600 text-white px-1.5 py-0.5 rounded">NG</span>
+                      <svg viewBox="0 0 3 2" className="w-8 h-5 rounded-sm border border-white/10">
+                        <rect width="1" height="2" fill="#008751"/>
+                        <rect x="1" width="1" height="2" fill="white"/>
+                        <rect x="2" width="1" height="2" fill="#008751"/>
+                      </svg>
                       <p className="text-sm font-medium mt-1">Nigerian Team</p>
                     </button>
                   </div>
