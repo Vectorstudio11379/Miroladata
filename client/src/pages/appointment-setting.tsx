@@ -16,8 +16,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import {
   CalendarCheck, Upload, Trash2, ChevronLeft, ChevronRight,
-  BarChart3, Users, Phone, Mail, MessageSquare, Target, Check
+  BarChart3, Users, Phone, Mail, MessageSquare, Target, Check, Plus, UserPlus, Clock
 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { PageError } from "@/components/page-error";
 import type { SalesAppointmentMember, SalesAppointmentDailyStats, SetterFeedback } from "@shared/schema";
 
@@ -131,6 +132,14 @@ export default function AppointmentSettingPage() {
   });
   const [memberToDelete, setMemberToDelete] = useState<SalesAppointmentMember | null>(null);
   const [showImportCSV, setShowImportCSV] = useState(false);
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [addMemberFormer, setAddMemberFormer] = useState(false);
+  const [newMemberName, setNewMemberName] = useState("");
+  const [newMemberPhone, setNewMemberPhone] = useState("");
+  const [newMemberEmail, setNewMemberEmail] = useState("");
+  const [newMemberPosition, setNewMemberPosition] = useState("");
+  const [newMemberStartDate, setNewMemberStartDate] = useState("");
+  const [newMemberTerminatedAt, setNewMemberTerminatedAt] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const monthDate = useMemo(() => {
@@ -203,6 +212,28 @@ export default function AppointmentSettingPage() {
       queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/members"] });
       queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/stats"] });
       toast({ title: "Member removed" });
+    },
+  });
+
+  const createMemberMutation = useMutation({
+    mutationFn: async (data: { name: string; phone?: string; email?: string; position?: string; startDate?: string; terminatedAt?: string; active?: boolean }) => {
+      const res = await apiRequest("POST", "/api/sales/appointment/members", data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/members"] });
+      toast({ title: "Team member added" });
+      setShowAddMember(false);
+      setNewMemberName("");
+      setNewMemberPhone("");
+      setNewMemberEmail("");
+      setNewMemberPosition("");
+      setNewMemberStartDate("");
+      setNewMemberTerminatedAt("");
+      setAddMemberFormer(false);
+    },
+    onError: (err: any) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
     },
   });
 
@@ -372,6 +403,8 @@ export default function AppointmentSettingPage() {
             isAdmin={canEdit}
             onDeleteMember={isAdmin ? (m) => setMemberToDelete(m) : undefined}
             savedCells={savedCells}
+            onAddMember={canEdit ? () => { setAddMemberFormer(false); setShowAddMember(true); } : undefined}
+            onAddFormerMember={canEdit ? () => { setAddMemberFormer(true); setShowAddMember(true); } : undefined}
           />
         </TabsContent>
 
@@ -467,6 +500,129 @@ export default function AppointmentSettingPage() {
               }}
             />
             {importCSVMutation.isPending && <p className="text-sm">Importing...</p>}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showAddMember} onOpenChange={(open) => {
+        setShowAddMember(open);
+        if (!open) {
+          setNewMemberName("");
+          setNewMemberPhone("");
+          setNewMemberEmail("");
+          setNewMemberPosition("");
+          setNewMemberStartDate("");
+          setNewMemberTerminatedAt("");
+          setAddMemberFormer(false);
+        }
+      }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle data-testid="text-add-member-title">
+              {addMemberFormer ? "Add Former Team Member" : "Add Team Member"}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            {addMemberFormer && (
+              <div className="flex items-center gap-2 p-3 rounded-md border border-amber-600/30 bg-amber-600/5">
+                <Clock className="w-4 h-4 text-amber-500 shrink-0" />
+                <p className="text-sm text-amber-400">This member will be added as inactive for historical stat tracking.</p>
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="col-span-2 space-y-1">
+                <Label className="text-xs">Name *</Label>
+                <Input
+                  value={newMemberName}
+                  onChange={e => setNewMemberName(e.target.value)}
+                  placeholder="Full name"
+                  data-testid="input-new-member-name"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Phone</Label>
+                <Input
+                  value={newMemberPhone}
+                  onChange={e => setNewMemberPhone(e.target.value)}
+                  placeholder="Phone number"
+                  data-testid="input-new-member-phone"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Email</Label>
+                <Input
+                  value={newMemberEmail}
+                  onChange={e => setNewMemberEmail(e.target.value)}
+                  placeholder="Email address"
+                  data-testid="input-new-member-email"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Position</Label>
+                <Input
+                  value={newMemberPosition}
+                  onChange={e => setNewMemberPosition(e.target.value)}
+                  placeholder="e.g. Appointment Setter"
+                  data-testid="input-new-member-position"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Start Date</Label>
+                <Input
+                  type="date"
+                  value={newMemberStartDate}
+                  onChange={e => setNewMemberStartDate(e.target.value)}
+                  data-testid="input-new-member-start-date"
+                />
+              </div>
+              {addMemberFormer && (
+                <div className="col-span-2 space-y-1">
+                  <Label className="text-xs">Termination Date *</Label>
+                  <Input
+                    type="date"
+                    value={newMemberTerminatedAt}
+                    onChange={e => setNewMemberTerminatedAt(e.target.value)}
+                    data-testid="input-new-member-terminated"
+                  />
+                </div>
+              )}
+            </div>
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="button"
+                className={`text-xs px-2 py-1 rounded transition-colors ${!addMemberFormer ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+                onClick={() => setAddMemberFormer(false)}
+                data-testid="button-toggle-current"
+              >
+                Current Member
+              </button>
+              <button
+                type="button"
+                className={`text-xs px-2 py-1 rounded transition-colors ${addMemberFormer ? "bg-amber-600 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+                onClick={() => setAddMemberFormer(true)}
+                data-testid="button-toggle-former"
+              >
+                Former Member
+              </button>
+            </div>
+            <Button
+              className="w-full"
+              disabled={!newMemberName.trim() || createMemberMutation.isPending || (addMemberFormer && !newMemberTerminatedAt)}
+              onClick={() => {
+                createMemberMutation.mutate({
+                  name: newMemberName.trim(),
+                  phone: newMemberPhone.trim() || undefined,
+                  email: newMemberEmail.trim() || undefined,
+                  position: newMemberPosition.trim() || undefined,
+                  startDate: newMemberStartDate || undefined,
+                  terminatedAt: addMemberFormer ? (newMemberTerminatedAt || undefined) : undefined,
+                  active: !addMemberFormer,
+                });
+              }}
+              data-testid="button-submit-add-member"
+            >
+              {createMemberMutation.isPending ? "Adding..." : addMemberFormer ? "Add Former Member" : "Add Team Member"}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>
@@ -682,7 +838,7 @@ function DailyStatsFeedbackDialog({ open, onOpenChange, statId, memberName, toUs
   );
 }
 
-function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdmin, onDeleteMember, savedCells = {} }: {
+function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdmin, onDeleteMember, savedCells = {}, onAddMember, onAddFormerMember }: {
   date: string;
   onDateChange: (d: string) => void;
   members: SalesAppointmentMember[];
@@ -691,6 +847,8 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
   isAdmin: boolean;
   onDeleteMember?: (member: SalesAppointmentMember) => void;
   savedCells?: Record<string, boolean>;
+  onAddMember?: () => void;
+  onAddFormerMember?: () => void;
 }) {
   const { user } = useAuth();
   const dayOfWeek = parseDate(date).toLocaleDateString("en-US", { weekday: "long" });
@@ -729,10 +887,40 @@ function DailyEntryTab({ date, onDateChange, members, stats, onCellChange, isAdm
             </Button>
           </div>
         </div>
+        {(onAddMember || onAddFormerMember) && (
+          <div className="flex gap-2 mt-2">
+            {onAddMember && (
+              <Button variant="outline" size="sm" onClick={onAddMember} data-testid="button-add-member">
+                <UserPlus className="w-4 h-4 mr-1" /> Add Team Member
+              </Button>
+            )}
+            {onAddFormerMember && (
+              <Button variant="outline" size="sm" onClick={onAddFormerMember} data-testid="button-add-former-member" className="text-amber-500 border-amber-600/30 hover:bg-amber-600/10">
+                <Clock className="w-4 h-4 mr-1" /> Add Former Member
+              </Button>
+            )}
+          </div>
+        )}
       </CardHeader>
       <CardContent>
         {members.length === 0 ? (
-          <p className="text-muted-foreground text-center py-8" data-testid="text-no-members">No team members added yet. Add members to start tracking.</p>
+          <div className="text-center py-8 space-y-4">
+            <p className="text-muted-foreground" data-testid="text-no-members">No team members added yet. Add members to start tracking.</p>
+            {(onAddMember || onAddFormerMember) && (
+              <div className="flex justify-center gap-3">
+                {onAddMember && (
+                  <Button onClick={onAddMember} data-testid="button-add-member-empty">
+                    <UserPlus className="w-4 h-4 mr-2" /> Add Team Member
+                  </Button>
+                )}
+                {onAddFormerMember && (
+                  <Button variant="outline" onClick={onAddFormerMember} data-testid="button-add-former-member-empty" className="text-amber-500 border-amber-600/30 hover:bg-amber-600/10">
+                    <Clock className="w-4 h-4 mr-2" /> Add Former Member
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm" data-testid="table-daily-entry">
