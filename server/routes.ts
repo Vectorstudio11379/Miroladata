@@ -2979,6 +2979,27 @@ export async function registerRoutes(
     res.json(activeTeamMembers.map(u => ({ id: u.id, name: u.name, username: u.username })));
   });
 
+  app.get("/api/sales/appointment/available-setters", requireAuth, async (req: Request, res: Response) => {
+    try {
+      if (!(await checkSalesAccess(req.session.userId!, "VIEW", "appointment_setting"))) return res.status(403).json({ message: "No access" });
+      const existingMembers = await storage.getSalesAppointmentMembers();
+      const activeLinkedUserIds = new Set(existingMembers.filter(m => m.active && m.userId).map(m => m.userId));
+      const activeNames = new Set(existingMembers.filter(m => m.active).map(m => m.name.toLowerCase().trim()));
+      const allUsers = await storage.getAllUsers();
+      const setters = allUsers
+        .filter(u =>
+          ["Appointment Setter", "Lead Appointment Setter"].includes(u.position || "") &&
+          !u.firedAt &&
+          !activeLinkedUserIds.has(u.id) &&
+          !activeNames.has(u.name.toLowerCase().trim())
+        )
+        .map(u => ({ id: u.id, name: u.name, phone: u.phoneNumber || "", email: "", position: u.position || "" }));
+      res.json(setters);
+    } catch (err) {
+      res.status(500).json({ message: "Failed to fetch available setters" });
+    }
+  });
+
   app.get("/api/sales/appointment/members", requireAuth, async (req: Request, res: Response) => {
     const hasAppointmentAccess = await checkSalesAccess(req.session.userId!, "VIEW", "appointment_setting");
     const hasSalesTeamAccess = await checkSalesAccess(req.session.userId!, "VIEW", "sales_team");
@@ -11284,7 +11305,7 @@ ${rubric.rubricText}`;
 
 import { db, pool } from "./db";
 import { eq, sql, desc, and, or } from "drizzle-orm";
-import { users, nigerianTeamMembers, permissions, sections, setterFeedback, ringcentralTokens, dispositionBookings } from "@shared/schema";
+import { users, nigerianTeamMembers, permissions, sections, setterFeedback, ringcentralTokens, dispositionBookings, salesAppointmentMembers } from "@shared/schema";
 
 async function db_createUserWithHashedPassword(username: string, hashedPassword: string, name: string, role: string = "team_member", position: string = "") {
   const [created] = await db.insert(users).values({

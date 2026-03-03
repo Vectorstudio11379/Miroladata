@@ -134,6 +134,7 @@ export default function AppointmentSettingPage() {
   const [showImportCSV, setShowImportCSV] = useState(false);
   const [showAddMember, setShowAddMember] = useState(false);
   const [addMemberFormer, setAddMemberFormer] = useState(false);
+  const [selectedSetterId, setSelectedSetterId] = useState("");
   const [newMemberName, setNewMemberName] = useState("");
   const [newMemberPhone, setNewMemberPhone] = useState("");
   const [newMemberEmail, setNewMemberEmail] = useState("");
@@ -165,6 +166,11 @@ export default function AppointmentSettingPage() {
 
   const { data: members = [], isLoading: membersLoading, isError: membersIsError, error: membersError, refetch: refetchMembers } = useQuery<SalesAppointmentMember[]>({
     queryKey: ["/api/sales/appointment/members"],
+  });
+
+  const { data: availableSetters = [] } = useQuery<{ id: number; name: string; phone: string; email: string; position: string }[]>({
+    queryKey: ["/api/sales/appointment/available-setters"],
+    enabled: showAddMember && !addMemberFormer,
   });
 
   const { data: dailyStats = [] } = useQuery<SalesAppointmentDailyStats[]>({
@@ -216,14 +222,16 @@ export default function AppointmentSettingPage() {
   });
 
   const createMemberMutation = useMutation({
-    mutationFn: async (data: { name: string; phone?: string; email?: string; position?: string; startDate?: string; terminatedAt?: string; active?: boolean }) => {
+    mutationFn: async (data: { name: string; phone?: string; email?: string; position?: string; startDate?: string; terminatedAt?: string; active?: boolean; userId?: number }) => {
       const res = await apiRequest("POST", "/api/sales/appointment/members", data);
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/members"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sales/appointment/available-setters"] });
       toast({ title: "Team member added" });
       setShowAddMember(false);
+      setSelectedSetterId("");
       setNewMemberName("");
       setNewMemberPhone("");
       setNewMemberEmail("");
@@ -507,6 +515,7 @@ export default function AppointmentSettingPage() {
       <Dialog open={showAddMember} onOpenChange={(open) => {
         setShowAddMember(open);
         if (!open) {
+          setSelectedSetterId("");
           setNewMemberName("");
           setNewMemberPhone("");
           setNewMemberEmail("");
@@ -523,106 +532,143 @@ export default function AppointmentSettingPage() {
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            {addMemberFormer && (
-              <div className="flex items-center gap-2 p-3 rounded-md border border-amber-600/30 bg-amber-600/5">
-                <Clock className="w-4 h-4 text-amber-500 shrink-0" />
-                <p className="text-sm text-amber-400">This member will be added as inactive for historical stat tracking.</p>
-              </div>
-            )}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="col-span-2 space-y-1">
-                <Label className="text-xs">Name *</Label>
-                <Input
-                  value={newMemberName}
-                  onChange={e => setNewMemberName(e.target.value)}
-                  placeholder="Full name"
-                  data-testid="input-new-member-name"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Phone</Label>
-                <Input
-                  value={newMemberPhone}
-                  onChange={e => setNewMemberPhone(e.target.value)}
-                  placeholder="Phone number"
-                  data-testid="input-new-member-phone"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Email</Label>
-                <Input
-                  value={newMemberEmail}
-                  onChange={e => setNewMemberEmail(e.target.value)}
-                  placeholder="Email address"
-                  data-testid="input-new-member-email"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Position</Label>
-                <Input
-                  value={newMemberPosition}
-                  onChange={e => setNewMemberPosition(e.target.value)}
-                  placeholder="e.g. Appointment Setter"
-                  data-testid="input-new-member-position"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Start Date</Label>
-                <Input
-                  type="date"
-                  value={newMemberStartDate}
-                  onChange={e => setNewMemberStartDate(e.target.value)}
-                  data-testid="input-new-member-start-date"
-                />
-              </div>
-              {addMemberFormer && (
-                <div className="col-span-2 space-y-1">
-                  <Label className="text-xs">Termination Date *</Label>
-                  <Input
-                    type="date"
-                    value={newMemberTerminatedAt}
-                    onChange={e => setNewMemberTerminatedAt(e.target.value)}
-                    data-testid="input-new-member-terminated"
-                  />
+            {!addMemberFormer ? (
+              <>
+                <p className="text-sm text-muted-foreground">Select an appointment setter to add to tracking.</p>
+                <Select value={selectedSetterId} onValueChange={setSelectedSetterId}>
+                  <SelectTrigger data-testid="select-setter">
+                    <SelectValue placeholder="Select a team member..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableSetters.length === 0 ? (
+                      <SelectItem value="__none" disabled>No available setters</SelectItem>
+                    ) : (
+                      availableSetters.map(s => (
+                        <SelectItem key={s.id} value={String(s.id)}>{s.name} — {s.position}</SelectItem>
+                      ))
+                    )}
+                  </SelectContent>
+                </Select>
+                <Button
+                  className="w-full"
+                  disabled={!selectedSetterId || selectedSetterId === "__none" || createMemberMutation.isPending}
+                  onClick={() => {
+                    const setter = availableSetters.find(s => String(s.id) === selectedSetterId);
+                    if (!setter) return;
+                    createMemberMutation.mutate({
+                      name: setter.name,
+                      phone: setter.phone || undefined,
+                      email: setter.email || undefined,
+                      position: setter.position || undefined,
+                      userId: setter.id,
+                      active: true,
+                    });
+                  }}
+                  data-testid="button-submit-add-member"
+                >
+                  {createMemberMutation.isPending ? "Adding..." : "Add Team Member"}
+                </Button>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 p-3 rounded-md border border-amber-600/30 bg-amber-600/5">
+                  <Clock className="w-4 h-4 text-amber-500 shrink-0" />
+                  <p className="text-sm text-amber-400">This member will be added as inactive for historical stat tracking.</p>
                 </div>
-              )}
-            </div>
-            <div className="flex items-center gap-2 pt-2">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="col-span-2 space-y-1">
+                    <Label className="text-xs">Name *</Label>
+                    <Input
+                      value={newMemberName}
+                      onChange={e => setNewMemberName(e.target.value)}
+                      placeholder="Full name"
+                      data-testid="input-new-member-name"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Phone</Label>
+                    <Input
+                      value={newMemberPhone}
+                      onChange={e => setNewMemberPhone(e.target.value)}
+                      placeholder="Phone number"
+                      data-testid="input-new-member-phone"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Email</Label>
+                    <Input
+                      value={newMemberEmail}
+                      onChange={e => setNewMemberEmail(e.target.value)}
+                      placeholder="Email address"
+                      data-testid="input-new-member-email"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Position</Label>
+                    <Input
+                      value={newMemberPosition}
+                      onChange={e => setNewMemberPosition(e.target.value)}
+                      placeholder="e.g. Appointment Setter"
+                      data-testid="input-new-member-position"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Start Date</Label>
+                    <Input
+                      type="date"
+                      value={newMemberStartDate}
+                      onChange={e => setNewMemberStartDate(e.target.value)}
+                      data-testid="input-new-member-start-date"
+                    />
+                  </div>
+                  <div className="col-span-2 space-y-1">
+                    <Label className="text-xs">Termination Date *</Label>
+                    <Input
+                      type="date"
+                      value={newMemberTerminatedAt}
+                      onChange={e => setNewMemberTerminatedAt(e.target.value)}
+                      data-testid="input-new-member-terminated"
+                    />
+                  </div>
+                </div>
+                <Button
+                  className="w-full"
+                  disabled={!newMemberName.trim() || !newMemberTerminatedAt || createMemberMutation.isPending}
+                  onClick={() => {
+                    createMemberMutation.mutate({
+                      name: newMemberName.trim(),
+                      phone: newMemberPhone.trim() || undefined,
+                      email: newMemberEmail.trim() || undefined,
+                      position: newMemberPosition.trim() || undefined,
+                      startDate: newMemberStartDate || undefined,
+                      terminatedAt: newMemberTerminatedAt || undefined,
+                      active: false,
+                    });
+                  }}
+                  data-testid="button-submit-add-member"
+                >
+                  {createMemberMutation.isPending ? "Adding..." : "Add Former Member"}
+                </Button>
+              </>
+            )}
+            <div className="flex items-center justify-center gap-2 pt-1 border-t border-border">
               <button
                 type="button"
-                className={`text-xs px-2 py-1 rounded transition-colors ${!addMemberFormer ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
-                onClick={() => setAddMemberFormer(false)}
+                className={`text-xs px-3 py-1.5 rounded transition-colors mt-2 ${!addMemberFormer ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+                onClick={() => { setAddMemberFormer(false); setSelectedSetterId(""); }}
                 data-testid="button-toggle-current"
               >
                 Current Member
               </button>
               <button
                 type="button"
-                className={`text-xs px-2 py-1 rounded transition-colors ${addMemberFormer ? "bg-amber-600 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+                className={`text-xs px-3 py-1.5 rounded transition-colors mt-2 ${addMemberFormer ? "bg-amber-600 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}
                 onClick={() => setAddMemberFormer(true)}
                 data-testid="button-toggle-former"
               >
                 Former Member
               </button>
             </div>
-            <Button
-              className="w-full"
-              disabled={!newMemberName.trim() || createMemberMutation.isPending || (addMemberFormer && !newMemberTerminatedAt)}
-              onClick={() => {
-                createMemberMutation.mutate({
-                  name: newMemberName.trim(),
-                  phone: newMemberPhone.trim() || undefined,
-                  email: newMemberEmail.trim() || undefined,
-                  position: newMemberPosition.trim() || undefined,
-                  startDate: newMemberStartDate || undefined,
-                  terminatedAt: addMemberFormer ? (newMemberTerminatedAt || undefined) : undefined,
-                  active: !addMemberFormer,
-                });
-              }}
-              data-testid="button-submit-add-member"
-            >
-              {createMemberMutation.isPending ? "Adding..." : addMemberFormer ? "Add Former Member" : "Add Team Member"}
-            </Button>
           </div>
         </DialogContent>
       </Dialog>
