@@ -1,0 +1,137 @@
+We need to improve the Data Sheet table UI + add CRM-style editing.
+
+PART 1 — Add a TOP horizontal scrollbar
+
+Problem:
+The table has many columns, but the horizontal scroll is only available at the bottom. Users shouldn’t have to scroll all the way down to scroll sideways.
+
+✅ Required:
+
+Add a horizontal scrollbar at the TOP of the table that stays visible while scrolling vertically.
+
+The top scrollbar must be synced with the table’s horizontal scroll (dragging either one scrolls the table left/right).
+
+Keep the existing bottom scrollbar too (optional), but top scroll is required.
+
+Implementation guidance:
+
+Use a shared scroll container or a synced “scrollbar div” on top that mirrors scrollLeft of the table container.
+
+Ensure it works with sticky headers and doesn’t break responsiveness.
+
+Acceptance test:
+
+I can scroll horizontally at the top at any time without scrolling to the bottom.
+
+PART 2 — Row notes + editable fields (permission-based)
+A) Add “Notes” to each row
+
+We need a way for users to add notes after calling a lead.
+
+✅ Required data model:
+Add fields to each data row record:
+
+notes (text) OR better: notes as a separate Notes table:
+
+Recommended (better): Notes table
+
+note_id
+
+row_id (foreign key to data row)
+
+author_user_id
+
+note_text
+
+created_at
+
+updated_at
+
+This allows a history of notes per lead instead of overwriting.
+
+✅ UI requirements:
+
+Add a column called Notes (or an icon) per row.
+
+Clicking it opens a side panel or modal showing:
+
+Existing notes (newest first)
+
+“Add note” textarea + Save button
+
+Notes should autosave or save quickly and update instantly.
+
+B) Allow editing of row fields (DM name, email, etc.)
+
+Users with the right permissions must be able to edit row fields directly.
+
+✅ Required editable fields:
+
+DM Name (edit)
+
+Email (edit/add)
+
+(Optional) Phone, website, instagram, facebook, linkedin (admin-only if you want)
+
+Zip code should be non-editable unless admin (optional)
+
+✅ UI behavior (choose one):
+Option 1 (best): Inline edit
+
+Click a cell → turns into input → save on Enter / blur
+Option 2: Row “Edit” button
+
+Opens an “Edit Lead” modal with fields
+
+Also add:
+
+“Save” and “Cancel”
+
+Validate email format
+
+Trim and normalize DM name formatting (first name only if that’s your standard)
+
+C) Permissions
+
+Add role/permission checks:
+
+Only users with Data Sheet “Edit” permission can:
+
+add notes
+
+edit DM name/email
+
+Read-only users can view but not edit.
+
+Implement both frontend gating (hide edit UI) AND backend enforcement (API rejects unauthorized updates).
+
+Define permissions like:
+
+can_view_data_sheets
+
+can_edit_data_rows
+
+can_add_notes
+
+D) Audit trail (required)
+
+Track edits:
+
+updated_by
+
+updated_at
+And for notes:
+
+author + timestamp
+
+ACCEPTANCE TESTS (MUST PASS)
+
+Top horizontal scrollbar exists and works.
+
+A permitted user can click a row and add a note, and it saves + shows in history.
+
+A permitted user can edit DM name and add an email, save it, refresh page, and the changes persist.
+
+A user without permission cannot edit or add notes (UI hidden + backend blocks).
+
+Implement this cleanly without breaking current table performance.
