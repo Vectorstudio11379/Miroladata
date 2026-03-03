@@ -1983,7 +1983,7 @@ export async function registerRoutes(
   app.delete("/api/nigerian-team/:id", requireVirtualAccess("ADMIN", "nigerian_team", "EDIT"), async (req: Request, res: Response) => {
     try {
       const target = await storage.getNigerianTeamMember(Number(req.params.id));
-      if (!target) return res.status(404).json({ message: "Member not found" });
+      if (!target) return res.json({ success: true });
       const requestingUser = await storage.getUser(req.session.userId!);
       if (requestingUser?.role !== "admin") {
         const requesterNg = await storage.getNigerianTeamMemberByUserId(req.session.userId!);

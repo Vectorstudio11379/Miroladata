@@ -1449,6 +1449,8 @@ export default function AdminUsers({ defaultTab }: { defaultTab?: string } = {})
                                   deleteUserMutation.mutate(cred.id, {
                                     onSuccess: () => {
                                       queryClient.invalidateQueries({ queryKey: ["/api/admin/credentials"] });
+                                      queryClient.invalidateQueries({ queryKey: ["/api/nigerian-team"] });
+                                      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
                                       setCredDeleteConfirmId(null);
                                     }
                                   });
