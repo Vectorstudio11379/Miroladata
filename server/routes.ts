@@ -2409,7 +2409,16 @@ export async function registerRoutes(
 
   app.post("/api/nigerian-team", requireVirtualAccess("ADMIN", "nigerian_team", "EDIT"), async (req: Request, res: Response) => {
     try {
-      const member = await storage.createNigerianTeamMember(req.body);
+      if (req.body.position) {
+        if (!isValidPosition(req.body.position, "nigerian")) {
+          return res.status(400).json({ message: `Invalid position "${req.body.position}" for Nigerian team` });
+        }
+        if (req.body.position === "Retainer Staff" && (!req.body.positionCustomTitle || !req.body.positionCustomTitle.trim())) {
+          return res.status(400).json({ message: "Retainer Staff requires a custom position title" });
+        }
+      }
+      const { positionCustomTitle: _pct, ...nigerianData } = req.body;
+      const member = await storage.createNigerianTeamMember(nigerianData);
       res.json(member);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -2428,10 +2437,27 @@ export async function registerRoutes(
           return res.status(403).json({ message: "You can only edit members below your hierarchy level" });
         }
       }
-      const updated = await storage.updateNigerianTeamMember(Number(req.params.id), req.body);
+      if (req.body.position !== undefined) {
+        const pos = req.body.position;
+        if (pos !== "" && !isValidPosition(pos, "nigerian")) {
+          return res.status(400).json({ message: `Invalid position "${pos}" for Nigerian team` });
+        }
+        if (pos === "Retainer Staff" && (!req.body.positionCustomTitle || !req.body.positionCustomTitle.trim())) {
+          return res.status(400).json({ message: "Retainer Staff requires a custom position title" });
+        }
+      }
+      const { positionCustomTitle: _pct, ...nigerianData } = req.body;
+      const updated = await storage.updateNigerianTeamMember(Number(req.params.id), nigerianData);
       if (!updated) return res.status(404).json({ message: "Member not found" });
       if (req.body.name && updated.userId) {
         await db.update(users).set({ name: req.body.name }).where(eq(users.id, updated.userId));
+      }
+      if (req.body.position !== undefined && updated.userId) {
+        const positionUpdate: any = { position: req.body.position };
+        positionUpdate.positionCustomTitle = req.body.position === "Retainer Staff"
+          ? (req.body.positionCustomTitle || null)
+          : null;
+        await db.update(users).set(positionUpdate).where(eq(users.id, updated.userId));
       }
       res.json(updated);
     } catch (err: any) {

@@ -16,7 +16,7 @@ import { Globe, Plus, MapPin, Phone, Mail, Calendar, Pencil, Trash2, Flame, Key,
 import { PageError } from "@/components/page-error";
 import { useAuth } from "@/lib/auth";
 import type { User, Section, Permission, NigerianTeamMember } from "@shared/schema";
-import { SUBSECTIONS } from "@shared/schema";
+import { SUBSECTIONS, NIGERIAN_POSITIONS } from "@shared/schema";
 
 type MyPermissions = { isAdmin: boolean; access: Record<string, Record<string, string>> };
 
@@ -76,6 +76,7 @@ type NigerianFieldsType = {
   startDate: string;
   notes: string;
   position?: string;
+  positionCustomTitle?: string;
   hierarchyLevel?: string;
 };
 
@@ -95,7 +96,35 @@ function NigerianFieldsForm({ fields, setFields, showPosition, requesterHierarch
       {showPosition && (
         <div className="space-y-1">
           <Label className="text-xs">Position</Label>
-          <Input value={fields.position || ""} onChange={(e) => update("position", e.target.value)} placeholder="e.g. Team Lead" data-testid="input-ng-position" />
+          <select
+            className="w-full rounded-md border bg-background px-3 py-2 text-sm h-9"
+            value={fields.position || ""}
+            onChange={(e) => {
+              const newPos = e.target.value;
+              setFields({
+                ...fields,
+                position: newPos,
+                positionCustomTitle: newPos === "Retainer Staff" ? fields.positionCustomTitle : "",
+              });
+            }}
+            data-testid="select-ng-position"
+          >
+            <option value="">Unassigned</option>
+            {NIGERIAN_POSITIONS.map((pos) => (
+              <option key={pos} value={pos}>{pos}</option>
+            ))}
+          </select>
+          {fields.position === "Retainer Staff" && (
+            <div className="space-y-1 mt-2">
+              <Label className="text-xs">Position Title *</Label>
+              <Input
+                value={fields.positionCustomTitle || ""}
+                onChange={(e) => update("positionCustomTitle", e.target.value)}
+                placeholder="Enter your position title"
+                data-testid="input-ng-position-custom-title"
+              />
+            </div>
+          )}
         </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -391,6 +420,7 @@ export default function NigerianTeamPage() {
     phone: "",
     email: "",
     position: "",
+    positionCustomTitle: "",
     salary: 0,
     startDate: "",
     status: "active",
@@ -401,7 +431,7 @@ export default function NigerianTeamPage() {
   const resetNigerianForm = () => {
     setNigerianForm({
       name: "", birthday: "", address: "", city: "", state: "",
-      phone: "", email: "", position: "", salary: 0, startDate: "",
+      phone: "", email: "", position: "", positionCustomTitle: "", salary: 0, startDate: "",
       status: "active", notes: "", hierarchyLevel: "agent",
     });
     setEditingNigerianId(null);
@@ -418,6 +448,7 @@ export default function NigerianTeamPage() {
       phone: m.phone || "",
       email: m.email || "",
       position: m.position || "",
+      positionCustomTitle: (m as any).positionCustomTitle || "",
       salary: m.salary || 0,
       startDate: m.startDate || "",
       status: m.status || "active",
@@ -808,6 +839,7 @@ export default function NigerianTeamPage() {
                 startDate: nigerianForm.startDate,
                 notes: nigerianForm.notes,
                 position: nigerianForm.position,
+                positionCustomTitle: nigerianForm.positionCustomTitle,
                 hierarchyLevel: nigerianForm.hierarchyLevel,
               }}
               setFields={(f) => setNigerianForm(prev => ({ ...prev, ...f }))}

@@ -283,7 +283,7 @@ export default function TableView() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto">
+      <div className="flex-1 overflow-hidden">
         <SpreadsheetGrid
           columns={columns}
           rows={rows}
@@ -544,17 +544,17 @@ function SpreadsheetGrid({
   }
 
   return (
-    <div className="relative">
+    <div className="flex flex-col h-full">
       <div
         ref={topScrollRef}
-        className="overflow-x-auto overflow-y-hidden border-b"
-        style={{ height: 12 }}
+        className="overflow-x-auto overflow-y-hidden border-b shrink-0"
+        style={{ height: 16 }}
         data-testid="top-scrollbar"
       >
         <div style={{ width: topScrollWidth, height: 1 }} />
       </div>
 
-      <div ref={tableScrollRef} className="overflow-auto">
+      <div ref={tableScrollRef} className="overflow-auto flex-1">
         <table ref={tableContentRef} className="w-full text-sm border-collapse min-w-[800px]">
           <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur-sm">
             <tr>
