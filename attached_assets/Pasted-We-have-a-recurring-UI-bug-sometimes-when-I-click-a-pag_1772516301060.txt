@@ -1,0 +1,75 @@
+We have a recurring UI bug: sometimes when I click a page/route, the app shows a blank screen and only loads after I refresh. This must be fixed permanently.
+
+✅ REQUIRED FIX: eliminate blank renders by fixing routing + data-loading + error handling.
+
+1) NEVER ALLOW BLANK PAGE RENDERS
+
+For every page that loads data asynchronously:
+
+Add an explicit Loading state (skeleton/spinner) while fetching
+
+Add an explicit Error state with a visible message + Retry button if the request fails
+
+The component must never return an empty screen while waiting for data or when an error occurs
+
+2) FIX ROUTE-CHANGE DATA FETCHING (MOST LIKELY CAUSE)
+
+Investigate and fix cases where navigation happens but the component doesn’t fetch or doesn’t re-render.
+
+Ensure route params / query params are included in dependencies (e.g., useEffect([...]))
+
+Ensure the page re-fetches when the route changes
+
+Do not rely on stale cached state that might be empty on first mount
+
+3) PREVENT STALE REQUEST / UNMOUNT BUGS
+
+Implement request cancellation:
+
+Use AbortController (or equivalent) for fetch calls
+
+Cancel in-flight requests on route change or component unmount
+
+Prevent setState after unmount (guard pattern)
+
+Catch all async errors:
+
+No unhandled promise rejections
+
+No silent failures that lead to blank screens
+
+4) ADD A GLOBAL ERROR BOUNDARY (FRONTEND)
+
+Add a top-level Error Boundary so if any component crashes during render:
+
+Show a clean fallback UI (“Something went wrong”) + Reload/Retry action
+
+Log the error (console + server logging if available)
+
+Never show a blank screen
+
+5) ADD LIGHTWEIGHT LOGGING TO FIND THE ROOT CAUSE
+
+Add logging for:
+
+Route transitions (from → to)
+
+API calls started/completed/failed with status codes
+
+Any component render errors captured by the Error Boundary
+
+If any page receives 401/403/500:
+
+show Error UI instead of blank screen
+
+ACCEPTANCE TESTS (MUST PASS)
+
+I can click through pages repeatedly and NEVER get a blank screen.
+
+On slow network, I see loading state until content appears.
+
+If an API request fails, I see an error state with Retry (no blank page).
+
+No refresh should ever be required to make a page show.
+
+Fix this across the entire app, not just one page.
