@@ -171,7 +171,7 @@ export default function SectionView() {
             />
           </div>
         </div>
-        {canDo("DATA_SHEETS", "create_sheets") && (
+        {(canDo("DATA_SHEETS", "create_sheets") || canDo("DATA_SHEETS", "upload_sheets")) && (
           <Dialog open={showNewTable} onOpenChange={setShowNewTable}>
             <DialogTrigger asChild>
               <Button data-testid="button-new-table">
@@ -337,7 +337,7 @@ export default function SectionView() {
             <p className="text-sm text-muted-foreground mb-4">
               Create a table to start managing data in this section.
             </p>
-            {canDo("DATA_SHEETS", "create_sheets") && (
+            {(canDo("DATA_SHEETS", "create_sheets") || canDo("DATA_SHEETS", "upload_sheets")) && (
               <Button onClick={() => setShowNewTable(true)}>
                 <Plus className="w-4 h-4 mr-2" />
                 Create Table

@@ -1311,12 +1311,23 @@ export async function registerRoutes(
   app.post("/api/sections/:sectionId/tables", requireAuth, async (req: Request, res: Response) => {
     try {
       const user = await storage.getUser(req.session.userId!);
-      if (user?.role !== "admin") {
-        return res.status(403).json({ message: "Admin access required" });
-      }
-
       const section = await storage.getSection(Number(req.params.sectionId));
       if (!section) return res.status(404).json({ message: "Section not found" });
+
+      const isAdmin = user?.role === "admin";
+      if (!isAdmin) {
+        if (section.sectionType === "DATA_SHEETS") {
+          const createPerm = await storage.getPermission(req.session.userId!, section.id, undefined, "create_sheets");
+          const uploadPerm = await storage.getPermission(req.session.userId!, section.id, undefined, "upload_sheets");
+          const hasCreate = createPerm?.accessLevel === "EDIT";
+          const hasUpload = uploadPerm?.accessLevel === "EDIT";
+          if (!hasCreate && !hasUpload) {
+            return res.status(403).json({ message: "You need Create or Upload Sheets permission" });
+          }
+        } else {
+          return res.status(403).json({ message: "Admin access required" });
+        }
+      }
 
       const table = await storage.createTable({
         sectionId: Number(req.params.sectionId),
@@ -1331,7 +1342,7 @@ export async function registerRoutes(
         duplicateMode: req.body.duplicateMode || "STANDARD",
       });
 
-      if (section.sectionType === "DATA_SHEETS" && req.body.collectionIds && Array.isArray(req.body.collectionIds)) {
+      if (isAdmin && section.sectionType === "DATA_SHEETS" && req.body.collectionIds && Array.isArray(req.body.collectionIds)) {
         const failedCollections: number[] = [];
         for (const colId of req.body.collectionIds) {
           const col = await storage.getCollection(colId);
