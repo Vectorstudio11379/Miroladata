@@ -391,7 +391,7 @@ export default function LoginPage() {
                       onClick={() => { setReqTeamType("us"); setReqPosition(""); setReqCustomPosition(""); setPhoneNumber(""); setOtpCode(""); setOtpSent(false); setPhoneVerified(false); }}
                       data-testid="button-team-us"
                     >
-                      <svg viewBox="0 0 60 30" className="w-8 h-5 rounded-sm border border-white/10">
+                      <svg viewBox="0 0 60 30" className="w-8 h-5 mx-auto rounded-sm border border-white/10">
                         <rect width="60" height="30" fill="#B22234"/>
                         <rect y="2.31" width="60" height="2.31" fill="white"/>
                         <rect y="6.92" width="60" height="2.31" fill="white"/>
@@ -413,7 +413,7 @@ export default function LoginPage() {
                       onClick={() => { setReqTeamType("nigerian"); setReqPosition(""); setReqCustomPosition(""); setPhoneNumber(""); setOtpCode(""); setOtpSent(false); setPhoneVerified(false); }}
                       data-testid="button-team-nigerian"
                     >
-                      <svg viewBox="0 0 3 2" className="w-8 h-5 rounded-sm border border-white/10">
+                      <svg viewBox="0 0 3 2" className="w-8 h-5 mx-auto rounded-sm border border-white/10">
                         <rect width="1" height="2" fill="#008751"/>
                         <rect x="1" width="1" height="2" fill="white"/>
                         <rect x="2" width="1" height="2" fill="#008751"/>
