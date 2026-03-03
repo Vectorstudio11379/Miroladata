@@ -292,6 +292,7 @@ export default function TableView() {
           statusFilter={statusFilter}
           canEdit={accessLevel?.level === "EDIT"}
           noteCounts={noteCounts || {}}
+          rowNumberOffset={(page - 1) * pageSize}
         />
       </div>
 
@@ -410,6 +411,7 @@ function SpreadsheetGrid({
   statusFilter,
   canEdit,
   noteCounts,
+  rowNumberOffset,
 }: {
   columns: string[];
   rows: Row[];
@@ -418,16 +420,14 @@ function SpreadsheetGrid({
   statusFilter: string;
   canEdit: boolean;
   noteCounts: Record<string, number>;
+  rowNumberOffset: number;
 }) {
   const { toast } = useToast();
   const [editingCell, setEditingCell] = useState<{ rowId: number; col: string } | null>(null);
   const [editValue, setEditValue] = useState("");
   const [notesRowId, setNotesRowId] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const topScrollRef = useRef<HTMLDivElement>(null);
   const tableScrollRef = useRef<HTMLDivElement>(null);
-  const tableContentRef = useRef<HTMLTableElement>(null);
-  const syncing = useRef(false);
 
   useEffect(() => {
     if (editingCell && inputRef.current) {
@@ -435,59 +435,6 @@ function SpreadsheetGrid({
       inputRef.current.select();
     }
   }, [editingCell]);
-
-  useEffect(() => {
-    const top = topScrollRef.current;
-    const main = tableScrollRef.current;
-    if (!top || !main) return;
-
-    let ticking = false;
-
-    const onTopScroll = () => {
-      if (ticking) return;
-      ticking = true;
-      requestAnimationFrame(() => {
-        if (main.scrollLeft !== top.scrollLeft) {
-          main.scrollLeft = top.scrollLeft;
-        }
-        ticking = false;
-      });
-    };
-    const onMainScroll = () => {
-      if (ticking) return;
-      ticking = true;
-      requestAnimationFrame(() => {
-        if (top.scrollLeft !== main.scrollLeft) {
-          top.scrollLeft = main.scrollLeft;
-        }
-        ticking = false;
-      });
-    };
-
-    top.addEventListener("scroll", onTopScroll);
-    main.addEventListener("scroll", onMainScroll);
-    return () => {
-      top.removeEventListener("scroll", onTopScroll);
-      main.removeEventListener("scroll", onMainScroll);
-    };
-  }, []);
-
-  const [topScrollWidth, setTopScrollWidth] = useState(0);
-  useEffect(() => {
-    const top = topScrollRef.current;
-    const main = tableScrollRef.current;
-    const table = tableContentRef.current;
-    if (!table || !main || !top) return;
-    const sync = () => {
-      const w = table.scrollWidth;
-      setTopScrollWidth(w);
-      top.scrollLeft = main.scrollLeft;
-    };
-    sync();
-    const observer = new ResizeObserver(sync);
-    observer.observe(table);
-    return () => observer.disconnect();
-  }, [rows.length, columns.length]);
 
   const isEmailField = (col: string) => /email/i.test(col);
   const validateEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
@@ -561,16 +508,8 @@ function SpreadsheetGrid({
 
   return (
     <div className="flex flex-col h-full">
-      <div
-        ref={topScrollRef}
-        className="overflow-x-auto overflow-y-hidden border-b shrink-0"
-        data-testid="top-scrollbar"
-      >
-        <div style={{ width: topScrollWidth, height: 12 }} />
-      </div>
-
       <div ref={tableScrollRef} className="overflow-auto flex-1">
-        <table ref={tableContentRef} className="w-full text-sm border-collapse min-w-[800px]">
+        <table className="w-full text-sm border-collapse min-w-[800px]">
           <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur-sm">
             <tr>
               <th className="px-3 py-2.5 text-left text-xs font-medium text-muted-foreground border-b w-10">#</th>
@@ -604,7 +543,7 @@ function SpreadsheetGrid({
                   } hover:bg-muted/30`}
                   data-testid={`row-${row.id}`}
                 >
-                  <td className="px-3 py-1.5 text-xs text-muted-foreground tabular-nums">{row.id}</td>
+                  <td className="px-3 py-1.5 text-xs text-muted-foreground tabular-nums">{rowNumberOffset + idx + 1}</td>
                   <td className="px-3 py-1.5">
                     {isFlagged ? (
                       <Tooltip>
